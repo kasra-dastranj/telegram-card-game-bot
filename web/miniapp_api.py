@@ -1343,8 +1343,9 @@ def solo_ability():
                 raise ValueError('abilities_disabled')
             definition = ability_definition(data['ability_key'])
             effect = definition['effect']
+            from systems.item_presentation import title_in
             event = {'ability_key': data['ability_key'], 'round': fight['current_round'],
-                     'title': definition['title']}
+                     'title': title_in(conn,'ability:'+data['ability_key'])}
             if effect['type'] == 'reroll_arena':
                 arena = select_arena(arena_registry, fight['arena'],
                                      allow_fallback=arena.get('version') is None)

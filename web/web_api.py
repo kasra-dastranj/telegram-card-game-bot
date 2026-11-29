@@ -57,6 +57,8 @@ class WebAPI:
         register_easy_admin(self)
         from web.learning_admin_api import register_learning_admin
         register_learning_admin(self)
+        from web.item_cards_api import register_item_cards
+        register_item_cards(self)
         from web.attack_admin_api import register_attack_admin
         register_attack_admin(self)
         from web.voice_admin_api import register_voice_admin

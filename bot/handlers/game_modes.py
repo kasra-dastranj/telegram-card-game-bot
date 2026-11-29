@@ -28,7 +28,6 @@ from core.models import FightStatus
 from systems.deck_system import DeckSystem, DECK_SELECTION_TTL_SECONDS
 from systems.shared_foundation import eligible_cards
 from systems.game_mode_system import (
-    ABILITY_DEFINITIONS,
     EASY_CHOICE_TTL_SECONDS,
     EASY_LOBBY_TTL_SECONDS,
     QUICK_CHOICE_TTL_SECONDS,
@@ -768,9 +767,12 @@ class GameModeHandlersMixin:
             message = "این انتخاب قبلاً نهایی شده است." if str(exc) == "choice_locked" else "Ability قابل استفاده نیست."
             await query.answer(message, show_alert=True)
             return
-        title = "بدون Ability" if ability_key == "skip" else ABILITY_DEFINITIONS[ability_key]["title"]
+        from systems.item_presentation import title as item_title
+        from bot.item_stickers import send_item_sticker
+        title = "بدون Ability" if ability_key == "skip" else item_title(self.db,'ability:'+ability_key)
         await query.answer("انتخابت ثبت شد!")
-        await query.edit_message_text(f"✅ {title}\nمنتظر حریف…")
+        if ability_key!='skip':await send_item_sticker(self,context,'ability:'+ability_key,user_id=query.from_user.id)
+        await query.edit_message_text(f"✅ {title}\nمنتظر حریف…",parse_mode=None)
         if advanced:
             await self._send_quick_stat_panels(context, request_id, state)
 
@@ -782,8 +784,10 @@ class GameModeHandlersMixin:
             if actor_ability == "reveal_opponent":
                 opponent_id = next(pid for pid in state["players"] if pid != user_id)
                 card_id = state["cards"][str(opponent_id)]
-                opponent_card = self.db.get_card_by_id_for_player(card_id, opponent_id) or self.db.get_card_by_id(card_id)
+                from systems.custom_cards import match_card
+                opponent_card = match_card(self.db,request_id,opponent_id,card_id)
                 if opponent_card:
+                    await self._send_quick_card_preview(context,user_id,opponent_card)
                     try:
                         await context.bot.send_message(chat_id=user_id, text=f"👁 کارت حریف: {bidi_isolate(opponent_card.name)}")
                     except Exception as exc:
@@ -972,7 +976,8 @@ class GameModeHandlersMixin:
                                for effect in item.get("arena_effects", [])]
                     ability = item.get("ability_used")
                     if ability and ability != "skip":
-                        lines.append("ابیلیتی: " + ABILITY_DEFINITIONS.get(ability, {}).get("title", ability))
+                        from systems.item_presentation import title as item_title
+                        lines.append("ابیلیتی: " + item_title(self.db,'ability:'+ability))
                     if item.get("passive"):
                         passive = item["passive"]
                         changes.append(f"Passive {bidi_isolate(passive.get('name', ''))}: {STAT_LABELS.get(passive['stat'], passive['stat'])} \u2066{passive['delta']:+d}\u2069")

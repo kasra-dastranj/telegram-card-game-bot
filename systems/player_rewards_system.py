@@ -96,9 +96,10 @@ class PlayerRewardsSystem:
                 (user_id, ability_key),
             )
             conn.commit()
+            from systems.item_presentation import title_in
             return {"ok": True, "card_id": card_id, "rarity": "normal", "quantity": quantity, "ability": {
                 "key": ability_key,
-                "title": ABILITY_DEFINITIONS[ability_key]["title"],
+                "title": title_in(conn,'ability:'+ability_key),
             }}
         except Exception:
             conn.rollback()

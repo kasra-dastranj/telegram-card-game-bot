@@ -92,7 +92,7 @@ def render(model, background):
             entry_id = item['item']
             panel(image, (x, y, x+350, y+312), product(entry_id)[3] if item['available'] else '#536174')
             icon(image, entry_id, (x+175, y+83), .74)
-            label(image, product(entry_id)[1], (x+12,y+158,326,48), 34)
+            label(image, item.get('title') or product(entry_id)[1], (x+12,y+158,326,48), 34)
             price = format(item['price'], ',') + ' سکه' if item['price'] is not None else '—'
             label(image, price, (x+12,y+214,326,42), 29, '#f4d79d')
             state = STATUSES.get(item.get('error_code'), 'فعلاً قابل خرید نیست') if not item['available'] else (

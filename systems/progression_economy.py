@@ -88,8 +88,9 @@ class ProgressionEconomy:
             row=conn.execute('SELECT coins FROM players WHERE user_id=?',(user,)).fetchone()
             if not row:raise ValueError('player_not_found')
             counts=dict(conn.execute('SELECT ability_key,quantity FROM player_ability_inventory WHERE user_id=?',(user,)))
+            from systems.item_presentation import title_in
             return {'ok':True,'coins':row[0],'products':[
-                {'key':key,'quantity':counts.get(key,0),**rule}
+                {'key':key,'quantity':counts.get(key,0),'title':title_in(conn,'ability:'+key),**rule}
                 for key,rule in config['ability_shop'].items()]}
         return self.run(action)
 
@@ -222,7 +223,8 @@ class ProgressionEconomy:
                 from systems.game_mode_system import ABILITY_DEFINITIONS
                 ability_key=random.choice(tuple(ABILITY_DEFINITIONS))
                 conn.execute("INSERT INTO player_ability_inventory VALUES(?,?,1) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+1",(user,ability_key))
-                ability={'key':ability_key,'title':ABILITY_DEFINITIONS[ability_key]['title']}
+                from systems.item_presentation import title_in
+                ability={'key':ability_key,'title':title_in(conn,'ability:'+ability_key)}
                 inventory['ability:'+ability_key]=1
                 conn.execute('UPDATE players SET last_claim=? WHERE user_id=?',(now.isoformat(),user))
             extra={'card_id':card,'rarity':None if ticket else 'normal' if kind=='daily' else 'epic','reward_type':'silver_ticket' if ticket else 'card','quantity':quantity,'ability':ability}

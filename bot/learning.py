@@ -57,8 +57,9 @@ def lesson_buttons(bot, user, value):
         if nav:rows.append(nav)
     elif phase=='ability':
         from systems.game_mode_system import ABILITY_DEFINITIONS
+        from systems.item_presentation import title as item_title
         allowed=lessons.practice_abilities(data['arena'])
-        rows=[[make(item['title'],'a'+str(i))] for i,(key,item) in enumerate(ABILITY_DEFINITIONS.items()) if key in allowed]
+        rows=[[make(item_title(bot.db,'ability:'+key),'a'+str(i))] for i,key in enumerate(ABILITY_DEFINITIONS) if key in allowed]
     elif phase=='stat':
         a,b=lessons.snapshots(data)
         preview=bot.modes.quick_values_for_cards(a,b,data['arena'])
@@ -182,6 +183,8 @@ async def _action(bot, update, context, current, action):
         keys=list(ABILITY_DEFINITIONS);index=int(action[1:])
         if index>=len(keys):raise ValueError('ابیلیتی معتبر انتخاب کن.')
         value=lessons.choose_ability(bot.db,user,token,keys[index])
+        from bot.item_stickers import send_item_sticker
+        await send_item_sticker(bot,context,'ability:'+keys[index],user_id=user,reply_markup=Markup([skip_row(user,value)]))
         if keys[index]=='reveal_opponent':
             from bot.card_reward_presentation import send_card_sticker
             _,rival=lessons.snapshots(value['data'])
@@ -192,9 +195,9 @@ async def _action(bot, update, context, current, action):
         try:await finish_picture(bot,context,user,value)
         except Exception:logger.warning('Tutorial result image unavailable; keeping completed lesson and reward',exc_info=True)
     elif phase in ('complete','reward','already_rewarded') and action=='details':
-        from systems.game_mode_system import ABILITY_DEFINITIONS
         r=current['data']['report'];lines=['📋 جزئیات تمرین · '+r['result']]
-        lines.append('ابیلیتی تمرینی: '+ABILITY_DEFINITIONS[current['data']['ability']]['title'])
+        from systems.item_presentation import title as item_title
+        lines.append('ابیلیتی تمرینی: '+item_title(bot.db,'ability:'+current['data']['ability']))
         for key,name,stat,total in [('mine','تو',r['mine_stat'],r['mine_total']),('rival','حریف تمرینی',r['rival_stat'],r['rival_total'])]:
             p=r[key];lines.append('\n'+name+' · '+p['card_name']+' · انتخاب: '+STAT_NAMES[stat])
             for s in dict.fromkeys((r['mine_stat'],r['rival_stat'])):

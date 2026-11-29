@@ -1007,7 +1007,7 @@ function quickMatchTemplate(): string {
         ` : quick?.phase === "ability_selection" ? `
           <div class="decision-title"><small>یک بار مصرف</small><strong>Ability را انتخاب کن</strong></div>
           <div class="ability-list">
-            ${(quick.abilities || []).map((ability) => `<button data-action="quick-ability" data-value="${ability.ability_key}"><div><strong>${ability.title}</strong><small>${ability.description}</small></div><span>×${ability.quantity}</span></button>`).join("")}
+            ${(quick.abilities || []).map((ability) => `<button data-action="quick-ability" data-value="${ability.ability_key}"><div><strong>${escapeHtml(ability.title)}</strong><small>${escapeHtml(ability.description)}</small></div><span>×${ability.quantity}</span></button>`).join("")}
             <button data-action="quick-ability" data-value="skip"><div><strong>بدون Ability</strong><small>مستقیم به انتخاب ویژگی برو</small></div><span>←</span></button>
           </div>
         ` : quick?.phase === "stat_selection" ? `

@@ -497,6 +497,8 @@ class DatabaseManager:
         ensure_custom_schema(conn)
         from systems.learning_content import ensure_schema as ensure_learning_schema
         ensure_learning_schema(conn)
+        from systems.item_presentation import ensure_schema as ensure_item_schema
+        ensure_item_schema(conn)
         from systems.avatar_cosmetics import ensure_in as ensure_avatar_cosmetics
         ensure_avatar_cosmetics(conn)
         conn.commit()

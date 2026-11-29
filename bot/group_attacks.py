@@ -220,6 +220,9 @@ async def handle(bot,update,context):
             except Exception:logger.warning('Attack arena media unavailable')
         elif action=='ga_ability':
             event=engine(bot).choose_ability(event_id,index,user,parts[3])
+            if parts[3]!='skip':
+                from bot.item_stickers import send_item_sticker
+                await send_item_sticker(bot,context,'ability:'+parts[3],user_id=user)
             if parts[3]=='reveal_opponent':
                 enemy=event['attack']['enemies'][index]
                 await send_snapshot(bot,context,user,enemy)

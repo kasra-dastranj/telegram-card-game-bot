@@ -207,6 +207,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
     from systems.reward_ledger import items_in, capacities_in
     from systems.progression_config import config_in, enabled_in
     from systems.game_mode_system import ABILITY_DEFINITIONS
+    from systems.item_presentation import title_in
     version, config = config_in(conn)
     lines, inventory, hearts_delta = [], {}, 0
     for reward_index, item in enumerate(rewards):
@@ -235,7 +236,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
             key = item['ability_key']
             conn.execute('INSERT INTO player_ability_inventory VALUES(?,?,?) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+excluded.quantity', (user_id, key, qty))
             inventory['ability:' + key] = inventory.get('ability:' + key, 0) + qty
-            lines.append('⚡ ' + ABILITY_DEFINITIONS[key]['title'] + f' ×{qty}')
+            lines.append('⚡ ' + title_in(conn,'ability:'+key) + f' ×{qty}')
         elif kind == 'silver_claim':
             if not enabled_in(conn):
                 raise ValueError('سیلور کلیم در این نسخهٔ اقتصاد هنوز فعال نیست؛ سهمیه مصرف نشد.')
@@ -278,7 +279,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
             ability = random.choice(tuple(ABILITY_DEFINITIONS))
             conn.execute('INSERT INTO player_ability_inventory VALUES(?,?,1) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+1', (user_id, ability))
             inventory['ability:' + ability] = inventory.get('ability:' + ability, 0) + 1
-            lines.append('⚡ ' + ABILITY_DEFINITIONS[ability]['title'])
+            lines.append('⚡ ' + title_in(conn,'ability:'+ability))
     return lines, inventory, hearts_delta, version
 
 
@@ -355,7 +356,8 @@ def catalog(db):
                 forms = [form for form in ('normal', 'epic', 'legend') if form in available]
             cards.append(dict(card_id=cid, name=name, rarities=forms, origin=origin))
         from systems.game_mode_system import ABILITY_DEFINITIONS
-        return dict(rules=rules, cards=cards, abilities=[dict(key=key, title=item['title']) for key, item in ABILITY_DEFINITIONS.items()])
+        from systems.item_presentation import title_in
+        return dict(rules=rules, cards=cards, abilities=[dict(key=key, title=title_in(conn,'ability:'+key)) for key in ABILITY_DEFINITIONS])
 
 
 def history(db, rule_id, user_id=None):

@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 
 from systems.match_rewards_system import MatchRewardsSystem
 from systems.shared_foundation import context_in, require_card_in
-from systems.game_mode_system import ABILITY_DEFINITIONS
+from systems.item_presentation import title as item_title
 from systems.three_round_abilities import ability_definition, available_abilities, consume_ability, select_arena, stat_preview
 
 
@@ -311,7 +311,7 @@ class MiniThreeRoundSystem:
             "last_round": state["history"][-1] if state["history"] else None,
             "report": state.get("report") if state["phase"] == "completed" else None,
             "my_ability": {**own_ability,
-                           'title': ABILITY_DEFINITIONS.get(own_ability['ability_key'], {}).get('title', 'Ability')}
+                           'title': item_title(self.db,'ability:'+own_ability['ability_key'])}
                 if own_ability else None,
             "my_ability_used": own_ability is not None,
             "opponent_ability_used": opponent in state.get('ability_uses', {}),

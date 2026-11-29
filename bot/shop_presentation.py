@@ -4,13 +4,12 @@ import logging
 import os
 from pathlib import Path
 
-from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup, InputFile, InputMediaPhoto
+from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup, InputMediaPhoto
 from telegram.error import TelegramError
 
 from bot.battle_visual_delivery import ROOT, limited_cache, read_bitmap, work
 from bot.battle_visuals import resources
 from bot.deck_reports import isolate
-from bot.upgrade_card_sticker_asset import UPGRADE_CARD_STICKER, UPGRADE_CARD_STICKER_NAME
 from bot import shop_visuals
 
 logger = logging.getLogger(__name__)
@@ -26,6 +25,9 @@ def title(item):
 
 
 def display_name(bot, item):
+    if item=='upgrade_card' or item.startswith('ability:'):
+        from systems.item_presentation import title as item_title
+        return item_title(bot.db,item)
     if item.startswith('skin:'):
         getter = getattr(getattr(bot,'skins',None),'get_skin',None)
         if callable(getter):
@@ -57,7 +59,8 @@ def catalog_buttons(catalog):
         price = number(entry['price'])+' سکه' if entry['price'] is not None else 'فعلاً بسته‌ست'
         if not entry['available']:
             price = shop_visuals.STATUSES.get(entry['error_code'], 'فعلاً بسته‌ست')
-        rows.append([Button(title(entry['item'])+' · '+price, callback_data='v2_quote_'+entry['item'])])
+        label=shop_visuals.product(entry['item'])[0]+' '+isolate(entry['title']) if entry.get('title') else title(entry['item'])
+        rows.append([Button(label+' · '+price, callback_data='v2_quote_'+entry['item'])])
     rows.extend([[Button('🎴 ارتقا و فروش کارت',callback_data='v2_cards_0')],
                  [Button('🎴 Ability cards · خرید و موجودی',callback_data='v2_abilities')],
                  [Button('🔙 منوی اصلی',callback_data='back_to_main')]])
@@ -130,6 +133,7 @@ async def show_catalog(bot,update,context):
     catalog = ProgressionEconomy(bot.db).shop_catalog(update.effective_user.id)
     if not catalog.get('ok'):
         return await text_panel(update,'فعلاً فروشگاه باز نمی‌شه؛ یه کم دیگه امتحان کن.',back_buttons())
+    for entry in catalog['products']:entry['title']=display_name(bot,entry['item'])
     markup=catalog_buttons(catalog)
     from bot.avatar_links import button as avatar_button
     link=avatar_button(bot,'🖼 آواتار و پس‌زمینه','frame')
@@ -165,13 +169,9 @@ async def show_purchase(bot,update,context,result):
         return await text_panel(update,'⚠️ '+error_text(result),back_buttons())
     player = bot.db.get_or_create_player(update.effective_user.id)
     item = result['item']
-    if item == 'upgrade_card' and not result.get('replayed'):
-        try:
-            await update.effective_message.reply_sticker(
-                InputFile(UPGRADE_CARD_STICKER, filename=UPGRADE_CARD_STICKER_NAME)
-            )
-        except TelegramError:
-            logger.warning('Could not send upgrade card purchase sticker')
+    if (item=='upgrade_card' or item.startswith('ability:')) and not result.get('replayed'):
+        from bot.item_stickers import send_item_sticker
+        await send_item_sticker(bot,context,item,message=update.effective_message)
     name = display_name(bot,item)
     amount = result['coins_spent']
     text = ('این خرید قبلاً ثبت شده؛ دوباره سکه کم نشد.' if result.get('replayed') else '✨ مبارکه، مال تو شد!')
@@ -201,7 +201,6 @@ async def show_purchase(bot,update,context,result):
 
 async def show_abilities(bot,update,context):
     from systems.progression_economy import ProgressionEconomy
-    from systems.game_mode_system import ABILITY_DEFINITIONS
     catalog=ProgressionEconomy(bot.db).ability_catalog(update.effective_user.id)
     if not catalog.get('ok'):
         from bot.player_messages import error_text
@@ -210,7 +209,7 @@ async def show_abilities(bot,update,context):
           '\nموجودی Quick و مینی‌اپ مشترکه؛ قفل ویژگی فقط توی Quick کار می‌کنه.\n')
     rows=[]
     for entry in catalog['products']:
-        name=ABILITY_DEFINITIONS[entry['key']]['title']
+        name=display_name(bot,'ability:'+entry['key'])
         text+='\n'+isolate(name)+' · موجودی: '+number(entry['quantity'])
         if entry['enabled']:
             rows.append([Button(name+' · '+number(entry['price'])+' سکه',callback_data='v2_quote_ability:'+entry['key'])])
