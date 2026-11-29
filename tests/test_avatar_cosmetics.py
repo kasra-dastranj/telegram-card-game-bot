@@ -250,14 +250,16 @@ def test_admin_and_player_api_authority_and_atomic_save(scene,monkeypatch):
     client=mini.app.test_client()
     assert client.get('/api/v1/avatar').status_code==401
     assert client.get('/api/v1/avatar/render').status_code==401
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==2000
     monkeypatch.setattr(mini.app,'debug',True)
     assert client.get('/api/v1/avatar').json['faces'][1]['card_id']
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==2100
     assert client.get('/api/v1/avatar/face/hero/legend',headers={'X-Debug-User-Id':'2'}).status_code==404
     assert client.get('/api/v1/avatar/render').mimetype=='image/png'
     result=client.put('/api/v1/avatar',json={'slot':'profile','inherit_profile':False,'card_id':'hero','rarity':'legend','frame_id':'gold','background_id':'red'})
     assert result.status_code==409
     assert scalar(db,'SELECT count(*) FROM player_avatar_choices')==0
-    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==2000
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==2100
 
 
 def test_portrait_upload_and_admin_controls_stay_attached_to_character(scene,monkeypatch):
