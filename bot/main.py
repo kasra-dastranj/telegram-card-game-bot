@@ -349,6 +349,8 @@ class TelegramCardBot(
         self.missions = CardMissionsSystem(self.db)
         self.skins = SkinsSystem(self.db)
         self.modes = GameModeSystem(self.db)
+        from systems.initial_resources import grant_all as grant_initial_resources
+        grant_initial_resources(self.db)
 
         # حافظه موقت برای خلاصه مبارزات اخیر (برای دکمه اطلاعات بیشتر)
         self.recent_matches: Dict[str, Dict[str, Any]] = {}

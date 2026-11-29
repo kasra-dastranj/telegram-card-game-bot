@@ -274,6 +274,12 @@ def client_and_modes(tmp_path, monkeypatch):
         assert database.add_card(card)
         database.get_or_create_player(user_id)
         assert database.add_card_to_player(user_id, card_id)
+        from systems.initial_resources import grant as grant_initial_resources
+        grant_initial_resources(database,user_id)
+        # Ability scenarios model players who already spent their welcome gift.
+        with sqlite3.connect(database.db_path) as conn:
+            conn.execute('DELETE FROM player_ability_inventory WHERE user_id=?',(user_id,))
+            conn.execute('UPDATE players SET coins=0 WHERE user_id=?',(user_id,))
     return miniapp.app.test_client(), modes
 
 

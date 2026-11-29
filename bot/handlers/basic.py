@@ -69,6 +69,10 @@ class BasicHandlersMixin:
                 player = self.game.check_and_reset_hearts(player)
                 from systems.custom_card_notices import wake_user
                 wake_user(self.db, user.id)
+                from systems.initial_resources import grant as grant_initial_resources
+                grant_initial_resources(self.db,user.id)
+                # Heart refreshes and this gift both write coins; use a fresh view.
+                player = self.db.get_or_create_player(user.id,user.username,user.first_name)
 
             # Channel membership check
             if not await self.is_user_in_channel(user.id, context):

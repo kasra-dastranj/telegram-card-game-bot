@@ -96,6 +96,8 @@ async def receive(bot, update, context, automatic=False):
         await bot.send_channel_join_message(update)
         return
     bot.db.get_or_create_player(user.id, user.username, user.first_name)
+    from systems.initial_resources import grant as grant_initial_resources
+    grant_initial_resources(bot.db,user.id)
     active = context.bot_data.setdefault('_starter_deliveries', set())
     if user.id in active:
         return

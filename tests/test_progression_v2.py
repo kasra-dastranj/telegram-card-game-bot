@@ -561,6 +561,8 @@ def test_admin_json_edit_and_flags_are_persisted(game,tmp_path):
 @pytest.fixture
 def v2_client(game,monkeypatch):
     import web.miniapp_api as miniapp
+    from systems.initial_resources import grant_all
+    grant_all(game)
     monkeypatch.setattr(miniapp,'db',game)
     monkeypatch.setattr(miniapp,'DB_PATH',game.db_path)
     miniapp.app.config.update(TESTING=True,DEBUG=True)
@@ -695,7 +697,7 @@ def test_fresh_tester_progression_without_seeded_wallet(v2_client, game, monkeyp
         return response.get_json()
 
     initial = profile()
-    assert (initial['level'], initial['coins'], initial['total_score']) == (1, 0, 0)
+    assert (initial['level'], initial['coins'], initial['total_score']) == (1, 100, 0)
     assert initial['counts']['cards'] == 10 and initial['counts']['decks'] == 1
     assert ModeAccessSystem(game).check(10, 'deck')[0]
 
@@ -711,7 +713,7 @@ def test_fresh_tester_progression_without_seeded_wallet(v2_client, game, monkeyp
     for index in range(10):
         finish_win(index)
     earned = profile()
-    assert (earned['level'], earned['coins'], earned['total_score']) == (2, 50, 10)
+    assert (earned['level'], earned['coins'], earned['total_score']) == (2, 150, 10)
     assert earned['economy']['capacity']['slots'] == 4
 
     clock = [datetime.now(timezone.utc)]
@@ -740,25 +742,25 @@ def test_fresh_tester_progression_without_seeded_wallet(v2_client, game, monkeyp
         assert CardInventorySystem.counts_in(conn, 10, 'john_wick').get('normal', 0) == 0
         assert CardInventorySystem.counts_in(conn, 10, 'john_wick')['epic'] == 1
         assert conn.execute('SELECT total_xp FROM player_progression WHERE user_id=10').fetchone() == (150,)
-    assert profile()['coins'] == 50
+    assert profile()['coins'] == 150
 
     sold = v2_client.post('/api/v1/economy/cards/john_wick/sell', headers=headers,
                          json={'rarity': 'epic', 'request_key': 'tester-sell', 'config_version': version})
     assert sold.status_code == 200, sold.get_json()
-    assert profile()['coins'] == 110
+    assert profile()['coins'] == 210
     quote = v2_client.post('/api/v1/economy/quote', headers=headers, json={'item': 'silver_ticket'}).get_json()
     assert quote['price'] == 100
     for attempt in range(2):
         bought = v2_client.post('/api/v1/economy/purchase', headers=headers, json={'quote_id': quote['quote_id']})
         assert bought.status_code == 200, bought.get_json()
         assert bool(bought.get_json().get('replayed')) is bool(attempt)
-    assert profile()['coins'] == 10
+    assert profile()['coins'] == 110
     assert profile()['economy']['items']['silver_ticket'] == 1
 
     for index in range(10, 65):
         finish_win(index)
     final = profile()
-    assert (final['level'], final['coins'], final['total_score']) == (5, 160, 65)
+    assert (final['level'], final['coins'], final['total_score']) == (5, 260, 65)
     assert ModeAccessSystem(game).check(10, 'deck')[0]
     assert ModeAccessSystem(game).check(10, 'easy')[0]
     assert not ModeAccessSystem(game).check(10, 'risk')[0]
@@ -779,7 +781,7 @@ def test_practice_api_all_difficulties_no_rewards(v2_client,game,monkeypatch,dif
         assert response.status_code==200,response.get_json()
     rewards=response.get_json()['final_result']['rewards']
     assert rewards['xp_gained']==rewards['score_gained']==rewards['tier_points_change']==rewards['hearts_lost']==0
-    assert rows(game,'SELECT hearts,coins,total_score FROM players WHERE user_id=1')==[(8,0,0)]
+    assert rows(game,'SELECT hearts,coins,total_score FROM players WHERE user_id=1')==[(8,100,0)]
 
 
 def test_client_operation_key_cannot_poison_match_ledger(game):

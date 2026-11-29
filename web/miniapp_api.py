@@ -100,6 +100,8 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 db = DatabaseManager(DB_PATH)
 battle_system = BattleSystem3Rounds(db)
 quick_modes = GameModeSystem(db)
+from systems.initial_resources import grant as grant_initial_resources, grant_all as grant_all_initial_resources
+grant_all_initial_resources(db)
 arena_registry = ArenaRegistry(db)
 mini_three_round = MiniThreeRoundSystem(db, quick_modes, arena_registry, battle_system)
 
@@ -235,6 +237,7 @@ def learning_api_gate(handler, *args, **kwargs):
 
 def _grant_starter_cards(user_id: int):
     """Grant the shared ten-card pack to fresh accounts; returning users use /start."""
+    grant_initial_resources(db,user_id)
     try:
         from systems.starter_cards_system import grant_starter_cards
         grant_starter_cards(db, user_id, allow_existing=False)
