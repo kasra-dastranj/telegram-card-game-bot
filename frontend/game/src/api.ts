@@ -458,13 +458,13 @@ export const api = {
   async copyPreview(cardId: string, target: string): Promise<{ ok: boolean; error?: string; required: number; upgrade_cards_required: number; xp: number; config_version: number }> {
     return request('GET', `/cards/${encodeURIComponent(cardId)}/fuse-copies/preview?target=${target}`);
   },
-  async v2Upgrade(cardId: string, target: string, requestKey: string, configVersion: number): Promise<{ xp_gained: number; profile: ProfileData }> {
+  async v2Upgrade(cardId: string, target: string, requestKey: string, configVersion: number): Promise<{ card?: CardData; xp_gained: number; profile: ProfileData }> {
     return request('POST', `/economy/cards/${encodeURIComponent(cardId)}/upgrade`, { target, request_key: requestKey, config_version: configVersion });
   },
   async sellPreview(cardId: string, rarity: string): Promise<{ price: number; config_version: number }> {
     return request('POST', `/economy/cards/${encodeURIComponent(cardId)}/sell/preview`, { rarity });
   },
-  async sellCard(cardId: string, rarity: string, requestKey: string, configVersion: number): Promise<{ profile: ProfileData }> {
+  async sellCard(cardId: string, rarity: string, requestKey: string, configVersion: number): Promise<{ coins: number; profile: ProfileData }> {
     return request('POST', `/economy/cards/${encodeURIComponent(cardId)}/sell`, { rarity, request_key: requestKey, config_version: configVersion });
   },
   async profile(): Promise<ProfileData> {

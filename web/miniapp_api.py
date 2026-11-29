@@ -696,7 +696,7 @@ def execute_identical_fusion(card_id):
     result = _fusion().fuse_identical(g.user_id, card_id, target, data.get("request_key"))
     if not result.success:
         return jsonify({"ok": False, "error_code": result.error_code or "fusion_failed", "error": result.error}), 409
-    card = db.get_card_by_id_for_player(card_id, g.user_id)
+    card = db.get_card_by_id_for_rarity(card_id, target)
     payload = card_to_dict(card)
     payload["inventory"] = _inventory().counts(g.user_id, card_id)
     payload["upgrade"] = _card_upgrades().preview(g.user_id, card_id)
@@ -983,7 +983,11 @@ def economy_sell(card_id):
 @require_auth
 def economy_upgrade(card_id):
     data = request.get_json(silent=True) or {}
-    return _economy_response(_v2_economy().upgrade(g.user_id, card_id, str(data.get('target','')), data.get('request_key'), data.get('config_version')))
+    result=_v2_economy().upgrade(g.user_id, card_id, str(data.get('target','')), data.get('request_key'), data.get('config_version'))
+    if result.get('ok'):
+        card=db.get_card_by_id_for_rarity(result['card_id'],result['target'])
+        result['card']=card_to_dict(card) if card else None
+    return _economy_response(result)
 
 @app.route("/api/v1/quick/matchmaking", methods=["POST"])
 @require_auth

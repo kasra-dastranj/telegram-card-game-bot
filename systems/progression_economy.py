@@ -266,6 +266,15 @@ class ProgressionEconomy:
         if not request_key:return {'ok':False,'error_code':'request_key_required','error':'request_key_required'}
         return self.run(action)
 
+    @staticmethod
+    def sale_key(conn,config,card,rarity):
+        if rarity!='legend':return rarity
+        tier=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
+        if tier:return 'legend_'+tier[0]
+        # Unified Legend upgrades do not require the old per-character A/B rule.
+        if 'legend' in config['upgrade']:return 'legend_A'
+        raise ValueError('legend_recipe_unset')
+
     def sell(self,user,card,rarity,request_key,expected_version=None):
         try:request_key=self.operation_key('sell',request_key)
         except ValueError:return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
@@ -275,11 +284,7 @@ class ProgressionEconomy:
             if prior:return prior
             if expected_version is not None and expected_version!=version:raise ValueError('price_changed')
             self.active_guard(conn,user);self.official(conn,card)
-            key=rarity
-            if rarity=='legend':
-                tier=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
-                if not tier:raise ValueError('legend_recipe_unset')
-                key+='_'+tier[0]
+            key=self.sale_key(conn,config,card,rarity)
             if key not in config['sell']:raise ValueError('rarity_not_sellable')
             if not Inventory.consume_in(conn,user,card,rarity):raise ValueError('insufficient_copies')
             Inventory.reconcile_active_in(conn,user,card)
@@ -290,11 +295,7 @@ class ProgressionEconomy:
     def sell_preview(self,user,card,rarity):
         def action(conn,version,config):
             self.official(conn,card)
-            key=rarity
-            if rarity=='legend':
-                row=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
-                if not row:raise ValueError('legend_recipe_unset')
-                key+='_'+row[0]
+            key=self.sale_key(conn,config,card,rarity)
             if key not in config['sell']:raise ValueError('rarity_not_sellable')
             if Inventory.counts_in(conn,user,card).get(rarity,0)<1:raise ValueError('insufficient_copies')
             return {'ok':True,'card_id':card,'rarity':rarity,'price':config['sell'][key],'config_version':version}
