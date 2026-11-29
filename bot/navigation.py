@@ -12,7 +12,7 @@ from bot.game_help import catalog, mode_guide
 async def open_text_menu(query, text, **kwargs):
     """Open a text menu from a photo or update the current text menu."""
     message = getattr(query, 'message', None)
-    if getattr(message, 'photo', None):
+    if any(getattr(message, kind, None) for kind in ('photo','video','sticker')):
         return await message.reply_text(text, **kwargs)
     return await query.edit_message_text(text, **kwargs)
 
@@ -62,15 +62,34 @@ async def guide(bot, update, context, mode=None):
     query = update.callback_query
     if query:
         await query.answer()
-    text = mode_guide(bot, mode, update.effective_user.id) if mode else catalog()
-    rows = [[Button('🃏 راهنمای دک', callback_data='bn_guide_deck'),
-             Button('⚡ راهنمای کوییک', callback_data='bn_guide_quick')],
-            [Button('🎉 راهنمای ایزی', callback_data='bn_guide_easy')],
-            [Button('📖 همهٔ دستورها', callback_data='bn_help')]]
+    from systems import learning_content
+    configured = learning_content.read(bot.db) if getattr(getattr(bot,'db',None),'db_path',None) else dict(learning_content.defaults(),version=0)
+    item = next((item for item in configured['entries'] if item['id']==(mode or 'help') and item['active']), None)
+    text = item['text'] if item else catalog()
+    if not configured['version'] and mode in ('quick','deck','easy'):
+        text = mode_guide(bot, mode, update.effective_user.id)
+    chunks = learning_content.pages(text,3500)
+    page = 0
+    if query and (query.data or '').startswith('help_page:'):
+        try:page = max(0,min(int(query.data.rsplit(':',1)[1]),len(chunks)-1))
+        except ValueError:page=0
+    rows = [[Button('🎮 آموزش بازی', callback_data='help_learn')]]
+    rows += [[Button(item['title'],callback_data='help_guide:'+item['id'])] for item in configured['entries'] if item['kind']=='guide' and item['active']]
+    rows += [[Button('📖 همهٔ دستورها',callback_data='bn_help')]]
+    if len(chunks)>1:
+        rows.insert(1,[Button(('ادامه' if page+1<len(chunks) else 'از ابتدا'),callback_data='help_page:'+(mode or 'help')+':'+str((page+1)%len(chunks)))])
+    text=chunks[page]
     if query and not getattr(query.message, 'photo', None):
-        await query.edit_message_text(text, reply_markup=Markup(rows))
+        await query.edit_message_text(text, reply_markup=Markup(rows), parse_mode=None)
     else:
-        await update.effective_message.reply_text(text, reply_markup=Markup(rows))
+        await update.effective_message.reply_text(text, reply_markup=Markup(rows), parse_mode=None)
+    if item and not (query and (query.data or '').startswith('help_page:')) and getattr(getattr(bot,'db',None),'db_path',None):
+        for mid in item['media']:
+            asset=learning_content.media(bot.db,mid)
+            if not asset:continue
+            with asset['path'].open('rb') as stream:
+                sender=update.effective_message.reply_photo if asset['kind']=='photo' else update.effective_message.reply_video
+                await sender(stream)
 
 
 async def home(bot, update, context):
@@ -82,7 +101,7 @@ async def home(bot, update, context):
         rows.insert(0, [Button('▶️ ادامهٔ بازی فعال', callback_data='bn_resume')])
     if update.callback_query:
         await update.callback_query.answer()
-        await update.callback_query.edit_message_text('🎮 بتل؛ کجا بریم؟', reply_markup=Markup(rows))
+        await open_text_menu(update.callback_query, '🎮 بتل؛ کجا بریم؟', reply_markup=Markup(rows))
     else:
         await update.effective_message.reply_text('🎮 بتل؛ کجا بریم؟', reply_markup=Markup(rows))
 
@@ -231,6 +250,11 @@ async def resume(bot, update, context):
 
 async def handle(bot, update, context):
     data = update.callback_query.data
+    if data.startswith('help_guide:'):
+        return await guide(bot, update, context, data.split(':',1)[1])
+    if data.startswith('help_page:'):
+        key=data.split(':')[1]
+        return await guide(bot, update, context, None if key=='help' else key)
     if data.startswith('bn_again_'):
         return await again(bot, update, context)
     if data == 'bn_fight':

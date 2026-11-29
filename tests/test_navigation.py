@@ -253,7 +253,7 @@ def test_registered_shortcuts_do_not_shadow_private_drafts_or_game_callbacks(sce
     from datetime import datetime, timezone
     bot, _, _, _ = scene
     routes = []
-    bot.setup_handlers(SimpleNamespace(add_handler=routes.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, **kwargs: routes.append(handler)))
     user = User(1, 'MH', False)
     for chat_type, chat_id in (('supergroup', -100123), ('private', 1)):
         update = Update(1, message=Message(1, datetime.now(timezone.utc), Chat(chat_id, chat_type), from_user=user, text='بتل ایزی'))

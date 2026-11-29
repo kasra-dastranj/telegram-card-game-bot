@@ -133,6 +133,9 @@ async def receive(bot, update, context, automatic=False):
             text='🎴 اینم ده کارت نورمالت!\nحالا می‌تونی کارت روزانه‌ت رو هم با دستور /claim بگیری.',
             reply_markup=Markup([[Button('🎮 منوی بازی', callback_data='back_to_main')]]))
         mark_delivery(bot.db, user.id, done=True)
+        from bot.learning import maybe_offer
+        if await maybe_offer(bot, context, user.id):
+            return
         await resume_invite(bot, update, context)
     except Exception:
         logger.warning('Starter onboarding delivery interrupted; committed inventory is preserved')

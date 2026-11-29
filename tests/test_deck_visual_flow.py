@@ -35,7 +35,7 @@ def flow(tmp_path, monkeypatch):
         bot.db.save_card_variant(cid, 'normal', dict(variant, image_path=str(path)))
         bot.modes.set_card_metadata(cid, series='تسترها' if cid in 'abc' else 'متفاوت')
     routes = []
-    bot.setup_handlers(SimpleNamespace(add_handler=routes.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: routes.append(handler) if group==0 else None))
     context = SimpleNamespace(user_data={}, bot_data={}, bot=SimpleNamespace(send_photo=AsyncMock(), send_message=AsyncMock()))
     renderer = Mock(wraps=visual.render_deck)
     monkeypatch.setattr(visual, 'render_deck', renderer)

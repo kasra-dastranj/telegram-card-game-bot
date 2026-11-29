@@ -43,7 +43,7 @@ def scene(tmp_path):
 def test_profile_route_has_no_character_selector_and_saves_only_own_text(scene):
     bot, update, context = scene
     routes = []
-    bot.setup_handlers(SimpleNamespace(add_handler=routes.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: routes.append(handler) if group==0 else None))
     telegram_update = Update(1, callback_query=update.callback_query)
     matched = [r for r in routes if isinstance(r, CallbackQueryHandler) and r.check_update(telegram_update)]
     assert len(matched) == 1

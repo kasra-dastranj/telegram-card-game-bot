@@ -24,7 +24,7 @@ def test_real_my_chat_member_handler_welcomes_once_across_restart_and_readd(scen
     context.bot.username = 'LocalTestBot'
     context.bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=500))
     routes = []
-    bot.setup_handlers(SimpleNamespace(add_handler=routes.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: routes.append(handler) if group==0 else None))
     handler = next(route for route in routes if isinstance(route, ChatMemberHandler))
     event = arrival()
     assert handler.check_update(event)

@@ -80,7 +80,7 @@ def test_shop_shortcuts_use_real_routes_and_stay_silent_in_groups(shop, monkeypa
         message['entities'] = [{'type': 'bot_command', 'offset': 0, 'length': len(command)}]
     update = Update.de_json({'update_id': 100, 'message': message}, SimpleNamespace(username='TelBattleBot'))
     routes = []
-    bot.setup_handlers(SimpleNamespace(add_handler=routes.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: routes.append(handler) if group==0 else None))
     route = next(handler for handler in routes if handler.check_update(update))
     assert route.callback == bot.shop_command
     asyncio.run(route.callback(update, context))

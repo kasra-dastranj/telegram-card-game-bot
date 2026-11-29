@@ -461,7 +461,7 @@ class BasicHandlersMixin:
         """Compatibility wrapper for older handlers that still call the spaced name."""
         return self._create_mycards_keyboard(user_id, category=category, page=page)
 
-    async def claim_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+    async def claim_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE, *, message=None):
         """Handle /claim with the same daily-card flow as the start-menu button."""
         user = update.effective_user
 
@@ -470,7 +470,7 @@ class BasicHandlersMixin:
             return
 
         user_id = user.id
-        message = update.effective_message
+        message = message or update.effective_message
         success, card, error, quick_ability = self.game.claim_daily_card_with_ability(user_id)
 
         if success and card is None and quick_ability and quick_ability.get("silver_ticket"):

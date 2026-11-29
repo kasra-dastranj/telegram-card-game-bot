@@ -76,3 +76,6 @@ telbattle-deploy-*.tar.gz
 deployment/artifacts/
 release-artifact/
 deployment-receipt.json
+
+# Private guide/tutorial uploads
+private_help_media/

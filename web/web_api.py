@@ -55,6 +55,8 @@ class WebAPI:
         register_custom_admin(self)
         from web.easy_admin_api import register_easy_admin
         register_easy_admin(self)
+        from web.learning_admin_api import register_learning_admin
+        register_learning_admin(self)
         from web.attack_admin_api import register_attack_admin
         register_attack_admin(self)
         from web.voice_admin_api import register_voice_admin

@@ -181,7 +181,7 @@ def require_auth(f):
                     first_name=user.get("first_name", "")
                 )
                 _grant_starter_cards(user["id"])
-                return f(*args, **kwargs)
+                return learning_api_gate(f, *args, **kwargs)
             # initData invalid — اگه debug mode، ادامه بده
             if not (app.debug or os.environ.get("FLASK_DEBUG", "0") == "1"):
                 logger.warning("Rejected invalid Telegram Mini App initData")
@@ -208,7 +208,7 @@ def require_auth(f):
                             first_name=user_data.get("first_name", "")
                         )
                         _grant_starter_cards(g.user_id)
-                        return f(*args, **kwargs)
+                        return learning_api_gate(f, *args, **kwargs)
                 except Exception:
                     pass
             # fallback به X-Debug-User-Id
@@ -216,13 +216,21 @@ def require_auth(f):
             g.user_id = int(debug_user)
             db.get_or_create_player(user_id=g.user_id)
             _grant_starter_cards(g.user_id)
-            return f(*args, **kwargs)
+            return learning_api_gate(f, *args, **kwargs)
 
         return jsonify({
             "error": "مینی‌اپ را از دکمه داخل ربات باز کن",
             "error_code": "auth_required",
         }), 401
     return decorated
+
+
+def learning_api_gate(handler, *args, **kwargs):
+    from systems.learning import state, BLOCKED
+    current = state(db, g.user_id)
+    if current and current['status'] == 'active' and (request.method != 'GET' or request.path.startswith(('/api/v1/quick/', '/api/v1/solo/', '/api/v1/three-round/'))):
+        return jsonify(error=BLOCKED, error_code='tutorial_active'), 409
+    return handler(*args, **kwargs)
 
 
 def _grant_starter_cards(user_id: int):

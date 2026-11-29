@@ -468,6 +468,11 @@ class TelegramCardBot(
 
     def setup_handlers(self, app: Application):
         """تنظیم هندلرهای ربات"""
+        from telegram.ext import TypeHandler
+        async def learning_guard(update, context):
+            from bot.learning import guard
+            await guard(self, update, context)
+        app.add_handler(TypeHandler(Update, learning_guard), group=-1)
         async def group_welcome(update, context):
             from bot.group_welcome import handle
             await handle(self, update, context)
@@ -490,7 +495,7 @@ class TelegramCardBot(
         async def navigation_callback(update, context):
             from bot.navigation import handle
             return await handle(self, update, context)
-        app.add_handler(CallbackQueryHandler(navigation_callback, pattern='^bn_'))
+        app.add_handler(CallbackQueryHandler(navigation_callback, pattern='^(bn_|help_guide:|help_page:)'))
         async def customization_callback(update, context):
             from bot.handlers.customization import handle
             return await handle(self, update, context)

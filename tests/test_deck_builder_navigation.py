@@ -21,7 +21,7 @@ def builder(tmp_path):
     bot = TelegramCardBot.__new__(TelegramCardBot)
     bot.db = db
     handlers = []
-    bot.setup_handlers(SimpleNamespace(add_handler=handlers.append))
+    bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: handlers.append(handler) if group==0 else None))
     context = SimpleNamespace(user_data={})
 
     def click(data):
