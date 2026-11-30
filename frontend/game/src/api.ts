@@ -438,6 +438,15 @@ async function requestCardAction<T>(path: string, body: Record<string, unknown>)
   }
 }
 
+export interface AbilityShopProduct {
+  key: string;
+  title: string;
+  description: string;
+  quantity: number;
+  price: number;
+  enabled: boolean;
+}
+
 export const api = {
   async avatars(imagesChanged?: () => void): Promise<AvatarCatalog> { return request('GET', '/avatar', undefined, imagesChanged); },
   async saveAvatar(value: AvatarAppearance): Promise<AvatarCatalog> {
@@ -449,7 +458,10 @@ export const api = {
   async economyQuote(item: string): Promise<{ quote_id: string; price: number; config_version: number }> {
     return request('POST', '/economy/quote', { item });
   },
-  async economyPurchase(quoteId: string): Promise<{ profile: ProfileData }> {
+  async abilityShop(): Promise<{ products: AbilityShopProduct[] }> {
+    return request('GET', '/economy/abilities');
+  },
+  async economyPurchase(quoteId: string): Promise<{ profile: ProfileData; abilities?: AbilityShopProduct[] }> {
     return request('POST', '/economy/purchase', { quote_id: quoteId });
   },
   async silverClaim(requestKey: string): Promise<{ card_id: string; rarity: string; card: CardData | null; profile: ProfileData }> {

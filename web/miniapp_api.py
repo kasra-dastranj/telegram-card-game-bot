@@ -934,6 +934,12 @@ def silver_claim():
     return _economy_response(result)
 
 
+@app.route('/api/v1/economy/abilities', methods=['GET'])
+@require_auth
+def economy_abilities():
+    return _economy_response(_v2_economy().ability_catalog(g.user_id))
+
+
 @app.route('/api/v1/economy/quote', methods=['POST'])
 @require_auth
 def economy_quote():
@@ -946,6 +952,8 @@ def economy_quote():
 def economy_purchase():
     data = request.get_json(silent=True) or {}
     result = _v2_economy().purchase(g.user_id, str(data.get('quote_id','')))
+    if result.get('ok') and result.get('item', '').startswith('ability:'):
+        result['abilities'] = _v2_economy().ability_catalog(g.user_id).get('products')
     if BOT_TOKEN and result.get('ok') and result.get('item') == 'upgrade_card' and not result.get('replayed'):
         try:
             delivery = _telegram_http.request(

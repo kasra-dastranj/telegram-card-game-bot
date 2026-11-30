@@ -88,9 +88,11 @@ class ProgressionEconomy:
             row=conn.execute('SELECT coins FROM players WHERE user_id=?',(user,)).fetchone()
             if not row:raise ValueError('player_not_found')
             counts=dict(conn.execute('SELECT ability_key,quantity FROM player_ability_inventory WHERE user_id=?',(user,)))
+            from systems.game_mode_system import ABILITY_DEFINITIONS
             from systems.item_presentation import title_in
             return {'ok':True,'coins':row[0],'products':[
-                {'key':key,'quantity':counts.get(key,0),'title':title_in(conn,'ability:'+key),**rule}
+                {'key':key,'quantity':counts.get(key,0),'title':title_in(conn,'ability:'+key),
+                 'description':ABILITY_DEFINITIONS.get(key,{}).get('description',''),**rule}
                 for key,rule in config['ability_shop'].items()]}
         return self.run(action)
 
