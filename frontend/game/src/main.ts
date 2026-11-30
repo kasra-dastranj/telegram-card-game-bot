@@ -41,6 +41,8 @@ const state: {
   detailCard?: CardData;
   cardDetailSection: "details" | "forms" | "upgrade";
   silverRewardCard?: CardData;
+  upgradeRewardCard?: CardData;
+  saleReceipt?: string;
   pendingUpgrade?: UpgradePreview;
   pendingCopyFusion?: { cardId: string; target: "epic" | "legend"; requestKey?: string; preview?: { required: number; upgrade_cards_required: number; xp: number; config_version: number } };
   shopQuote?: { quote_id: string; price: number };
@@ -466,6 +468,7 @@ function collectionTemplate(): string {
             <label><span>مرتب‌سازی</span><select id="collection-sort"><option value="rarity">کمیابی</option><option value="score" ${state.collectionSort === "score" ? "selected" : ""}>امتیاز کل</option><option value="power" ${state.collectionSort === "power" ? "selected" : ""}>قدرت</option><option value="speed" ${state.collectionSort === "speed" ? "selected" : ""}>سرعت</option><option value="iq" ${state.collectionSort === "iq" ? "selected" : ""}>هوش</option><option value="popularity" ${state.collectionSort === "popularity" ? "selected" : ""}>محبوبیت</option><option value="name" ${state.collectionSort === "name" ? "selected" : ""}>نام</option></select></label>
           </div>
         </div>
+        ${state.saleReceipt ? `<p class="collection-sale-receipt glass-panel" role="status">${escapeHtml(state.saleReceipt)}</p>` : ""}
         <div class="collection-grid" aria-live="polite">${state.loading ? skeletons() : cards || '<p class="empty-state">کارتی با این مشخصات پیدا نشد.</p>'}</div>
         ${page && page.page_count > 1 ? `<div class="pager"><button data-action="collection-page" data-page="${page.page - 1}" ${page.page <= 1 ? "disabled" : ""}>قبلی</button><span>صفحه ${page.page} از ${page.page_count}</span><button data-action="collection-page" data-page="${page.page + 1}" ${page.page >= page.page_count ? "disabled" : ""}>بعدی</button></div>` : ""}
       </div>
@@ -497,11 +500,12 @@ function cardDetailSheet(card: CardData): string {
   </div>` : "";
   return `<div class="sheet-backdrop" data-action="close-card-detail"></div>
     <aside class="card-sheet glass-panel" role="dialog" aria-modal="true" aria-label="جزئیات کارت">
-      <button class="sheet-close" data-action="close-card-detail" aria-label="بستن">×</button>
+      <button class="sheet-close" data-action="close-card-detail" aria-label="بستن" ${state.loading ? 'disabled' : ''}>×</button>
       <div class="card-sheet__hero" style="background-image:url('${escapeHtml(card.image_url)}')"></div>
       <div class="card-sheet__content">
         <p class="eyebrow">فرم فعال: <bdi>${escapeHtml(card.rarity.toUpperCase())}</bdi>${card.origin==="custom" ? " · سفارشی" : ""}</p>
         <h2 dir="auto">${escapeHtml(card.name)}</h2>
+        ${state.upgradeRewardCard?.card_id === card.card_id ? `<div class="card-upgrade-reward">${rewardReveal(state.upgradeRewardCard, undefined, 'کارت ارتقایافته')}</div>` : ""}
         <nav class="card-detail-tabs" aria-label="بخش‌های کارت">${([['details', 'مشخصات'], ['forms', 'فرم فعال'], ['upgrade', 'ارتقا']] as const).map(([section, title]) => `<button data-action="card-detail-section" data-value="${section}" aria-pressed="${state.cardDetailSection === section}" ${state.loading ? "disabled" : ""}>${title}</button>`).join('')}</nav>
         ${state.cardDetailSection === 'details' ? `<section class="card-detail-panel" aria-label="مشخصات کارت">
         <p class="card-biography">${escapeHtml(card.biography || "زندگینامه‌ای ثبت نشده است.")}</p>
@@ -509,7 +513,7 @@ function cardDetailSheet(card: CardData): string {
         <div class="card-meta"><span>نوع: <b dir="ltr">${escapeHtml(card.card_type || "—")}</b></span><span>Ability: <b>${escapeHtml(card.abilities?.join("، ") || "ندارد")}</b></span></div>
         ${card.is_in_cooldown ? '<p class="sheet-warning">این کارت در Cooldown است.</p>' : ""}
         ${card.origin!=="custom" ? `<button class="secondary-button" data-action="open-skins" data-id="${escapeHtml(card.card_id)}">ظاهر کارت</button>` : ""}
-        ${state.profile?.progression_v2_enabled && forms.length ? `<section class="card-sale-section"><h3>فروش نسخه‌ها</h3><div class="card-sale-actions">${forms.map(rarity => `<button class="secondary-button" data-action="preview-sell" data-value="${rarity}" ${state.loading ? 'disabled' : ''}>فروش یک ${rarityNames[rarity]}</button>`).join("")}</div></section>` : ""}${state.pendingSale?.cardId === card.card_id ? `<div class="upgrade-confirm"><strong>فروش یک ${state.pendingSale.rarity.toUpperCase()} به ${state.pendingSale.price} سکه؟</strong><p>اگر آخرین نسخه باشد، دک‌های دارای این کارت نامعتبر می‌شوند.</p><button data-action="confirm-sell" ${state.loading ? 'disabled' : ''}>تأیید فروش</button><button data-action="cancel-sell">انصراف</button></div>` : ""}
+        ${card.origin !== 'custom' && state.profile?.progression_v2_enabled && forms.length ? `<section class="card-sale-section"><h3>فروش نسخه‌ها</h3><div class="card-sale-actions">${forms.map(rarity => `<button class="secondary-button" data-action="preview-sell" data-value="${rarity}" ${state.loading ? 'disabled' : ''}>فروش یک ${rarityNames[rarity]}</button>`).join("")}</div></section>` : ""}${state.pendingSale?.cardId === card.card_id ? `<div class="upgrade-confirm card-sale-confirm" role="alertdialog" aria-label="تأیید فروش کارت"><strong>فروش یک ${rarityNames[state.pendingSale.rarity as keyof typeof rarityNames]} از ${escapeHtml(card.name)}</strong><p>${state.pendingSale.price.toLocaleString('fa-IR')} سکه به موجودی‌ات اضافه می‌شود.</p>${Object.values(counts).reduce((sum,count) => sum+count,0) === 1 ? '<p>این آخرین نسخهٔ این شخصیت است؛ دک‌های دارای آن نامعتبر می‌شوند.</p>' : ''}<div><button class="secondary-button" data-action="cancel-sell" ${state.loading ? 'disabled' : ''}>نه، منصرف شدم</button><button class="primary-button" data-action="confirm-sell" ${state.loading ? 'disabled' : ''}>بله، بفروش</button></div></div>` : ""}
         </section>` : state.cardDetailSection === 'forms' ? `<section class="card-detail-panel" aria-label="انتخاب فرم فعال"><h3>با کدام فرم بازی می‌کنی؟</h3><p>یکی از فرم‌های موجودت را فعال کن. نسخه‌ای مصرف نمی‌شود و می‌توانی دوباره تغییرش بدهی.</p><div class="card-form-list">${formControls || '<p>این کارت فقط یک فرم دارد.</p>'}</div></section>` : `<section class="card-detail-panel" aria-label="ارتقای کارت"><h3>ساخت فرم بالاتر</h3><p>نسخه‌های تکراری همین شخصیت را برای ارتقا مصرف می‌کنی. پیش از تأیید، هزینه و نتیجه را می‌بینی.</p><div class="card-upgrade-list">${copyFusionControls || (state.profile?.progression_v2_enabled ? '<p>نسخهٔ نورمال یا اپیک برای ارتقا نداری.</p>' : '')}</div>${upgradeControl}
         ${pendingCopies ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید ترکیب نسخه‌ها"><strong>نسخه‌ها را مصرف کنیم؟</strong><p>${pendingCopies.preview?.required ?? 3} ${pendingCopies.target === "epic" ? "Normal" : "Epic"} همین شخصیت → ۱ ${pendingCopies.target.toUpperCase()}؛ ${pendingCopies.preview?.xp ?? (pendingCopies.target === "epic" ? 15 : 30)} XP${pendingCopies.preview ? ` · ${pendingCopies.preview.upgrade_cards_required} کارت ارتقا` : ""}</p><div><button class="secondary-button" data-action="cancel-copy-fusion">انصراف</button><button class="primary-button" data-action="confirm-copy-fusion" ${state.loading ? "disabled" : ""}>تأیید و مصرف نسخه‌ها</button></div></div>` : ""}
         ${confirm}</section>`}
@@ -553,8 +557,8 @@ function deleteDeckConfirm(): string {
   return `<div class="sheet-backdrop" data-action="cancel-delete-deck"></div><aside class="confirm-dialog glass-panel" role="alertdialog" aria-modal="true" aria-label="تأیید حذف دک"><h2>حذف «${escapeHtml(deck?.deck_name || "دک") }»؟</h2><p>کارت‌ها حذف نمی‌شوند؛ فقط ترکیب دک پاک می‌شود.</p><div><button class="secondary-button" data-action="cancel-delete-deck">انصراف</button><button class="danger-button" data-action="confirm-delete-deck" ${state.loading ? "disabled" : ""}>حذف دک</button></div></aside>`;
 }
 
-function rewardReveal(card?: CardData, ability?: { title: string }): string {
-  return card ? `<article class="reward-reveal glass-panel" aria-label="کارت دریافتی" aria-live="polite"><span style="background-image:url('${escapeHtml(card.image_url)}')" role="img" aria-label="${escapeHtml(card.name)}"></span><div><small>این کارت را گرفتی</small><h2 dir="auto">${escapeHtml(card.name)}</h2><b dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</b>${ability ? `<p>🎁 ابیلیتی مصرفی: ${escapeHtml(ability.title)} ×۱</p>` : ""}</div></article>` : "";
+function rewardReveal(card?: CardData, ability?: { title: string }, title = 'این کارت را گرفتی'): string {
+  return card ? `<article class="reward-reveal glass-panel" aria-label="کارت دریافتی" aria-live="polite"><span style="background-image:url('${escapeHtml(card.image_url)}')" role="img" aria-label="${escapeHtml(card.name)}"></span><div><small>${escapeHtml(title)}</small><h2 dir="auto">${escapeHtml(card.name)}</h2><b dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</b>${ability ? `<p>🎁 ابیلیتی مصرفی: ${escapeHtml(ability.title)} ×۱</p>` : ""}</div></article>` : "";
 }
 
 function progressTemplate(): string {
@@ -714,18 +718,28 @@ async function silverClaim(): Promise<void> {
 
 async function previewSale(rarity: string): Promise<void> {
   if (!state.detailCard || state.loading) return;
+  const cardId = state.detailCard.card_id;
+  state.pendingSale = undefined; state.saleReceipt = undefined;
   state.loading = true; render();
-  try { const cardId = state.detailCard.card_id; const preview = await api.sellPreview(cardId, rarity); state.pendingSale = { cardId, rarity, requestKey: crypto.randomUUID(), ...preview }; }
+  try { const preview = await api.sellPreview(cardId, rarity); if (state.detailCard?.card_id === cardId) state.pendingSale = { cardId, rarity, requestKey: crypto.randomUUID(), ...preview }; }
   catch (error) { showToast(error instanceof Error ? error.message : 'فروش در دسترس نیست'); }
-  finally { state.loading = false; render(); }
+  finally { state.loading = false; render(); ui.querySelector('.card-sale-confirm')?.scrollIntoView({ block: 'center' }); }
 }
 
 async function confirmSale(): Promise<void> {
-  if (!state.pendingSale || state.loading) return;
+  if (!state.pendingSale || state.detailCard?.card_id !== state.pendingSale.cardId || state.loading) return;
   const sale = state.pendingSale; state.loading = true; render();
-  try { const result = await api.sellCard(sale.cardId, sale.rarity, sale.requestKey, sale.config_version); state.profile = result.profile; state.pendingSale = undefined; state.detailCard = undefined; await loadCollection(state.collectionPage); showToast('فروش انجام شد', "success"); }
-  catch (error) { showToast(error instanceof Error ? error.message : 'فروش انجام نشد'); }
-  finally { state.loading = false; render(); }
+  try {
+    const result = await api.sellCard(sale.cardId, sale.rarity, sale.requestKey, sale.config_version);
+    state.profile = result.profile; state.pendingSale = undefined; state.detailCard = undefined;
+    state.saleReceipt = `✅ کارت با موفقیت فروخته شد؛ ${result.coins.toLocaleString('fa-IR')} سکه به موجودی‌ات اضافه شد.`;
+    await loadCollection(state.collectionPage); haptic('success'); showToast(state.saleReceipt, 'success');
+  }
+  catch (error) {
+    if (error instanceof ApiError && ['price_changed','insufficient_copies','card_ineligible'].includes(error.code || '')) state.pendingSale = undefined;
+    showToast(error instanceof Error ? error.message : 'فروش انجام نشد');
+  }
+  finally { state.loading = false; render(); ui.querySelector('.collection-sale-receipt')?.scrollIntoView({ block: 'center' }); }
 }
 
 function shopTemplate(): string {
@@ -1007,7 +1021,7 @@ function quickMatchTemplate(): string {
         ` : quick?.phase === "ability_selection" ? `
           <div class="decision-title"><small>یک بار مصرف</small><strong>Ability را انتخاب کن</strong></div>
           <div class="ability-list">
-            ${(quick.abilities || []).map((ability) => `<button data-action="quick-ability" data-value="${ability.ability_key}"><div><strong>${ability.title}</strong><small>${ability.description}</small></div><span>×${ability.quantity}</span></button>`).join("")}
+            ${(quick.abilities || []).map((ability) => `<button data-action="quick-ability" data-value="${ability.ability_key}"><div><strong>${escapeHtml(ability.title)}</strong><small>${escapeHtml(ability.description)}</small></div><span>×${ability.quantity}</span></button>`).join("")}
             <button data-action="quick-ability" data-value="skip"><div><strong>بدون Ability</strong><small>مستقیم به انتخاب ویژگی برو</small></div><span>←</span></button>
           </div>
         ` : quick?.phase === "stat_selection" ? `
@@ -1212,12 +1226,14 @@ async function openCollection(): Promise<void> {
   stopQuickPolling();
   state.screen = "collection";
   state.detailCard = undefined;
+  state.saleReceipt = undefined; state.upgradeRewardCard = undefined;
   scene.showIdle();
   render();
   await loadCollection(1);
 }
 
 async function openCardDetail(cardId: string): Promise<void> {
+  state.upgradeRewardCard = undefined;
   state.cardDetailSection = "details";
   state.pendingUpgrade = undefined;
   state.pendingSale = undefined;
@@ -1258,8 +1274,9 @@ async function confirmUpgrade(): Promise<void> {
   try {
     const result = await api.upgradeCard(card.card_id, upgrade.upgrade_key);
     state.profile = { ...(state.profile || {} as ProfileData), ...result.profile };
-    state.detailCard = await api.cardDetail(result.data.card.card_id);
+    state.upgradeRewardCard = result.data.card;
     state.pendingUpgrade = undefined;
+    try { state.detailCard = await api.cardDetail(result.data.card.card_id); } catch { /* The committed reward stays visible if refreshing fails. */ }
     await loadCollection(state.collectionPage);
     haptic("success");
     showEffect("upgrade");
@@ -1269,6 +1286,7 @@ async function confirmUpgrade(): Promise<void> {
   } finally {
     state.loading = false;
     render();
+    ui.querySelector('.card-upgrade-reward')?.scrollIntoView({ block: 'center' });
   }
 }
 
@@ -1294,14 +1312,15 @@ async function confirmCopyFusion(): Promise<void> {
       ? await api.v2Upgrade(pending.cardId, pending.target, pending.requestKey!, pending.preview.config_version)
       : await api.fuseCopies(pending.cardId, pending.target);
     state.profile = { ...(state.profile || {} as ProfileData), ...result.profile };
-    state.detailCard = await api.cardDetail(pending.cardId);
+    state.upgradeRewardCard = result.card;
     state.pendingCopyFusion = undefined;
+    try { state.detailCard = await api.cardDetail(pending.cardId); } catch { /* The committed reward stays visible if refreshing fails. */ }
     await loadCollection(state.collectionPage);
     haptic("success");
     showEffect("upgrade");
     showToast(`ترکیب انجام شد؛ +${result.xp_gained} XP`, "success");
   } catch (error) { showToast(error instanceof Error ? error.message : "ترکیب نسخه‌ها انجام نشد"); }
-  finally { state.loading = false; render(); }
+  finally { state.loading = false; render(); ui.querySelector('.card-upgrade-reward')?.scrollIntoView({ block: 'center' }); }
 }
 
 async function openDecks(): Promise<void> {
@@ -1897,7 +1916,7 @@ ui.addEventListener("click", (event) => {
       render();
     }
   }
-  if (action === "close-card-detail") { state.detailCard = undefined; state.pendingUpgrade = undefined; state.pendingCopyFusion = undefined; render(); }
+  if (action === "close-card-detail" && !state.loading) { state.detailCard = undefined; state.pendingSale = undefined; state.upgradeRewardCard = undefined; state.pendingUpgrade = undefined; state.pendingCopyFusion = undefined; render(); }
   if (action === "preview-upgrade") void previewUpgrade();
   if (action === "cancel-upgrade") { state.pendingUpgrade = undefined; render(); }
   if (action === "confirm-upgrade") void confirmUpgrade();

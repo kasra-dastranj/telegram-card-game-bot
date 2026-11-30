@@ -122,5 +122,9 @@ def active_in(conn: sqlite3.Connection, user_id: int, *, exclude_request=None, e
 
 def require_free_in(conn, *players, exclude_request=None, exclude_fight=None):
     for uid in set(players) - {None, 0}:
+        from systems.learning import active_in as tutorial_active
+        if tutorial_active(conn, uid):
+            from systems.learning import BLOCKED
+            raise ValueError(BLOCKED)
         if active_in(conn, uid, exclude_request=exclude_request, exclude_fight=exclude_fight):
             raise ActiveMatchError()

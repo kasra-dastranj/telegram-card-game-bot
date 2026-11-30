@@ -100,6 +100,8 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 db = DatabaseManager(DB_PATH)
 battle_system = BattleSystem3Rounds(db)
 quick_modes = GameModeSystem(db)
+from systems.initial_resources import grant as grant_initial_resources, grant_all as grant_all_initial_resources
+grant_all_initial_resources(db)
 arena_registry = ArenaRegistry(db)
 mini_three_round = MiniThreeRoundSystem(db, quick_modes, arena_registry, battle_system)
 
@@ -181,7 +183,7 @@ def require_auth(f):
                     first_name=user.get("first_name", "")
                 )
                 _grant_starter_cards(user["id"])
-                return f(*args, **kwargs)
+                return learning_api_gate(f, *args, **kwargs)
             # initData invalid — اگه debug mode، ادامه بده
             if not (app.debug or os.environ.get("FLASK_DEBUG", "0") == "1"):
                 logger.warning("Rejected invalid Telegram Mini App initData")
@@ -208,7 +210,7 @@ def require_auth(f):
                             first_name=user_data.get("first_name", "")
                         )
                         _grant_starter_cards(g.user_id)
-                        return f(*args, **kwargs)
+                        return learning_api_gate(f, *args, **kwargs)
                 except Exception:
                     pass
             # fallback به X-Debug-User-Id
@@ -216,7 +218,7 @@ def require_auth(f):
             g.user_id = int(debug_user)
             db.get_or_create_player(user_id=g.user_id)
             _grant_starter_cards(g.user_id)
-            return f(*args, **kwargs)
+            return learning_api_gate(f, *args, **kwargs)
 
         return jsonify({
             "error": "مینی‌اپ را از دکمه داخل ربات باز کن",
@@ -225,8 +227,17 @@ def require_auth(f):
     return decorated
 
 
+def learning_api_gate(handler, *args, **kwargs):
+    from systems.learning import state, BLOCKED
+    current = state(db, g.user_id)
+    if current and current['status'] == 'active' and (request.method != 'GET' or request.path.startswith(('/api/v1/quick/', '/api/v1/solo/', '/api/v1/three-round/'))):
+        return jsonify(error=BLOCKED, error_code='tutorial_active'), 409
+    return handler(*args, **kwargs)
+
+
 def _grant_starter_cards(user_id: int):
     """Grant the shared ten-card pack to fresh accounts; returning users use /start."""
+    grant_initial_resources(db,user_id)
     try:
         from systems.starter_cards_system import grant_starter_cards
         grant_starter_cards(db, user_id, allow_existing=False)
@@ -685,7 +696,7 @@ def execute_identical_fusion(card_id):
     result = _fusion().fuse_identical(g.user_id, card_id, target, data.get("request_key"))
     if not result.success:
         return jsonify({"ok": False, "error_code": result.error_code or "fusion_failed", "error": result.error}), 409
-    card = db.get_card_by_id_for_player(card_id, g.user_id)
+    card = db.get_card_by_id_for_rarity(card_id, target)
     payload = card_to_dict(card)
     payload["inventory"] = _inventory().counts(g.user_id, card_id)
     payload["upgrade"] = _card_upgrades().preview(g.user_id, card_id)
@@ -972,7 +983,11 @@ def economy_sell(card_id):
 @require_auth
 def economy_upgrade(card_id):
     data = request.get_json(silent=True) or {}
-    return _economy_response(_v2_economy().upgrade(g.user_id, card_id, str(data.get('target','')), data.get('request_key'), data.get('config_version')))
+    result=_v2_economy().upgrade(g.user_id, card_id, str(data.get('target','')), data.get('request_key'), data.get('config_version'))
+    if result.get('ok'):
+        card=db.get_card_by_id_for_rarity(result['card_id'],result['target'])
+        result['card']=card_to_dict(card) if card else None
+    return _economy_response(result)
 
 @app.route("/api/v1/quick/matchmaking", methods=["POST"])
 @require_auth
@@ -1335,8 +1350,9 @@ def solo_ability():
                 raise ValueError('abilities_disabled')
             definition = ability_definition(data['ability_key'])
             effect = definition['effect']
+            from systems.item_presentation import title_in
             event = {'ability_key': data['ability_key'], 'round': fight['current_round'],
-                     'title': definition['title']}
+                     'title': title_in(conn,'ability:'+data['ability_key'])}
             if effect['type'] == 'reroll_arena':
                 arena = select_arena(arena_registry, fight['arena'],
                                      allow_fallback=arena.get('version') is None)

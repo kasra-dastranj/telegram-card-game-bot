@@ -35,6 +35,9 @@ class ModeAccessSystem:
     def check_in(conn: sqlite3.Connection, user_id: int, mode: str) -> tuple[bool, str]:
         if mode not in DEFAULT_MODE_LEVELS:
             raise ValueError("invalid mode")
+        from systems.learning import active_in as tutorial_active, BLOCKED
+        if tutorial_active(conn, user_id):
+            return False, BLOCKED
         if mode in ('easy', 'deck'):
             return True, ""
         row = conn.execute(

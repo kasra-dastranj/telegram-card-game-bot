@@ -19,6 +19,7 @@ from systems.starter_cards_system import grant_starter_cards, grant_starter_pack
 
 @pytest.fixture
 def scene(tmp_path, monkeypatch):
+    monkeypatch.setattr('bot.learning.maybe_offer', AsyncMock(return_value=False))
     db = DatabaseManager(str(tmp_path / 'welcome.db'))
     with sqlite3.connect(db.db_path) as conn:
         conn.execute("UPDATE foundation_settings SET value_json='true' WHERE key='progression_v2_enabled'")

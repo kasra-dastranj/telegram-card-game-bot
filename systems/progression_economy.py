@@ -88,8 +88,9 @@ class ProgressionEconomy:
             row=conn.execute('SELECT coins FROM players WHERE user_id=?',(user,)).fetchone()
             if not row:raise ValueError('player_not_found')
             counts=dict(conn.execute('SELECT ability_key,quantity FROM player_ability_inventory WHERE user_id=?',(user,)))
+            from systems.item_presentation import title_in
             return {'ok':True,'coins':row[0],'products':[
-                {'key':key,'quantity':counts.get(key,0),**rule}
+                {'key':key,'quantity':counts.get(key,0),'title':title_in(conn,'ability:'+key),**rule}
                 for key,rule in config['ability_shop'].items()]}
         return self.run(action)
 
@@ -222,7 +223,8 @@ class ProgressionEconomy:
                 from systems.game_mode_system import ABILITY_DEFINITIONS
                 ability_key=random.choice(tuple(ABILITY_DEFINITIONS))
                 conn.execute("INSERT INTO player_ability_inventory VALUES(?,?,1) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+1",(user,ability_key))
-                ability={'key':ability_key,'title':ABILITY_DEFINITIONS[ability_key]['title']}
+                from systems.item_presentation import title_in
+                ability={'key':ability_key,'title':title_in(conn,'ability:'+ability_key)}
                 inventory['ability:'+ability_key]=1
                 conn.execute('UPDATE players SET last_claim=? WHERE user_id=?',(now.isoformat(),user))
             extra={'card_id':card,'rarity':None if ticket else 'normal' if kind=='daily' else 'epic','reward_type':'silver_ticket' if ticket else 'card','quantity':quantity,'ability':ability}
@@ -264,6 +266,15 @@ class ProgressionEconomy:
         if not request_key:return {'ok':False,'error_code':'request_key_required','error':'request_key_required'}
         return self.run(action)
 
+    @staticmethod
+    def sale_key(conn,config,card,rarity):
+        if rarity!='legend':return rarity
+        tier=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
+        if tier:return 'legend_'+tier[0]
+        # Unified Legend upgrades do not require the old per-character A/B rule.
+        if 'legend' in config['upgrade']:return 'legend_A'
+        raise ValueError('legend_recipe_unset')
+
     def sell(self,user,card,rarity,request_key,expected_version=None):
         try:request_key=self.operation_key('sell',request_key)
         except ValueError:return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
@@ -273,11 +284,7 @@ class ProgressionEconomy:
             if prior:return prior
             if expected_version is not None and expected_version!=version:raise ValueError('price_changed')
             self.active_guard(conn,user);self.official(conn,card)
-            key=rarity
-            if rarity=='legend':
-                tier=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
-                if not tier:raise ValueError('legend_recipe_unset')
-                key+='_'+tier[0]
+            key=self.sale_key(conn,config,card,rarity)
             if key not in config['sell']:raise ValueError('rarity_not_sellable')
             if not Inventory.consume_in(conn,user,card,rarity):raise ValueError('insufficient_copies')
             Inventory.reconcile_active_in(conn,user,card)
@@ -288,11 +295,7 @@ class ProgressionEconomy:
     def sell_preview(self,user,card,rarity):
         def action(conn,version,config):
             self.official(conn,card)
-            key=rarity
-            if rarity=='legend':
-                row=conn.execute('SELECT legend_recipe_tier FROM economy_character_rules WHERE card_id=?',(card,)).fetchone()
-                if not row:raise ValueError('legend_recipe_unset')
-                key+='_'+row[0]
+            key=self.sale_key(conn,config,card,rarity)
             if key not in config['sell']:raise ValueError('rarity_not_sellable')
             if Inventory.counts_in(conn,user,card).get(rarity,0)<1:raise ValueError('insufficient_copies')
             return {'ok':True,'card_id':card,'rarity':rarity,'price':config['sell'][key],'config_version':version}

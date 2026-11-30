@@ -998,3 +998,8 @@ body[data-app-screen="battle"] .battle-screen > * { flex-shrink: 0; }
 }
 /* Preserve the authored biography's logical lines at every responsive width. */
 .card-biography { white-space: pre-line; }
+
+.collection-sale-receipt { padding: 12px; color: var(--green); line-height: 1.8; overflow-wrap: anywhere; }
+.card-upgrade-reward { margin: 12px 0; }
+.card-upgrade-reward .reward-reveal { grid-template-columns: 96px minmax(0,1fr); }
+.card-upgrade-reward .reward-reveal > span { width: 96px; height: 128px; background-size: contain; }

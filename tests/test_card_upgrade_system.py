@@ -16,6 +16,9 @@ def upgrade_db(tmp_path):
     database = DatabaseManager(str(tmp_path / "upgrades.db"))
     CardManager(database).create_sample_cards()
     player = database.get_or_create_player(501, "owner", "Owner")
+    from systems.initial_resources import grant as grant_initial_resources
+    grant_initial_resources(database,501)
+    # The upgrade tests fund a known wallet after collecting the welcome gift.
     player.coins = 1000
     database.update_player(player)
     normal = next(card for card in database.get_all_cards() if card.rarity.value == "normal")

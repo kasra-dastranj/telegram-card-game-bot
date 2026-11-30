@@ -32,6 +32,8 @@ def claim_db(tmp_path, v2, base, active):
             save_config_in(conn, config, 'offline-test')
         if active:
             CardInventorySystem.grant_in(conn,101,'tony',active)
+    from systems.initial_resources import grant as grant_initial_resources
+    grant_initial_resources(db,101)
     return db
 
 
@@ -78,7 +80,7 @@ def test_daily_claim_shows_granted_normal_form_and_preserves_existing_upgrades(t
     assert cached_base.rarity.value == base and cached_base.power == 75
     with sqlite3.connect(db.db_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM reward_ledger WHERE user_id=101 AND event_type='daily_claim'").fetchone()[0] == 1
-        assert conn.execute('SELECT SUM(quantity) FROM player_ability_inventory WHERE user_id=101').fetchone()[0] == 1
+        assert conn.execute('SELECT SUM(quantity) FROM player_ability_inventory WHERE user_id=101').fetchone()[0] == 51
     assert not PlayerRewardsSystem(db).claim_daily(101)['ok']
     assert CardInventorySystem(db).counts(101,'tony') == expected
 

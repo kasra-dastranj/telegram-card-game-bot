@@ -18,6 +18,9 @@ def hub_client(tmp_path, monkeypatch):
     test_db = DatabaseManager(str(tmp_path / "player-hub.db"))
     CardManager(test_db).create_sample_cards()
     player = test_db.get_or_create_player(101, "commander", "فرمانده")
+    from systems.initial_resources import grant as grant_initial_resources
+    grant_initial_resources(test_db,101)
+    # This fixture sets a known wallet after the one-time welcome grant.
     player.hearts = 3
     player.max_hearts = 5
     player.coins = 1250

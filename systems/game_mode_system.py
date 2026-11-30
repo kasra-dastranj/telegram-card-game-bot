@@ -1026,13 +1026,17 @@ class GameModeSystem:
             raise ValueError("card_not_found")
 
         arena = self.arena_for_state(state)
+        opponent_ability = state.get("ability_choices", {}).get(str(opponent_id), "skip")
+        return self.quick_values_for_cards(card, opponent_card, arena, opponent_ability)
+
+    def quick_values_for_cards(self, card, opponent_card, arena, opponent_ability="skip"):
+        """Shared Quick calculation, including isolated tutorial snapshots."""
         base_values = {stat: int(getattr(card, stat)) for stat in CORE_STATS}
         final_values = dict(base_values)
         card_type = normalize_quick_card_type(getattr(card, "card_type", None))
         applied_arena_effects = apply_arena_effects(card, arena, final_values)
 
         passive = self._apply_passive(card, opponent_card, arena, final_values)
-        opponent_ability = state.get("ability_choices", {}).get(str(opponent_id), "skip")
         ability_effect = ABILITY_DEFINITIONS.get(opponent_ability, {}).get("effect", {})
         applied_ability = None
         if ability_effect.get("type") == "weaken_stat":
