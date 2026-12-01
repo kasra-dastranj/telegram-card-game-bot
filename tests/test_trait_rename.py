@@ -63,6 +63,16 @@ def test_failure_rolls_back_cards_and_vocabulary(tmp_path, monkeypatch):
     assert 'Marksman' not in CardTraitRegistry(db).list_traits()
 
 
+def test_concurrent_restart_keeps_retired_default_name(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    db, client = _client(tmp_path)
+    assert rename(client, 'hero', 'Champion').status_code == 200
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda _: GameModeSystem(db), range(12)))
+    traits = CardTraitRegistry(db).list_traits()
+    assert 'Champion' in traits and 'hero' not in traits
+
+
 def test_published_arena_gets_new_version_and_easy_filter_changes(tmp_path):
     db, client = _client(tmp_path)
     CardTraitRegistry(db).add_trait('god')

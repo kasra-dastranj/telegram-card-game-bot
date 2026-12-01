@@ -17,10 +17,14 @@ def _stored_traits(raw):
 
 def remember_traits(conn, traits):
     """Use the caller's transaction; removing a card never removes vocabulary."""
+    # Materialize before executemany opens its implicit write transaction.
+    # A generator querying aliases there acquires a read lock before INSERT,
+    # so concurrent schema initialization cannot upgrade that lock safely.
+    names = [canonical_trait(conn, value) for value in traits
+             if isinstance(value, str) and value.strip()]
     conn.executemany(
         'INSERT OR IGNORE INTO card_trait_registry(trait_key, name) VALUES (?, ?)',
-        ((canonical_trait(conn, value).casefold(), canonical_trait(conn, value)) for value in traits
-         if isinstance(value, str) and value.strip()),
+        [(name.casefold(), name) for name in names],
     )
 
 
