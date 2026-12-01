@@ -503,6 +503,17 @@ class WebAPI:
             except ValueError as exc:
                 return jsonify({'success': False, 'error': str(exc)}), 400
 
+        @self.app.route('/api/card-editor/traits/rename', methods=['POST'])
+        def rename_card_trait():
+            try:
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    raise ValueError('بدنهٔ درخواست باید JSON باشد')
+                result = self.trait_registry.rename_trait(data.get('old_name'), data.get('name'))
+                return jsonify(success=True, traits=self.trait_registry.list_traits(), **result)
+            except ValueError as exc:
+                return jsonify(success=False, error=str(exc)), 400
+
         @self.app.route('/api/cards', methods=['GET'])
         def get_all_cards():
             """دریافت تمام کارت‌ها"""

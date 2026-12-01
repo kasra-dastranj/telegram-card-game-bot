@@ -653,6 +653,8 @@ class DatabaseManager:
             raise ValueError("فرم کارت نامعتبر است")
         conn = sqlite3.connect(self.db_path)
         try:
+            from systems.card_trait_registry import canonical_definition
+            data = canonical_definition(conn, data)
             current = conn.execute(
                 "SELECT variant_id,image_path FROM card_variants WHERE card_id=? AND rarity=?", (card_id, rarity)
             ).fetchone()

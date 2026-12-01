@@ -114,6 +114,33 @@ try {
     await form(rarity);
     assert.deepEqual((await selected()).sort(), [...traits].sort());
   }
+  // Rename once across every saved form, without losing unsaved editor fields.
+  for (const width of [1280,390]) {
+    await page.setViewportSize({width,height:900});
+    const oldName = width === 1280 ? 'یخ' : 'Ice';
+    const newName = width === 1280 ? 'Ice' : 'Frost';
+    await form('normal');
+    await page.locator('[data-tab="base"]').click();
+    await page.locator('#biography').fill('Unsaved story survives a trait rename');
+    await page.locator('[data-tab="modes"]').click();
+    await page.locator('#renameTraitSource').selectOption(oldName);
+    await page.locator('#renameTraitName').fill(newName);
+    const renamed = page.waitForResponse(response => response.url().endsWith('/traits/rename'));
+    await page.locator('#renameTraitBtn').click();
+    assert.equal((await renamed).status(),200);
+    await page.waitForFunction(value => [...document.querySelector('#traits').selectedOptions].some(item=>item.value===value),newName);
+    assert.ok(!(await page.locator('#traits option').allTextContents()).includes(oldName));
+    assert.equal(await page.locator('#biography').inputValue(),'Unsaved story survives a trait rename');
+    await form('legend');assert.ok((await selected()).includes(newName));
+    assert.ok(!(await selected()).includes(oldName));
+    await page.locator('#renameTraitBtn').scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(root,`rename-trait-${width}.png`)});
+    const overflow = await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,nodes:[...document.querySelectorAll('body *')].filter(n=>n.getBoundingClientRect().right>innerWidth+2||n.getBoundingClientRect().left < -2).slice(0,8).map(n=>({tag:n.tagName,id:n.id,class:n.className,width:n.getBoundingClientRect().width}))}));
+    if(overflow.scroll>overflow.width)console.log(JSON.stringify(overflow));
+    assert.ok(overflow.scroll<=overflow.width);
+    await page.reload();await page.getByRole('button',{name:/New Independent UI Fixture/}).click();
+    await form('normal');assert.deepEqual(await selected(),[newName]);
+  }
   assert.deepEqual(errors, []);
   await page.screenshot({ path: path.join(root, 'independent-form-traits.png'), fullPage: true });
   console.log('PASS: real API/SQLite; creating and editing Normal 1, Epic 2, Legend 3; switching, save, reload, empty form and permanent vocabulary.');

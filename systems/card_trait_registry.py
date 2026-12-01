@@ -19,9 +19,26 @@ def remember_traits(conn, traits):
     """Use the caller's transaction; removing a card never removes vocabulary."""
     conn.executemany(
         'INSERT OR IGNORE INTO card_trait_registry(trait_key, name) VALUES (?, ?)',
-        ((value.strip().casefold(), value.strip()) for value in traits
+        ((canonical_trait(conn, value).casefold(), canonical_trait(conn, value)) for value in traits
          if isinstance(value, str) and value.strip()),
     )
+
+
+def canonical_trait(conn, value):
+    value = value.strip()
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_trait_aliases'").fetchone():
+        row = conn.execute('SELECT name FROM card_trait_aliases WHERE old_key=?', (value.casefold(),)).fetchone()
+        if row:
+            return row[0]
+    return value
+
+
+def canonical_definition(conn, value):
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_trait_aliases'").fetchone():
+        from systems.trait_rename import rewrite
+        for old_key, name in conn.execute('SELECT old_key,name FROM card_trait_aliases'):
+            value = rewrite(value, old_key, name)
+    return value
 
 
 def remember_card_traits(conn, card_id, traits):
@@ -60,6 +77,7 @@ def save_variant_traits(conn, card_id, rarity, traits):
     if not isinstance(traits, list) or any(not isinstance(value, str) for value in traits):
         raise ValueError('Card traits must be a list of strings')
     ensure_trait_registry_schema(conn)
+    traits = list(dict.fromkeys(canonical_trait(conn, value) for value in traits))
     remember_traits(conn, variant_traits(conn, card_id, rarity))
     remember_traits(conn, traits)
     conn.execute('UPDATE card_variants SET traits=? WHERE card_id=? AND rarity=?',
@@ -71,6 +89,9 @@ def ensure_trait_registry_schema(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS card_trait_registry (
         trait_key TEXT PRIMARY KEY,
         name TEXT NOT NULL
+    )''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS card_trait_aliases (
+        old_key TEXT PRIMARY KEY, name TEXT NOT NULL
     )''')
     # A reviewed catalog replacement owns its vocabulary. Never restore old seeds.
     replaced = conn.execute("SELECT 1 FROM sqlite_master WHERE name='catalog_import_runs'").fetchone()
@@ -92,6 +113,10 @@ class CardTraitRegistry:
         with closing(sqlite3.connect(self.db_path, timeout=10)) as conn:
             return sorted(row[0] for row in conn.execute('SELECT name FROM card_trait_registry'))
 
+    def rename_trait(self, old_name, new_name, actor='admin'):
+        from systems.trait_rename import rename_trait
+        return rename_trait(self.db_path, old_name, new_name, actor)
+
     def add_trait(self, name):
         if not isinstance(name, str):
             raise ValueError('نام Trait باید متن باشد')
@@ -100,6 +125,7 @@ class CardTraitRegistry:
             raise ValueError('نام Trait باید بین ۱ تا ۱۰۰ کاراکتر و بدون نویسهٔ کنترلی باشد')
         with closing(sqlite3.connect(self.db_path, timeout=10)) as conn:
             with conn:
+                name = canonical_trait(conn, name)
                 remember_traits(conn, [name])
                 return conn.execute('SELECT name FROM card_trait_registry WHERE trait_key=?',
                                     (name.casefold(),)).fetchone()[0]

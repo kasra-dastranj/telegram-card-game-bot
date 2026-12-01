@@ -185,7 +185,9 @@ class CustomCards:
             if sticker:
                 source = conn.execute('SELECT filename FROM custom_media WHERE media_id=? AND removed=0', (sticker,)).fetchone()
                 if not source or not source[0].endswith('.webp'):raise ValueError('invalid_private_sticker')
-            metadata=validated['metadata']
+            from systems.card_trait_registry import canonical_definition
+            metadata=canonical_definition(conn, validated['metadata'])
+            raw=canonical_definition(conn, raw)
             from systems.easy_questions import CORE_STATS, seed_easy_core_stats_in
             prior_metadata = conn.execute(
                 'SELECT hidden_stats FROM card_mode_metadata WHERE card_id=?', (card_id,)

@@ -1119,6 +1119,9 @@ class GameModeSystem:
             series = stored_collections(collections if collections is not None else series)
             remember_collections(conn, series)
             remember_card_traits(conn, card_id, trait_values)
+            from systems.card_trait_registry import canonical_trait, canonical_definition
+            trait_values = list(dict.fromkeys(canonical_trait(conn, value) for value in trait_values))
+            passive_value = canonical_definition(conn, passive_value)
             conn.execute(
                 """
                 INSERT INTO card_mode_metadata(card_id, traits, series, hidden_stats, passive)
