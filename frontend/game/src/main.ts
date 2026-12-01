@@ -4,7 +4,7 @@ import "./tabletop.css";
 import "./citadel.css";
 import './avatars.css';
 import { avatarLayers } from './avatarView';
-import type { AvatarCatalog, AvatarAppearance, AvatarItem } from './api';
+import type { AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct } from './api';
 import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type DeckData, type Difficulty, type FightData, type FusionPreview, type MissionData, type ProfileData, type QuickState, type RoundData, type SkinCollection, type StatKey, type ThreeRoundAbilityState, type ThreeRoundState, type UpgradePreview } from "./api";
 import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
@@ -47,6 +47,8 @@ const state: {
   pendingCopyFusion?: { cardId: string; target: "epic" | "legend"; requestKey?: string; preview?: { required: number; upgrade_cards_required: number; xp: number; config_version: number } };
   shopQuote?: { quote_id: string; price: number };
   shopQuoteItem?: string;
+  abilityShop?: AbilityShopProduct[];
+  abilityShopError?: boolean;
   pendingSale?: { cardId: string; rarity: string; requestKey: string; price: number; config_version: number };
   silverRequestKey?: string;
   decks: DeckData[];
@@ -654,8 +656,10 @@ function economyShopTemplate(): string {
   const labels: Record<string, string> = { upgrade_card: 'کارت ارتقا', silver_ticket: 'Silver Ticket', deck_slot: 'ظرفیت دک', refill: 'پرکردن قلب‌ها', permanent_heart: 'قلب دائمی' };
   const descriptions: Record<string, string> = { upgrade_card: "برای ارتقای کارت‌های واجد شرایط", silver_ticket: "برای دریافت Silver Claim", deck_slot: "افزایش ظرفیت دک", refill: "جان‌های خالی را پر می‌کند", permanent_heart: "حداکثر جان را یک واحد بیشتر می‌کند" };
   const items = Object.entries(economy?.shop || {}).filter(([, config]) => config.enabled).map(([item]) => `<article class="shop-item glass-panel">${shopArt(item)}<div><h2>${labels[item] || escapeHtml(item)}</h2><p>${descriptions[item] || "آیتم موجود در فروشگاه"}</p></div><button data-action="v2-quote" data-value="${escapeHtml(item)}">دیدن قیمت</button></article>`).join('');
-  const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog"><strong>قیمت خرید: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>پس از تأیید از موجودی برداشت می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel">انصراف</button></div>` : '';
-  return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">SHOP</p><h1>فروشگاه</h1></div></header><div class="shop-inventory glass-panel"><span>🎟 ${economy?.items.silver_ticket ?? 0} بلیت</span><span>✦ ${economy?.items.upgrade_card ?? 0} کارت ارتقا</span><span>▣ ${economy?.capacity.slots ?? 3} ظرفیت دک</span></div><article class="shop-item shop-item--featured glass-panel">${shopArt("silver_ticket")}<div><h2>Silver Claim</h2><p>${economy?.items.free_silver_claim ?? 0} دریافت رایگان؛ پس از آن با ${economy?.silver_claim_tickets ?? 3} بلیت.</p></div><button data-action="v2-silver" ${state.loading ? 'disabled' : ''}>دریافت Epic</button></article>${rewardReveal(state.silverRewardCard)}${quote}<div class="shop-items">${items}</div><p class="section-note">ارتقا و فروش کارت از بخش جزئیات همان کارت انجام می‌شود.</p><button class="secondary-button" data-action="open-collection">دیدن کارت‌ها</button></div>${bottomNav('shop')}</section>`;
+  const selectedTitle = state.abilityShop?.find(item => 'ability:'+item.key === state.shopQuoteItem)?.title || labels[state.shopQuoteItem || ''] || 'آیتم انتخابی';
+  const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید خرید"><strong>${escapeHtml(selectedTitle)}: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>پس از تأیید از موجودی برداشت می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel" ${state.loading ? 'disabled' : ''}>انصراف</button></div>` : '';
+  const abilities = `<section class="ability-shop" aria-label="ابیلیتی کارت‌ها"><h2>ابیلیتی کارت‌ها</h2><p class="section-note">برای استفاده در مبارزه؛ هر خرید یک عدد به موجودی‌ات اضافه می‌کند.</p>${state.abilityShopError || (!state.abilityShop && !state.loading) ? '<p>دریافت ابیلیتی‌ها انجام نشد.</p><button class="secondary-button" data-action="hub-shop">تلاش دوباره</button>' : state.abilityShop ? `<div class="shop-items">${state.abilityShop.map(item => `<article class="shop-item ability-shop-item glass-panel" data-ability="${escapeHtml(item.key)}"><div><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p><p class="ability-stock">موجودی: ${item.quantity.toLocaleString('fa-IR')}</p><p>${item.price.toLocaleString('fa-IR')} سکه</p></div><button data-action="v2-quote" data-value="ability:${escapeHtml(item.key)}" ${state.loading || !item.enabled || (state.profile?.coins ?? 0) < item.price ? 'disabled' : ''}>${!item.enabled ? 'ناموجود' : (state.profile?.coins ?? 0) < item.price ? 'سکه کافی نداری' : 'خرید'}</button></article>`).join('')}</div>` : '<p>در حال دریافت ابیلیتی‌ها…</p>'}</section>`;
+  return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">SHOP</p><h1>فروشگاه</h1></div></header><div class="shop-inventory glass-panel"><span>🎟 ${economy?.items.silver_ticket ?? 0} بلیت</span><span>✦ ${economy?.items.upgrade_card ?? 0} کارت ارتقا</span><span>▣ ${economy?.capacity.slots ?? 3} ظرفیت دک</span></div><article class="shop-item shop-item--featured glass-panel">${shopArt("silver_ticket")}<div><h2>Silver Claim</h2><p>${economy?.items.free_silver_claim ?? 0} دریافت رایگان؛ پس از آن با ${economy?.silver_claim_tickets ?? 3} بلیت.</p></div><button data-action="v2-silver" ${state.loading ? 'disabled' : ''}>دریافت Epic</button></article>${rewardReveal(state.silverRewardCard)}${quote}<div class="shop-items">${items}</div>${abilities}<p class="section-note">ارتقا و فروش کارت از بخش جزئیات همان کارت انجام می‌شود.</p><button class="secondary-button" data-action="open-collection">دیدن کارت‌ها</button></div>${bottomNav('shop')}</section>`;
 }
 
 async function askCopyFusion(target: 'epic' | 'legend'): Promise<void> {
@@ -672,12 +676,13 @@ async function askCopyFusion(target: 'epic' | 'legend'): Promise<void> {
 }
 
 async function quoteEconomy(item: string): Promise<void> {
+  state.shopQuote = undefined; state.shopQuoteItem = undefined;
   state.loading = true; render();
   try { state.shopQuote = await api.economyQuote(item); state.shopQuoteItem = item; }
   catch (error) { showToast(error instanceof Error ? error.message : 'قیمت دریافت نشد'); }
   finally {
     state.loading = false; render();
-    if (state.screen === 'avatars' && state.shopQuote) ui.querySelector('[role="alertdialog"]')?.scrollIntoView({block:'center'});
+    if (['avatars', 'shop'].includes(state.screen) && state.shopQuote) ui.querySelector('[role="alertdialog"]')?.scrollIntoView({block:'center'});
   }
 }
 
@@ -687,6 +692,7 @@ async function purchaseEconomy(): Promise<void> {
   state.loading = true; render();
   try {
     const result = await api.economyPurchase(state.shopQuote.quote_id); state.profile = result.profile;
+    if (result.abilities) state.abilityShop = result.abilities;
     state.shopQuote = undefined; state.shopQuoteItem = undefined;
     if (item?.startsWith('avatar:')) {
       state.avatars = await api.avatars();
@@ -1424,8 +1430,15 @@ async function mutateSkin(cardId: string, skinId: string | null, purchase = fals
 }
 
 async function openShop(): Promise<void> {
-  state.screen = "shop"; state.loading = true; state.fusion.preview = undefined; render();
-  try { state.cards = await api.cards(); await refreshProfile(); }
+  state.screen = "shop"; state.loading = true; state.fusion.preview = undefined;
+  state.shopQuote = undefined; state.shopQuoteItem = undefined; state.abilityShopError = false; render();
+  try {
+    state.cards = await api.cards(); await refreshProfile();
+    if (state.profile?.progression_v2_enabled) {
+      try { state.abilityShop = (await api.abilityShop()).products; }
+      catch { state.abilityShopError = true; }
+    }
+  }
   catch (error) { showToast(error instanceof Error ? error.message : "کارت‌ها دریافت نشدند"); }
   finally { state.loading = false; render(); }
 }
@@ -1950,7 +1963,7 @@ ui.addEventListener("click", (event) => {
   if (action === "activate-skin") void mutateSkin(button.dataset.card || "", button.dataset.id || "");
   if (action === "activate-default-skin") void mutateSkin(button.dataset.card || "", null);
   if (action === "hub-shop") void openShop();
-  if (action === "v2-quote") void quoteEconomy(button.dataset.value || "");
+  if (action === "v2-quote" && !state.loading) void quoteEconomy(button.dataset.value || "");
   if (action === "v2-buy") void purchaseEconomy();
   if (action === "v2-cancel") { state.shopQuote = undefined; state.shopQuoteItem = undefined; render(); }
   if (action === "v2-silver") void silverClaim();
