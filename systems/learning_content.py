@@ -47,7 +47,13 @@ def defaults():
 def read(db):
     with closing(sqlite3.connect(db.db_path)) as conn:
         row = conn.execute('SELECT version,payload FROM learning_catalog WHERE id=1').fetchone()
-    return dict(json.loads(row[1]), version=row[0]) if row else dict(defaults(), version=0)
+    result = dict(json.loads(row[1]), version=row[0]) if row else dict(defaults(), version=0)
+    # Refresh the exact obsolete stock paragraph, preserving authored text/media.
+    from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT
+    for item in result['entries']:
+        if item['id'] == 'deck':
+            item['text'] = item['text'].replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT)
+    return result
 
 
 def entry(db, key):

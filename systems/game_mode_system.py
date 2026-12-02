@@ -1175,52 +1175,50 @@ class GameModeSystem:
         return getattr(card, 'snapshot_metadata', None) or self.get_card_metadata(card.card_id, rarity)
 
     def calculate_deck_synergy(self, card_ids: Iterable, user_id: Optional[int] = None) -> Dict[str, Any]:
-        """Calculate the initial, data-driven deck-construction bonuses.
+        """One scoring source for previews and settlement, using actual forms.
 
-        The product document leaves the complete bonus catalog for a later
-        balancing pass.  These rules implement its concrete examples without
-        changing their numeric rewards. Trait membership follows each active form.
+        Every trait/collection must be shared by all three distinct cards.
+        Collections have no cap; printed card types, not highest stats, count.
         """
         cards = [item if hasattr(item, 'card_id') else
                  self.db.get_card_by_id_for_player(item, user_id) if user_id is not None else
                  self.db.get_card_by_id(item) for item in card_ids]
         cards = [card for card in cards if card]
+        if len(cards) != 3 or len({card.card_id for card in cards}) != 3:
+            return {"score": 0, "reasons": []}
         metadata = [self.metadata_for_card(card) for card in cards]
         score = 0
         reasons: List[str] = []
 
-        series_counts: Dict[str, int] = {}
-        for item in metadata:
-            from systems.card_collections import collection_names
-            for series in collection_names(item):
-                series_counts[series] = series_counts.get(series, 0) + 1
-        for series, count in series_counts.items():
-            if count >= 3:
-                score += 4
-                reasons.append(f"سه کارت از {series}: +4")
-            elif count == 2:
+        from systems.card_collections import collection_names
+        for field, points in (("collections", 1), ("traits", 2)):
+            names = [collection_names(item) if field == "collections" else item.get("traits", []) for item in metadata]
+            maps = [{name.strip().casefold(): name.strip() for name in values if name.strip()} for values in names]
+            common = set(maps[0]).intersection(maps[1], maps[2])
+            for key in sorted(common):
+                score += points
+                name = bidi_isolate(maps[0][key])
+                reasons.append(f"سه کارت از {name}: +1" if field == "collections" else f"تریت مشترک هر سه کارت، {name}: +2")
+
+        types = [normalize_quick_card_type(card.card_type) for card in cards]
+        if all(types):
+            if len(set(types)) == 1:
+                score += 3
+                reasons.append(f"سه کارت {QUICK_CARD_TYPE_LABELS[types[0]]}: +3")
+            elif len(set(types)) == 3:
                 score += 2
-                reasons.append(f"دو کارت از {series}: +2")
+                reasons.append("سه نوع متفاوت کارت: +2")
 
-        if len(cards) == 3:
-            dominant = []
-            for card in cards:
-                values = {stat: int(getattr(card, stat)) for stat in CORE_STATS}
-                dominant.append(max(CORE_STATS, key=lambda stat: values[stat]))
-            if len(set(dominant)) == 1:
-                score += 3
-                reasons.append(f"سه کارت {dominant[0]} محور: +3")
-
-            common_traits = None
-            for item in metadata:
-                traits = {trait.casefold(): trait for trait in item.get("traits", [])}
-                common_traits = traits if common_traits is None else {
-                    key: common_traits[key] for key in common_traits.keys() & traits.keys()
-                }
-            if common_traits:
-                trait = next(iter(common_traits.values()))
-                score += 3
-                reasons.append(f"سه کارت با ویژگی {bidi_isolate(trait)}: +3")
+        rarities = [str(getattr(card.rarity, 'value', card.rarity)).strip().casefold() for card in cards]
+        if len(set(rarities)) == 1:
+            bonus = {'normal': 3, 'epic': 2, 'legend': 1, 'rare': 1}.get(rarities[0], 0)
+            if bonus:
+                score += bonus
+                reasons.append(f"سه کارت {rarities[0].title()}: +{bonus}")
+        rare_count = rarities.count('rare')
+        if rare_count:
+            score += rare_count
+            reasons.append(f"تعداد کارت Rare: {rare_count}؛ بونس +{rare_count}")
 
         return {"score": score, "reasons": reasons}
 

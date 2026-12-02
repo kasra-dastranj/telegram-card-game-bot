@@ -79,7 +79,7 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     picture = context.bot.send_photo.await_args.kwargs
     assert picture['chat_id'] == 1
     assert 'تیم MH [1]' in picture['caption'] and '+7' in picture['caption']
-    assert 'سه کارت از تسترها' in picture['caption']
+    assert 'سه کارت از \u2068تسترها\u2069' in picture['caption']
     assert Image.open(BytesIO(picture['photo'].getvalue())).size == (1200, 760)
     assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'C']
     assert all(item['image'] for item in renderer.call_args.args[0])
@@ -94,7 +94,7 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     assert bot.db.count_player_decks(1) == 1
     assert bot.db.get_deck_by_id(deck_id)['card_id_3'] == 'd'
     assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'D']
-    assert '+5' in context.bot.send_photo.await_args.kwargs['caption']
+    assert '+6' in context.bot.send_photo.await_args.kwargs['caption']
     click('deck_rename_' + deck_id, photo=True)
     text('تیم جدید')
     assert 'تیم جدید' in context.bot.send_photo.await_args.kwargs['caption']

@@ -161,6 +161,33 @@ def test_deck_crud_uses_owned_cards_and_returns_synergy(hub_client):
     assert client.get("/api/v1/decks", headers=_headers(101)).get_json()["decks"] == []
 
 
+def test_deck_api_uses_new_uncapped_score_and_current_owned_forms(hub_client):
+    import sqlite3
+    from systems.game_mode_system import GameModeSystem
+    from systems.card_inventory_system import CardInventorySystem
+    client, db = hub_client
+    modes = GameModeSystem(db)
+    ids = ['score-a','score-b','score-c']
+    for cid in ids:
+        db.add_card(Card(cid,cid,CardRarity.NORMAL,5,4,3,2,[],card_type='POWER_TYPE'))
+        db.add_card_to_player(101,cid)
+        modes.set_card_metadata(cid,collections=['Set '+str(i) for i in range(11)])
+        for rarity,traits in [('normal',[]),('epic',['Hero','Ninja'])]:
+            db.save_card_variant(cid,rarity,dict(db.get_card_variant(cid,rarity),traits=traits))
+        with sqlite3.connect(db.db_path) as conn:
+            CardInventorySystem.grant_in(conn,101,cid,'epic',1)
+        assert db.set_player_card_rarity_override(101,cid,'epic')
+    created=client.post('/api/v1/decks',headers=_headers(101),json={'name':'Scoring','card_ids':ids})
+    assert created.status_code==201
+    assert created.json['data']['synergy']['score']==20  # 4 traits + 11 sets + 3 type + 2 Epic
+    key=created.json['data']['deck_id']
+    assert db.set_player_card_rarity_override(101,ids[0],'normal')
+    listed=client.get('/api/v1/decks',headers=_headers(101)).json['decks']
+    score=next(deck for deck in listed if deck['deck_id']==key)['synergy']['score']
+    assert score==14  # mixed forms remove the shared traits and same-rarity bonus
+    assert score==modes.calculate_deck_synergy(ids,user_id=101)['score']
+
+
 def test_deck_creation_rejects_duplicate_and_foreign_cards(hub_client):
     client, db = hub_client
     owned = [card.card_id for card in db.get_player_cards(101)]

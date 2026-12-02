@@ -117,8 +117,8 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
     assert 'T1: قهرمان/کمدی\nT2: رهبر/شرور\nT3: هیولا' in text
     assert 'معیار برد دوم: ❤️ محبوبیت بیشتر' in text
     assert 'برنده راوند ۱: Varan\nبرنده راوند ۲: MH\nبرنده راوند ۳: MH' in text
-    assert 'MH: 10 + 0 = 10' in text and 'Varan: 5 + 2 = 7' in text
-    assert '🏆 MH  |  10 — 7' in text
+    assert 'MH: 10 + 3 = 13' in text and 'Varan: 5 + 3 = 8' in text
+    assert '🏆 MH  |  13 — 8' in text
     expected_win_xp = 10 if policy == 'legacy' else 15
     expected_hearts = 2 if policy == 'v2_two_hearts' else 1
     assert f'⭐ MH: +{expected_win_xp} XP' in text
@@ -136,11 +136,11 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
         from PIL import Image
         assert Image.open(context.bot.send_photo.await_args.kwargs['photo']).size == (1200, 1080)
         model = renderer.call_args.args[0]
-        assert [p['score'] for p in model['players']] == [10, 7]
+        assert [p['score'] for p in model['players']] == [13, 8]
         assert [len(p['cards']) for p in model['players']] == [3, 3]
         assert model['players'][1]['cards'][0]['rarity'] == 'epic'
         assert model['players'][1]['reward']['hearts_lost'] == expected_hearts
-        assert model['players'][1]['equation'] == '5 + 2 = 7'
+        assert model['players'][1]['equation'] == '5 + 3 = 8'
         assert len(model['round_lines']) == 3 and model['winner_name'] == 'MH'
         context.bot.send_message.assert_not_awaited()
     else:
@@ -162,7 +162,8 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
     assert 'Mamooti (🟢 Normal)' in details and 'Heshmat Ferdous (🟣 Epic)' in details
     assert 'محبوبیت: ۵۵' in details and 'محبوبیت: ۶۰' in details
     assert 'علت برد: تریت با اولویت بالاتر' in details and 'اولویت تریت: T1' in details
-    assert '5 + 2 = 7' in details and 'دو کارت از چهره‌های ایرانی' in details
+    assert '5 + 3 = 8' in details and 'سه کارت قدرتی: +3' in details
+    assert 'دو کارت از چهره‌های ایرانی' not in details
     assert 'Edited later' not in details
     for uid in (2, 999):
         context.bot.send_message.reset_mock()

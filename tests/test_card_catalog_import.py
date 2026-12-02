@@ -256,7 +256,7 @@ def test_multiple_collections_engine_and_easy_membership(game):
         modes.set_card_metadata(cid, [], collections=names)
     result = modes.calculate_deck_synergy(['heis', 'turtle', 'removed'])
     assert sum('سه کارت از' in text for text in result['reasons']) == 7
-    assert result['score'] >= 28
+    assert result['score'] == 13  # seven collections + printed type 3 + Normal 3
     assert modes.get_card_metadata('heis')['collections'] == names
     assert evaluate_card(modes, game.get_card_by_id('heis'), {'series': 'Set 6', 'formula': 'iq'})['eligible']
     assert not evaluate_card(modes, game.get_card_by_id('heis'), {'series': 'Missing', 'formula': 'iq'})['eligible']
