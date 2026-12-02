@@ -26,3 +26,14 @@ def ratio(current, total):
 
 def signed(value, unit):
     return ltr(f'{int(value):+d} {unit}')
+
+
+def card_label(card):
+    """Display identity for full cards and lightweight historical card records."""
+    value=getattr(card,'display_name',None)
+    if isinstance(value,str):return value
+    name=str(getattr(card,'name','') or '')
+    instance=getattr(card,'rare_instance',None)
+    return name+' #'+str(instance['serial']) if isinstance(instance,dict) and instance.get('serial') else name
+
+

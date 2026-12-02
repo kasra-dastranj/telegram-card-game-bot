@@ -9,6 +9,7 @@ accepts deterministic even when Telegram delivers callbacks at the same time.
 
 from __future__ import annotations
 
+from core.display_text import card_label
 from systems.shared_foundation import (bind_context, legacy_context, settings_in, context_in, require_card_in, eligible_cards)
 
 import hashlib
@@ -1047,7 +1048,7 @@ class GameModeSystem:
 
         return {
             "card_id": card.card_id,
-            "card_name": card.display_name,
+            "card_name": card_label(card),
             "card_serial": (getattr(card,'rare_instance',None) or {}).get('serial'),
             "card_rarity": card.rarity.value,
             "card_type": card_type,

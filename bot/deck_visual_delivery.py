@@ -1,4 +1,5 @@
 """Fresh deck previews using the same bounded worker and form-safe artwork."""
+from core.display_text import card_label
 from io import BytesIO
 import logging
 import os
@@ -41,7 +42,7 @@ async def send_deck(handler, context, user_id, deck_id, markup):
     try:
         if not callable(getattr(context.bot, 'send_photo', None)):
             raise ValueError('photo_unavailable')
-        items = [{'name': card.display_name, 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
+        items = [{'name': card_label(card), 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
                   'serial':(getattr(card,'rare_instance',None) or {}).get('serial'),
                   'image': await card_art(handler, context, card)} for card in cards]
         raw = await work(context, template)
@@ -51,6 +52,6 @@ async def send_deck(handler, context, user_id, deck_id, markup):
     except Exception:
         logger.warning('Deck preview unavailable; using text preview')
     # Keep a complete useful preview if images or Telegram media fail.
-    text = caption + '\n\n' + '\n'.join(isolate(f'{card.display_name} ({str(getattr(card.rarity, "value", card.rarity)).title()})') for card in cards)
+    text = caption + '\n\n' + '\n'.join(isolate(f'{card_label(card)} ({str(getattr(card.rarity, "value", card.rarity)).title()})') for card in cards)
     await context.bot.send_message(chat_id=user_id, text=text, reply_markup=markup)
     return False

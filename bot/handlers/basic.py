@@ -4,6 +4,7 @@
 Basic Handlers - start, help, profile, cards, claim, leaderboard
 """
 
+from core.display_text import card_label
 import json
 import os
 import logging
@@ -449,7 +450,7 @@ class BasicHandlersMixin:
                 stats = f"💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}"
                 keyboard.append([
                     InlineKeyboardButton(
-                        f"{color} {card.display_name} ({stats})",
+                        f"{color} {card_label(card)} ({stats})",
                         callback_data=f"cardinfo_{card.card_id}"
                     )
                 ])
@@ -597,7 +598,7 @@ class BasicHandlersMixin:
             CardRarity.EPIC: "🟣 Epic",
             CardRarity.LEGEND: "🟡 Legend"
         }
-        header = f"{rarity_map.get(card.rarity, '🔶 Card')} — {escape(card.display_name)}"
+        header = f"{rarity_map.get(card.rarity, '🔶 Card')} — {escape(card_label(card))}"
         if card.origin == 'custom':
             header += ' · سفارشی'
         text = (
@@ -1274,7 +1275,7 @@ class BasicHandlersMixin:
             bio_text = '\n🏷 سفارشی\n' + bio_text
         
         text = (
-            f"{color} <b>{isolate(escape(card.display_name))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
+            f"{color} <b>{isolate(escape(card_label(card)))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
             f"🏷️ تایپ: {type_label}\n"
             f"{bio_text}\n"
             f"💪 قدرت: {card.power}  ⚡ سرعت: {card.speed}\n"

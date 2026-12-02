@@ -1,4 +1,5 @@
 """Bounded, optional presentation work after the game engine has made its decision."""
+from core.display_text import card_label
 import asyncio
 from collections import OrderedDict
 from functools import lru_cache
@@ -230,7 +231,7 @@ async def deck_picture(handler, context, fight_id, fight, cards, scores, winner_
                     items.append({'name': item['name'], 'rarity': item['rarity'],'serial':item.get('serial'),
                                   'image': await card_art(handler, context, card)})
             elif mode != 'deck':
-                items.append({'name': last_card.display_name, 'rarity': last_card.rarity.value,
+                items.append({'name': card_label(last_card), 'rarity': last_card.rarity.value,
                               'serial':(getattr(last_card,'rare_instance',None) or {}).get('serial'),
                               'image': await card_art(handler, context, last_card)})
             players.append({'id': uid, 'name': handler._battle_player_name(uid, 'Player'),
