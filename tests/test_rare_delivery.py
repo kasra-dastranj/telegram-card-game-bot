@@ -192,7 +192,8 @@ def test_rare_private_message_has_public_details_art_and_one_working_details_but
     body=call['caption' if image else 'text']
     assert all(value in body for value in ('مبارکت','Rare','41','52','63','74','230','داستان کارت','hero','شمارهٔ نسخه'))
     assert all(value not in body for value in ('charisma','کاریزما','99','شخصی‌سازی'))
-    assert [b.callback_data for row in call['reply_markup'].inline_keyboard for b in row]==['cardinfo_rare']
+    from systems.rare_instances import proof_code
+    assert [b.callback_data for row in call['reply_markup'].inline_keyboard for b in row]==['re_chk_'+proof_code('rare',1)]
     if image:assert Image.open(BytesIO(call['photo'].getvalue())).size[0]>0
     assert notices(db)[0]['state']=='sent'
     asyncio.run(send_notices(SimpleNamespace(db=db),context));sender.assert_awaited_once()

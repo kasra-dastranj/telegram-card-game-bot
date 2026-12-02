@@ -40,7 +40,7 @@ def deliver(db, actor, user, card, request_key):
     with closing(sqlite3.connect(db.db_path, timeout=30)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         # An operation ID is global, including changes of recipient on retries.
-        existing = conn.execute('SELECT user_id FROM rare_card_instances WHERE operation_id=?', (operation,)).fetchone()
+        existing = conn.execute('SELECT user_id FROM reward_ledger WHERE operation_id=?', (operation,)).fetchone()
         if existing and existing[0] != user:
             raise ValueError('idempotency_conflict')
         prior = receipt_in(conn, operation, user, payload)

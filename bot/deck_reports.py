@@ -34,7 +34,8 @@ def round_snapshot_in(conn, fight_id, players, names, arena, round_num, result, 
     for uid, role, card in zip(players, ('challenger', 'opponent'), cards):
         record['cards'][str(uid)] = {
             'card_id': getattr(card, 'card_id', None),
-            'name': card.name, 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
+            'name': card.display_name, 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
+            'serial': (getattr(card,'rare_instance',None) or {}).get('serial'),
             'value': result[f'{role}_value'], 'trait_rank': result[f'{role}_trait_rank'],
         }
     report['rounds'] = sorted([item for item in report['rounds'] if item['round'] != round_num] + [record], key=lambda item: item['round'])

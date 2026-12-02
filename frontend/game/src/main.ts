@@ -429,6 +429,7 @@ function profileHubTemplate(): string {
           <div><small>فرمانده</small><h2>${escapeHtml(p?.first_name || "بازیکن")}</h2><p dir="ltr">${p?.username ? `@${escapeHtml(p.username)}` : "TelBattle Player"}</p></div>
           <strong>${(p?.total_score ?? 0).toLocaleString("fa-IR")}<small>امتیاز</small></strong>
         </article>
+        ${p?.rare_showcase ? `<article class="rare-instance glass-panel"><h3>🌟 ویترین Rare</h3><b dir="auto">${escapeHtml(p.rare_showcase.name)} <bdi>#${p.rare_showcase.serial}</bdi></b>${p.rare_showcase.first_edition ? '<p>👑 نسخهٔ اول</p>' : ''}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(p.rare_showcase.proof_code)}">استعلام مالکیت</button><button class="secondary-button" data-action="rare-unpin">برداشتن از ویترین</button></article>` : ''}
         <div class="profile-metrics">
           <article><small>نبردها</small><strong>${fights.toLocaleString("fa-IR")}</strong></article>
           <article><small>برد</small><strong class="positive">${wins.toLocaleString("fa-IR")}</strong></article>
@@ -454,7 +455,7 @@ function collectionTemplate(): string {
   const cards = (page?.cards || []).map((card) => `
     <button class="collection-card rarity-${escapeHtml(card.rarity)}" data-action="card-detail" data-id="${escapeHtml(card.card_id)}">
       <span class="collection-card__art" style="background-image:url('${escapeHtml(card.image_url)}')"></span>
-      <span class="collection-card__body"><small>${escapeHtml(card.rarity.toUpperCase())}${card.origin==="custom" ? " · سفارشی" : ""}${card.inventory ? ` · ×${Object.values(card.inventory).reduce((sum, count) => sum + count, 0)}` : ""}</small><strong dir="auto">${escapeHtml(card.name)}</strong>${cardStatStrip(card)}</span>
+      <span class="collection-card__body"><small>${escapeHtml(card.rarity.toUpperCase())}${card.origin==="custom" ? " · سفارشی" : ""}${card.inventory ? ` · ×${Object.values(card.inventory).reduce((sum, count) => sum + count, 0)}` : ""}</small><strong dir="auto">${escapeHtml(card.display_name || card.name)}</strong>${cardStatStrip(card)}</span>
       ${card.is_in_cooldown ? '<i class="cooldown-badge">COOLDOWN</i>' : ""}
     </button>`).join("");
   const detail = state.detailCard ? cardDetailSheet(state.detailCard) : state.skinPanel ? skinsSheet() : "";
@@ -506,16 +507,17 @@ function cardDetailSheet(card: CardData): string {
       <div class="card-sheet__hero" style="background-image:url('${escapeHtml(card.image_url)}')"></div>
       <div class="card-sheet__content">
         <p class="eyebrow">فرم فعال: <bdi>${escapeHtml(card.rarity.toUpperCase())}</bdi>${card.origin==="custom" ? " · سفارشی" : ""}</p>
-        <h2 dir="auto">${escapeHtml(card.name)}</h2>
+        <h2 dir="auto">${escapeHtml(card.display_name || card.name)}</h2>
         ${state.upgradeRewardCard?.card_id === card.card_id ? `<div class="card-upgrade-reward">${rewardReveal(state.upgradeRewardCard, undefined, 'کارت ارتقایافته')}</div>` : ""}
         <nav class="card-detail-tabs" aria-label="بخش‌های کارت">${([['details', 'مشخصات'], ['forms', 'فرم فعال'], ['upgrade', 'ارتقا']] as const).map(([section, title]) => `<button data-action="card-detail-section" data-value="${section}" aria-pressed="${state.cardDetailSection === section}" ${state.loading ? "disabled" : ""}>${title}</button>`).join('')}</nav>
         ${state.cardDetailSection === 'details' ? `<section class="card-detail-panel" aria-label="مشخصات کارت">
+        ${card.rare_instance ? `<section class="rare-instance" aria-label="نسخهٔ Rare"><p>${card.rare_instance.first_edition ? '👑 نسخهٔ اول · ' : ''}مالک فعلی: ${escapeHtml(card.rare_instance.owner_name)}</p><p>تیراژ: ${card.rare_instance.supply ?? '—'} · عرضه‌شده: ${card.rare_instance.issued ?? '—'}</p><label>نسخهٔ نمایشی<select id="rare-copy" ${state.loading?'disabled':''}>${card.rare_instance.serials.map(serial=>`<option value="${serial}" ${serial===card.rare_instance!.serial?'selected':''}>#${serial}</option>`).join('')}</select></label><button class="secondary-button" data-action="rare-pin" ${state.loading?'disabled':''}>نمایش این نسخه در پروفایل</button>${card.rare_instance.featured ? `<button class="secondary-button" data-action="rare-unpin">برداشتن از ویترین</button>` : ""}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.rare_instance.proof_code)}">استعلام مالکیت</button></section>` : ''}
         <p class="card-biography">${escapeHtml(card.biography || "زندگینامه‌ای ثبت نشده است.")}</p>
         <div class="card-stat-list">${stats.map(([name, value]) => `<span><small>${name}</small><strong>${value}</strong></span>`).join("")}</div>
         <div class="card-meta"><span>نوع: <b dir="ltr">${escapeHtml(card.card_type || "—")}</b></span><span>Ability: <b>${escapeHtml(card.abilities?.join("، ") || "ندارد")}</b></span></div>
         ${card.is_in_cooldown ? '<p class="sheet-warning">این کارت در Cooldown است.</p>' : ""}
         ${card.origin!=="custom" ? `<button class="secondary-button" data-action="open-skins" data-id="${escapeHtml(card.card_id)}">ظاهر کارت</button>` : ""}
-        ${card.origin !== 'custom' && state.profile?.progression_v2_enabled && forms.length ? `<section class="card-sale-section"><h3>فروش نسخه‌ها</h3><div class="card-sale-actions">${forms.map(rarity => `<button class="secondary-button" data-action="preview-sell" data-value="${rarity}" ${state.loading ? 'disabled' : ''}>فروش یک ${rarityNames[rarity]}</button>`).join("")}</div></section>` : ""}${state.pendingSale?.cardId === card.card_id ? `<div class="upgrade-confirm card-sale-confirm" role="alertdialog" aria-label="تأیید فروش کارت"><strong>فروش یک ${rarityNames[state.pendingSale.rarity as keyof typeof rarityNames]} از ${escapeHtml(card.name)}</strong><p>${state.pendingSale.price.toLocaleString('fa-IR')} سکه به موجودی‌ات اضافه می‌شود.</p>${Object.values(counts).reduce((sum,count) => sum+count,0) === 1 ? '<p>این آخرین نسخهٔ این شخصیت است؛ دک‌های دارای آن نامعتبر می‌شوند.</p>' : ''}<div><button class="secondary-button" data-action="cancel-sell" ${state.loading ? 'disabled' : ''}>نه، منصرف شدم</button><button class="primary-button" data-action="confirm-sell" ${state.loading ? 'disabled' : ''}>بله، بفروش</button></div></div>` : ""}
+        ${card.origin !== 'custom' && state.profile?.progression_v2_enabled && forms.length ? `<section class="card-sale-section"><h3>فروش نسخه‌ها</h3><div class="card-sale-actions">${forms.map(rarity => `<button class="secondary-button" data-action="preview-sell" data-value="${rarity}" ${state.loading ? 'disabled' : ''}>فروش یک ${rarityNames[rarity]}</button>`).join("")}</div></section>` : ""}${state.pendingSale?.cardId === card.card_id ? `<div class="upgrade-confirm card-sale-confirm" role="alertdialog" aria-label="تأیید فروش کارت"><strong>فروش یک ${rarityNames[state.pendingSale.rarity as keyof typeof rarityNames]} از ${escapeHtml(card.display_name || card.name)}</strong><p>${state.pendingSale.price.toLocaleString('fa-IR')} سکه به موجودی‌ات اضافه می‌شود.</p>${Object.values(counts).reduce((sum,count) => sum+count,0) === 1 ? '<p>این آخرین نسخهٔ این شخصیت است؛ دک‌های دارای آن نامعتبر می‌شوند.</p>' : ''}<div><button class="secondary-button" data-action="cancel-sell" ${state.loading ? 'disabled' : ''}>نه، منصرف شدم</button><button class="primary-button" data-action="confirm-sell" ${state.loading ? 'disabled' : ''}>بله، بفروش</button></div></div>` : ""}
         </section>` : state.cardDetailSection === 'forms' ? `<section class="card-detail-panel" aria-label="انتخاب فرم فعال"><h3>با کدام فرم بازی می‌کنی؟</h3><p>یکی از فرم‌های موجودت را فعال کن. نسخه‌ای مصرف نمی‌شود و می‌توانی دوباره تغییرش بدهی.</p><div class="card-form-list">${formControls || '<p>این کارت فقط یک فرم دارد.</p>'}</div></section>` : `<section class="card-detail-panel" aria-label="ارتقای کارت"><h3>ساخت فرم بالاتر</h3><p>نسخه‌های تکراری همین شخصیت را برای ارتقا مصرف می‌کنی. پیش از تأیید، هزینه و نتیجه را می‌بینی.</p><div class="card-upgrade-list">${copyFusionControls || (state.profile?.progression_v2_enabled ? '<p>نسخهٔ نورمال یا اپیک برای ارتقا نداری.</p>' : '')}</div>${upgradeControl}
         ${pendingCopies ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید ترکیب نسخه‌ها"><strong>نسخه‌ها را مصرف کنیم؟</strong><p>${pendingCopies.preview?.required ?? 3} ${pendingCopies.target === "epic" ? "Normal" : "Epic"} همین شخصیت → ۱ ${pendingCopies.target.toUpperCase()}؛ ${pendingCopies.preview?.xp ?? (pendingCopies.target === "epic" ? 15 : 30)} XP${pendingCopies.preview ? ` · ${pendingCopies.preview.upgrade_cards_required} کارت ارتقا` : ""}</p><div><button class="secondary-button" data-action="cancel-copy-fusion">انصراف</button><button class="primary-button" data-action="confirm-copy-fusion" ${state.loading ? "disabled" : ""}>تأیید و مصرف نسخه‌ها</button></div></div>` : ""}
         ${confirm}</section>`}
@@ -526,7 +528,7 @@ function cardDetailSheet(card: CardData): string {
 function decksTemplate(): string {
   const decks = state.decks.map((deck) => `<article class="deck-panel glass-panel">
     <header><div><small>${deck.is_valid ? "آماده نبرد" : escapeHtml(deck.invalid_reason || "نیازمند اصلاح")}</small><h2>${escapeHtml(deck.deck_name)}</h2></div><strong>+${deck.synergy.score}</strong></header>
-    <div class="deck-card-strip">${deck.cards.map((card) => `<span title="${escapeHtml(card.name)}" style="background-image:url('${escapeHtml(card.image_url)}')"><b dir="auto">${escapeHtml(card.name)}</b></span>`).join("")}</div>
+    <div class="deck-card-strip">${deck.cards.map((card) => `<span title="${escapeHtml(card.display_name || card.name)}" style="background-image:url('${escapeHtml(card.image_url)}')"><b dir="auto">${escapeHtml(card.display_name || card.name)}</b></span>`).join("")}</div>
     <p>${deck.synergy.reasons.length ? deck.synergy.reasons.map(escapeHtml).join(" · ") : "بدون هم‌افزایی ویژه"}</p>
     <footer><button class="secondary-button" data-action="edit-deck" data-id="${escapeHtml(deck.deck_id)}">ویرایش</button><button class="danger-button" data-action="ask-delete-deck" data-id="${escapeHtml(deck.deck_id)}">حذف</button></footer>
   </article>`).join("");
@@ -549,7 +551,7 @@ function deckEditorSheet(): string {
     <header><div><p class="eyebrow">${editor.deckId ? "EDIT DECK" : "NEW DECK"}</p><h2>${editor.deckId ? "ویرایش دک" : "ساخت دک"}</h2></div><button class="sheet-close" data-action="close-deck-editor" aria-label="بستن">×</button></header>
     <label class="deck-name-field"><span>نام دک</span><input id="deck-name" maxlength="20" value="${escapeHtml(editor.name)}" placeholder="مثلاً تیم اصلی"></label>
     <div class="selection-counter"><strong>${editor.cardIds.length} / 3</strong><span>سه کارت متفاوت انتخاب کن</span></div>
-    <div class="deck-picker">${state.cards.filter(card=>card.origin!=="custom").map((card) => `<button class="deck-pick ${editor.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-deck-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${editor.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("")}</div>
+    <div class="deck-picker">${state.cards.filter(card=>card.origin!=="custom").map((card) => `<button class="deck-pick ${editor.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-deck-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${editor.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.display_name || card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("")}</div>
     <button class="primary-button" data-action="save-deck" ${editor.cardIds.length !== 3 || state.loading ? "disabled" : ""}>${state.loading ? "در حال ذخیره…" : "ذخیره دک"}</button>
   </aside>`;
 }
@@ -560,7 +562,7 @@ function deleteDeckConfirm(): string {
 }
 
 function rewardReveal(card?: CardData, ability?: { title: string }, title = 'این کارت را گرفتی'): string {
-  return card ? `<article class="reward-reveal glass-panel" aria-label="کارت دریافتی" aria-live="polite"><span style="background-image:url('${escapeHtml(card.image_url)}')" role="img" aria-label="${escapeHtml(card.name)}"></span><div><small>${escapeHtml(title)}</small><h2 dir="auto">${escapeHtml(card.name)}</h2><b dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</b>${ability ? `<p>🎁 ابیلیتی مصرفی: ${escapeHtml(ability.title)} ×۱</p>` : ""}</div></article>` : "";
+  return card ? `<article class="reward-reveal glass-panel" aria-label="کارت دریافتی" aria-live="polite"><span style="background-image:url('${escapeHtml(card.image_url)}')" role="img" aria-label="${escapeHtml(card.display_name || card.name)}"></span><div><small>${escapeHtml(title)}</small><h2 dir="auto">${escapeHtml(card.display_name || card.name)}</h2><b dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</b>${ability ? `<p>🎁 ابیلیتی مصرفی: ${escapeHtml(ability.title)} ×۱</p>` : ""}</div></article>` : "";
 }
 
 function progressTemplate(): string {
@@ -753,8 +755,8 @@ function shopTemplate(): string {
   const source = state.fusion.target === "epic" ? "normal" : "epic";
   const eligible = state.cards.filter((card) => card.origin!=="custom" && card.rarity === source);
   const selectedCards = state.fusion.cardIds.map((id) => state.cards.find((card) => card.card_id === id)).filter(Boolean) as CardData[];
-  const cards = eligible.map((card) => `<button class="fusion-card ${state.fusion.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-fusion-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${state.fusion.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("");
-  const retain = selectedCards.length === 3 ? `<div class="retained-picker"><p>کدام کارت باقی بماند و ارتقا بگیرد؟</p>${selectedCards.map((card) => `<button data-action="retain-fusion-card" data-id="${escapeHtml(card.card_id)}" class="${state.fusion.retainedId === card.card_id ? "is-selected" : ""}" dir="auto">${escapeHtml(card.name)}</button>`).join("")}</div>` : "";
+  const cards = eligible.map((card) => `<button class="fusion-card ${state.fusion.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-fusion-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${state.fusion.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.display_name || card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("");
+  const retain = selectedCards.length === 3 ? `<div class="retained-picker"><p>کدام کارت باقی بماند و ارتقا بگیرد؟</p>${selectedCards.map((card) => `<button data-action="retain-fusion-card" data-id="${escapeHtml(card.card_id)}" class="${state.fusion.retainedId === card.card_id ? "is-selected" : ""}" dir="auto">${escapeHtml(card.display_name || card.name)}</button>`).join("")}</div>` : "";
   return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">WORKSHOP</p><h1>آزمایشگاه Fusion</h1></div></header>
     <article class="fusion-warning glass-panel"><strong>سه کارت وارد می‌شوند؛ فقط یکی باقی می‌ماند.</strong><p>دو کارت دیگر برای همیشه از کلکسیون خارج می‌شوند. قبل از اجرا نتیجه را می‌بینی.</p></article>
     <div class="fusion-target"><button data-action="fusion-target" data-value="epic" class="${state.fusion.target === "epic" ? "is-active" : ""}"><b dir="ltr">NORMAL → EPIC</b><small>${state.cards.filter((card) => card.rarity === "normal").length} کارت واجد شرایط</small></button><button data-action="fusion-target" data-value="legend" class="${state.fusion.target === "legend" ? "is-active" : ""}"><b dir="ltr">EPIC → LEGEND</b><small>${state.cards.filter((card) => card.rarity === "epic").length} کارت واجد شرایط</small></button></div>
@@ -766,7 +768,7 @@ function fusionConfirmDialog(): string {
   const preview = state.fusion.preview!;
   const retained = preview.cards.find((card) => card.card_id === preview.retained_card_id);
   const consumed = preview.cards.filter((card) => preview.consumed_card_ids.includes(card.card_id));
-  return `<div class="sheet-backdrop" data-action="cancel-fusion"></div><aside class="fusion-confirm glass-panel" role="alertdialog" aria-modal="true" aria-label="تأیید نهایی Fusion"><p class="eyebrow">FINAL CHECK</p><h2>این عملیات قابل برگشت نیست</h2><div class="fusion-result-card"><span style="background-image:url('${escapeHtml(retained?.image_url)}')"></span><div><small>کارت باقی‌مانده</small><strong dir="auto">${escapeHtml(retained?.name)}</strong><b dir="ltr">${preview.target_rarity.toUpperCase()} · +${preview.xp} XP</b></div></div><p>کارت‌های مصرفی: ${consumed.map((card) => `<b dir="auto">${escapeHtml(card.name)}</b>`).join("، ")}</p><div><button class="secondary-button" data-action="cancel-fusion">بازبینی</button><button class="danger-button" data-action="execute-fusion" ${state.loading ? "disabled" : ""}>${state.loading ? "در حال Fusion…" : "تأیید و مصرف کارت‌ها"}</button></div></aside>`;
+  return `<div class="sheet-backdrop" data-action="cancel-fusion"></div><aside class="fusion-confirm glass-panel" role="alertdialog" aria-modal="true" aria-label="تأیید نهایی Fusion"><p class="eyebrow">FINAL CHECK</p><h2>این عملیات قابل برگشت نیست</h2><div class="fusion-result-card"><span style="background-image:url('${escapeHtml(retained?.image_url)}')"></span><div><small>کارت باقی‌مانده</small><strong dir="auto">${escapeHtml(retained?.name)}</strong><b dir="ltr">${preview.target_rarity.toUpperCase()} · +${preview.xp} XP</b></div></div><p>کارت‌های مصرفی: ${consumed.map((card) => `<b dir="auto">${escapeHtml(card.display_name || card.name)}</b>`).join("، ")}</p><div><button class="secondary-button" data-action="cancel-fusion">بازبینی</button><button class="danger-button" data-action="execute-fusion" ${state.loading ? "disabled" : ""}>${state.loading ? "در حال Fusion…" : "تأیید و مصرف کارت‌ها"}</button></div></aside>`;
 }
 
 function cardStatStrip(card: CardData): string {
@@ -805,7 +807,7 @@ function lobbyTemplate(): string {
         <div class="table-copy"><p>کلکسیون تو. سبک نبرد تو.</p><h1>با کدام کارت وارد می‌شوی؟</h1></div>
         <button class="featured-hand" style="--card-count:${featured.length}" data-action="open-collection" aria-label="دیدن کلکسیون کارت‌ها">
           <span class="table-orbit" aria-hidden="true"></span>
-          ${featured.map((card, index) => card ? `<span class="featured-card rarity-${escapeHtml(card.rarity)}" style="--card-index:${index}"><span class="featured-card__art" style="background-image:url('${escapeHtml(card.image_url)}')"></span><span class="featured-card__rarity">${escapeHtml(card.rarity.toUpperCase())}</span><span class="featured-card__name" dir="auto">${escapeHtml(card.name)}</span>${cardStatStrip(card)}</span>` : `<span class="featured-card featured-card--back" style="--card-index:${index}" aria-hidden="true"><span>${lobbyIcon("cards")}</span><b dir="ltr">TB</b></span>`).join("")}
+          ${featured.map((card, index) => card ? `<span class="featured-card rarity-${escapeHtml(card.rarity)}" style="--card-index:${index}"><span class="featured-card__art" style="background-image:url('${escapeHtml(card.image_url)}')"></span><span class="featured-card__rarity">${escapeHtml(card.rarity.toUpperCase())}</span><span class="featured-card__name" dir="auto">${escapeHtml(card.display_name || card.name)}</span>${cardStatStrip(card)}</span>` : `<span class="featured-card featured-card--back" style="--card-index:${index}" aria-hidden="true"><span>${lobbyIcon("cards")}</span><b dir="ltr">TB</b></span>`).join("")}
         </button>
         <button class="collection-link" data-action="open-collection">${state.featuredCards.length ? "مشاهده کلکسیون" : "کارت‌هایت را کشف کن"} ${lobbyIcon("arrow")}</button>
       </div>
@@ -983,7 +985,7 @@ function cardsTemplate(): string {
     return `<button class="card-choice rarity-${escapeHtml(card.rarity)} ${selected ? "is-selected" : ""}" data-action="select-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${selected}">
       <span class="card-choice__art">${portrait(card)}</span>
       <span class="card-choice__shade"></span>
-      <span class="card-choice__name" dir="auto">${escapeHtml(card.name)}</span>
+      <span class="card-choice__name" dir="auto">${escapeHtml(card.display_name || card.name)}</span>
       <span class="card-choice__rarity">${escapeHtml(card.rarity.toUpperCase())}</span>
       ${cardStatStrip(card)}
     </button>`;
@@ -996,7 +998,7 @@ function cardsTemplate(): string {
       </div>` : `<p class="card-selection-note">${state.cards.length.toLocaleString("fa-IR")} کارت قابل بازی · فهرست را بالا و پایین بکش و بعد انتخابت را ثبت کن.</p>`}
       <div class="card-grid" aria-label="کارت‌های شما">${state.loading ? skeletons() : cards || `<p class="empty-state">کارتی برای نمایش پیدا نشد.</p>`}</div>
       <div class="selection-dock glass-panel ${state.selected ? "is-visible" : ""}">
-        <div><small>انتخاب تو</small><strong dir="auto">${state.selected ? escapeHtml(state.selected.name) : "یک کارت انتخاب کن"}</strong></div>
+        <div><small>انتخاب تو</small><strong dir="auto">${state.selected ? escapeHtml(state.selected.display_name || state.selected.name) : "یک کارت انتخاب کن"}</strong></div>
         <button class="primary-button primary-button--compact" data-action="start" ${!state.selected || state.loading ? "disabled" : ""}>${state.loading ? "در حال ثبت…" : multiplayer ? "ثبت این کارت" : "شروع نبرد"}</button>
       </div>
     </section>`;
@@ -1886,10 +1888,48 @@ ui.addEventListener('error', event => {
   } else if (img.classList.contains('avatar-bg') || img.classList.contains('avatar-frame')) img.hidden = true;
 }, true);
 
+async function selectRareCopy(serial:number,showcase=false):Promise<void> {
+  if(state.loading||!state.detailCard)return;
+  state.loading=true;render();
+  try {
+    const result=await api.rareSelection(state.detailCard.card_id,serial,showcase);
+    state.detailCard=result.card;state.profile=result.profile;
+    if(state.collection)state.collection.cards=state.collection.cards.map(card=>card.card_id===result.card.card_id?{...card,...result.card}:card);
+    state.cards=state.cards.map(card=>card.card_id===result.card.card_id?{...card,...result.card}:card);
+    showToast(showcase?'در ویترین پروفایل نمایش داده شد':'نسخهٔ نمایشی تغییر کرد','success');
+  } catch(error){showToast(error instanceof Error?error.message:'نسخه انتخاب نشد');}
+  finally{state.loading=false;render();}
+}
+
+let rareProofBusy=false;
+async function clearRareShowcase():Promise<void>{
+  if(state.loading)return;state.loading=true;render();
+  try{state.profile=(await api.rareShowcaseClear()).profile;if(state.detailCard?.rare_instance)state.detailCard.rare_instance.featured=false;showToast('از ویترین برداشته شد','success');}
+  catch(error){showToast(error instanceof Error?error.message:'درخواست انجام نشد');}
+  finally{state.loading=false;render();}
+}
+async function showRareProof(code:string):Promise<void> {
+  if(rareProofBusy)return;rareProofBusy=true;
+  try {
+    const value=await api.rareVerify(code);
+    const dialog=document.createElement('dialog');dialog.className='rare-proof-dialog glass-panel';
+    const title=document.createElement('h2');title.textContent=value.name+' #'+value.serial;
+    const owner=document.createElement('p');owner.textContent='مالک فعلی: '+value.owner_name;
+    const supply=document.createElement('p');supply.textContent=(value.first_edition?'👑 نسخهٔ اول · ':'')+'تیراژ: '+(value.supply??'—')+' · عرضه‌شده: '+(value.issued??'—');
+    const refresh=document.createElement('button');refresh.className='secondary-button';refresh.textContent='به‌روزرسانی مالک فعلی';refresh.onclick=()=>{dialog.close();dialog.remove();void showRareProof(code);};
+    const close=document.createElement('button');close.className='secondary-button';close.textContent='بستن';close.onclick=()=>dialog.close();
+    dialog.append(title,owner,supply,refresh,close);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+  } catch(error){showToast(error instanceof Error?error.message:'نسخه پیدا نشد');}
+  finally{rareProofBusy=false;}
+}
+
 ui.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!button || button.hasAttribute("disabled")) return;
   const action = button.dataset.action;
+  if(action==='rare-pin'&&state.detailCard?.rare_instance)void selectRareCopy(state.detailCard.rare_instance.serial,true);
+  if(action==='rare-proof')void showRareProof(button.dataset.value||'');
+  if(action==='rare-unpin')void clearRareShowcase();
   if (action === 'open-avatars') void openAvatars();
   if (action === 'retry-avatars') void openAvatars(state.avatarShop, state.avatarTab);
   if (action === 'avatar-shop') void openAvatars(true,button.dataset.kind === 'background' ? 'background' : 'frame');
@@ -2036,6 +2076,7 @@ ui.addEventListener("input", (event) => {
 
 ui.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
+  if(select.id==='rare-copy')void selectRareCopy(Number(select.value));
   if (select.id === 'avatar-slot' && state.avatars) { state.avatarDraft = {...state.avatars.selections[select.value as AvatarAppearance['slot']]}; state.shopQuote = undefined; render(); }
   if (select.id === 'avatar-inherit' && state.avatarDraft) { state.avatarDraft.inherit_profile = (event.target as HTMLInputElement).checked; render(); }
   if (select.id === "collection-rarity") {

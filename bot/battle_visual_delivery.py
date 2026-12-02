@@ -182,6 +182,7 @@ async def quick_model(handler, context, report):
         if item:
             card = handler.db.get_card_by_id_for_rarity(item['card_id'], item.get('card_rarity', 'normal'))
             cards = [{'name': item['card_name'], 'rarity': item.get('card_rarity', 'normal'),
+                      'serial':item.get('card_serial'),
                       'image': await card_art(handler, context, card)}]
         components = item.get('final_components', [])
         players.append({'id': uid, 'name': player.first_name or str(uid), 'cards': cards,
@@ -226,10 +227,11 @@ async def deck_picture(handler, context, fight_id, fight, cards, scores, winner_
                 for item in played[:3]:
                     cid = item.get('card_id')
                     card = handler.db.get_card_by_id_for_rarity(cid, item['rarity']) if cid else None
-                    items.append({'name': item['name'], 'rarity': item['rarity'],
+                    items.append({'name': item['name'], 'rarity': item['rarity'],'serial':item.get('serial'),
                                   'image': await card_art(handler, context, card)})
             elif mode != 'deck':
-                items.append({'name': last_card.name, 'rarity': last_card.rarity.value,
+                items.append({'name': last_card.display_name, 'rarity': last_card.rarity.value,
+                              'serial':(getattr(last_card,'rare_instance',None) or {}).get('serial'),
                               'image': await card_art(handler, context, last_card)})
             players.append({'id': uid, 'name': handler._battle_player_name(uid, 'Player'),
                             'cards': items, 'score': score, 'reward': awards[str(uid)]})

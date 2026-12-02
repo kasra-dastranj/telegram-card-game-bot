@@ -634,7 +634,7 @@ class GameModeHandlersMixin:
         page = max(0, min(page, total_pages - 1))
         selected = cards[page * per_page : (page + 1) * per_page]
         keyboard = [
-            [InlineKeyboardButton(card.name, callback_data=f"gm_qcard_{request_id}_{card.card_id}")]
+            [InlineKeyboardButton(card.display_name, callback_data=f"gm_qcard_{request_id}_{card.card_id}")]
             for card in selected
         ]
         navigation = []
@@ -671,7 +671,7 @@ class GameModeHandlersMixin:
             return
         card = self.db.get_card_by_id_for_player(card_id, query.from_user.id) or self.db.get_card_by_id(card_id)
         await query.answer("کارت ثبت شد.")
-        await query.edit_message_text(f"✅ {card.name if card else 'کارت'} انتخاب شد.\nمنتظر حریف…")
+        await query.edit_message_text(f"✅ {card.display_name if card else 'کارت'} انتخاب شد.\nمنتظر حریف…")
         await self._send_quick_card_preview(context, query.from_user.id, card)
         if advanced:
             await self._send_quick_ability_panels(context, request_id, state)
@@ -710,7 +710,7 @@ class GameModeHandlersMixin:
         if await send_card_sticker(self, context, card, send):
             return
         # Missing artwork must not leave the player choosing without card information.
-        text = f"🎴 {bidi_isolate(card.name)} ({bidi_isolate(str(rarity).title())})"
+        text = f"🎴 {bidi_isolate(card.display_name)} ({bidi_isolate(str(rarity).title())})"
         for stat in ("power", "speed", "iq", "popularity"):
             if getattr(card, stat, None) is not None:
                 text += f"\n{STAT_LABELS[stat]}: {getattr(card, stat)}"
@@ -789,7 +789,7 @@ class GameModeHandlersMixin:
                 if opponent_card:
                     await self._send_quick_card_preview(context,user_id,opponent_card)
                     try:
-                        await context.bot.send_message(chat_id=user_id, text=f"👁 کارت حریف: {bidi_isolate(opponent_card.name)}")
+                        await context.bot.send_message(chat_id=user_id, text=f"👁 کارت حریف: {bidi_isolate(opponent_card.display_name)}")
                     except Exception as exc:
                         logger.warning("Could not reveal Quick card to %s: %s", user_id, exc)
             allowed = self.modes.allowed_quick_stats(state, user_id)
@@ -1378,8 +1378,8 @@ class GameModeHandlersMixin:
                     InlineQueryResultCachedPhoto(
                         id=result_id,
                         photo_file_id=photo_file_id,
-                        title=card.name,
-                        caption=f"🎴 {card.name}",
+                        title=card.display_name,
+                        caption=f"🎴 {card.display_name}",
                         reply_markup=confirm_markup,
                     )
                 )
@@ -1387,9 +1387,9 @@ class GameModeHandlersMixin:
                 results.append(
                     InlineQueryResultArticle(
                         id=result_id,
-                        title=card.name,
+                        title=card.display_name,
                         description="انتخاب نهایی این راند",
-                        input_message_content=InputTextMessageContent(f"🎴 {card.name}"),
+                        input_message_content=InputTextMessageContent(f"🎴 {card.display_name}"),
                         reply_markup=confirm_markup,
                     )
                 )

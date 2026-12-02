@@ -12,6 +12,10 @@
 <details><summary>تنظیم تیراژ کل کارت</summary><p class="muted">برای کارت تازه، تیراژ را تعیین کن. شمارهٔ نسخه‌های قبلی حفظ می‌شود و نمی‌توانی تیراژ را از نسخه‌های تحویل‌شده و رزروشده کمتر کنی.</p><label>تیراژ کل<input id="supply" type="number" min="0" max="1000000" step="1"></label><button id="saveSupply">ذخیرهٔ تیراژ</button></details></section>
 <section><h2>۲. انتخاب گیرنده</h2><label>شناسهٔ عددی، یوزرنیم یا نام بازیکن<input id="playerQuery" maxlength="100" autocomplete="off"></label><button id="findPlayer">جست‌وجوی بازیکن</button><div id="players"></div><p id="recipient">گیرنده‌ای انتخاب نشده.</p></section>
 <section><h2>۳. تحویل یک نسخه</h2><p class="muted">گیرنده باید قبلاً ربات را استارت کرده باشد. بعد از تحویل، پیام تبریک و مشخصات کارت در پیوی ربات برایش فرستاده می‌شود.</p><button id="deliver" class="primary">تأیید و تحویل کارت</button><button id="newDelivery" hidden>تحویل تازه</button><p id="pendingHint" class="muted" hidden>این تحویل هنوز پاسخ قطعی ندارد. دوباره روی تحویل بزن؛ شناسهٔ قبلی استفاده می‌شود تا کارت اضافه نگیرد.</p></section>
+<section><h2>۴. نسخه‌ها و انتقال مالکیت</h2><p class="muted">همان نسخهٔ شماره‌دار منتقل می‌شود؛ نسخهٔ تازه صادر نمی‌شود و تیراژ تغییر نمی‌کند. گیرنده را در بخش ۲ انتخاب کن.</p>
+<label>شمارهٔ نسخه برای جست‌وجو، اختیاری<input id="serialQuery" type="number" min="1" step="1" placeholder="مثلاً 100"></label><button id="loadInstances">بارگذاری نسخه‌ها</button>
+<label>نسخه و مالک فعلی<select id="instance"></select></label><p id="instanceCount" class="muted"></p><button id="prevInstances">قبلی</button><button id="nextInstances">بعدی</button>
+<button id="transfer" class="primary">انتقال همین نسخه به گیرندهٔ انتخاب‌شده</button><p id="transferHint" class="muted"></p><div id="transferHistory"></div></section>
 </div><script>
 const $=id=>document.getElementById(id);let token='',cards=[],recipient=null,busy=false,pending=null;const draftKey='telbattle-rare-pending-v1';
 function msg(text,error=false){$('message').textContent=text;$('message').className=error?'error':'success';}
@@ -20,8 +24,8 @@ function requestId(){if(crypto.randomUUID)return crypto.randomUUID();const raw=c
 function remember(value){pending=value;try{if(value)sessionStorage.setItem(draftKey,JSON.stringify(value));else sessionStorage.removeItem(draftKey);}catch{msg('نگهداری شناسهٔ تحویل در این مرورگر ممکن نیست؛ تا دریافت پاسخ قطعی صفحه را نبند.',true);}}
 function lock(){for(const el of document.querySelectorAll('button,input,select'))el.disabled=busy;for(const id of ['card','playerQuery','findPlayer','saveSupply','supply'])$(id).disabled=busy||Boolean(pending);$('deliver').disabled=busy||!selected()||(!recipient&&!pending);$('pendingHint').hidden=!pending;$('newDelivery').hidden=!pending;}
 function setBusy(value){busy=value;lock();}
-async function api(path,body,session=token){const response=await fetch('api/rare/'+path,{method:body?'POST':'GET',headers:{'X-Admin-Token':session,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});let data;try{data=await response.json();}catch{throw new Error('پاسخ پنل معتبر نبود؛ دوباره امتحان کن.');}if(!response.ok)throw new Error(data.error||'خطا در ارتباط با پنل');return data;}
-function render(){const value=$('card').value;$('card').replaceChildren(...cards.map(c=>{const o=document.createElement('option');o.value=c.card_id;o.textContent=c.name;return o;}));if(cards.some(c=>c.card_id===(pending?.card_id||value)))$('card').value=pending?.card_id||value;counts();}
+async function api(path,body,session=token){const response=await fetch('api/rare/'+path,{method:body?'POST':'GET',headers:{'X-Admin-Token':session,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});let data;try{data=await response.json();}catch{throw new Error('پاسخ پنل معتبر نبود؛ دوباره امتحان کن.');}if(!response.ok){const error=new Error(data.error||'خطا در ارتباط با پنل');error.status=response.status;throw error;}return data;}
+function render(){const value=$('card').value;$('card').replaceChildren(...cards.map(c=>{const o=document.createElement('option');o.value=c.card_id;o.textContent=c.name;return o;}));if(cards.some(c=>c.card_id===(pending?.card_id||transferPending?.card_id||value)))$('card').value=pending?.card_id||transferPending?.card_id||value;counts();}
 function counts(){const c=selected();$('counts').textContent=c?`${c.name}\nتیراژ کل: ${c.supply??'تنظیم نشده'} · تحویل‌شده: ${c.issued}\nرزرو حمله‌ها: ${c.reserved} · نسخهٔ آزاد: ${c.available}`:'هنوز کارت Rare نساخته‌ای؛ از مدیریت کارت‌ها شروع کن.';$('supply').value=c?.supply??'';lock();}
 function showRecipient(){const r=pending?{user_id:pending.user_id}:recipient;$('recipient').textContent=r?'گیرنده: '+(r.first_name||r.username||'بازیکن')+' · '+r.user_id:'گیرنده‌ای انتخاب نشده.';lock();}
 async function refresh(){cards=(await api('cards')).cards;render();}
@@ -34,4 +38,32 @@ $('findPlayer').onclick=async()=>{if(busy||pending)return;const q=$('playerQuery
 $('playerQuery').onkeydown=e=>{if(e.key==='Enter')$('findPlayer').click();};
 $('deliver').onclick=async()=>{if(busy)return;const c=selected();if(!pending){if(!c||!recipient){msg('کارت و گیرنده را انتخاب کن.',true);return;}if(!confirm('یک نسخه از «'+c.name+'» به '+(recipient.first_name||recipient.user_id)+' ('+recipient.user_id+') تحویل شود؟ هماهنگی پرداخت را خودت بررسی کرده‌ای.'))return;remember({card_id:c.card_id,user_id:recipient.user_id,request_key:requestId(),review_confirmed:true});}setBusy(true);try{const result=await api('deliver',pending);remember(null);recipient=null;showRecipient();msg('✓ کارت تحویل شد؛ شمارهٔ نسخه: '+result.serial+' · پیام خصوصی در صف ارسال است.');try{await refresh();}catch{msg('کارت تحویل شد (نسخهٔ '+result.serial+')؛ بارگذاری فهرست تازه انجام نشد.',true);}}catch(e){msg(e.message+'\nبرای پیگیری همین تحویل دوباره دکمهٔ تحویل را بزن.',true);}finally{setBusy(false);}};
 $('newDelivery').onclick=()=>{if(busy||!pending)return;if(!confirm('تحویل قبلی ممکن است انجام شده باشد. اول با همان شناسه پاسخ را پیگیری کن. با وجود این، درخواست تازه بسازی؟'))return;remember(null);recipient=null;showRecipient();msg('برای تحویل تازه گیرنده را انتخاب کن.');};
+let instances=[],instanceOffset=0,instanceTotal=0,transferPending=null;
+const transferKey='telbattle-rare-transfer-pending-v1';
+try{const saved=JSON.parse(sessionStorage.getItem(transferKey)||'null');if(saved?.request_key&&Number.isSafeInteger(saved.serial))transferPending=saved;}catch{}
+function saveTransfer(value){transferPending=value;try{if(value)sessionStorage.setItem(transferKey,JSON.stringify(value));else sessionStorage.removeItem(transferKey);}catch{}}
+const originalLock=lock;
+lock=function(){originalLock();$('loadInstances').disabled=busy||Boolean(pending)||Boolean(transferPending);$('instance').disabled=busy||Boolean(transferPending);$('serialQuery').disabled=busy||Boolean(transferPending);$('transfer').disabled=busy||Boolean(pending)||(!transferPending&&(!recipient||!instances.some(i=>i.serial===Number($('instance').value))));$('prevInstances').disabled=busy||Boolean(transferPending)||instanceOffset===0;$('nextInstances').disabled=busy||Boolean(transferPending)||instanceOffset+50>=instanceTotal;if(transferPending){for(const id of ['card','playerQuery','findPlayer','deliver','saveSupply'])$(id).disabled=true;}$('transferHint').textContent=transferPending?'انتقال هنوز پاسخ قطعی ندارد؛ دوباره همین دکمه را بزن تا با شناسهٔ قبلی پیگیری شود.':'';};
+async function loadInstances(offset=0){
+ const c=selected();if(!c)return;setBusy(true);
+ try{const serial=$('serialQuery').value.trim();const result=await api('instances?card_id='+encodeURIComponent(c.card_id)+'&offset='+offset+(serial?'&serial='+encodeURIComponent(serial):''));instances=result.instances;instanceOffset=result.offset;instanceTotal=result.total;$('instance').replaceChildren(...instances.map(item=>new Option('#'+item.serial+' · '+(item.owner_name||'بازیکن')+' ('+item.user_id+')',item.serial)));$('instanceCount').textContent=instanceTotal+' نسخه در این جست‌وجو';await history();}
+ catch(e){msg(e.message,true);}finally{setBusy(false);}
+}
+async function history(){
+ const value=Number($('instance').value),c=selected();$('transferHistory').replaceChildren();if(!c||!value)return;
+ const result=await api('instances?card_id='+encodeURIComponent(c.card_id)+'&serial='+value);
+ for(const item of result.history||[]){const p=document.createElement('p');p.textContent='انتقال از '+item.sender_name+' به '+item.recipient_name;$('transferHistory').append(p);}
+}
+$('loadInstances').onclick=()=>{if(!busy&&!transferPending)void loadInstances();};
+$('prevInstances').onclick=()=>void loadInstances(Math.max(0,instanceOffset-50));
+$('nextInstances').onclick=()=>void loadInstances(instanceOffset+50);
+$('instance').onchange=()=>{lock();void history().catch(e=>msg(e.message,true));};
+$('card').addEventListener('change',()=>{instances=[];instanceOffset=0;instanceTotal=0;$('instance').replaceChildren();$('transferHistory').replaceChildren();lock();});
+$('transfer').onclick=async()=>{
+ if(busy||pending)return;
+ if(!transferPending){const c=selected(),copy=instances.find(i=>i.serial===Number($('instance').value));if(!c||!copy||!recipient)return;if(copy.user_id===recipient.user_id)return msg('گیرنده همان مالک فعلی است.',true);if(!confirm(c.name+' #'+copy.serial+' از '+copy.owner_name+' به '+(recipient.first_name||recipient.user_id)+' منتقل شود؟'))return;saveTransfer({card_id:c.card_id,serial:copy.serial,sender_id:copy.user_id,user_id:recipient.user_id,request_key:requestId(),review_confirmed:true});}
+ setBusy(true);try{const result=await api('transfer',transferPending);saveTransfer(null);try{await refresh();await loadInstances(instanceOffset);msg('✓ همان نسخهٔ #'+result.serial+' منتقل شد؛ تیراژ تغییر نکرد.');}catch{msg('✓ نسخهٔ #'+result.serial+' منتقل شد؛ فهرست را دوباره بارگذاری کن.');}}
+ catch(e){if(e.status===400)saveTransfer(null);msg(e.message,true);}finally{setBusy(false);}
+};
+lock();
 </script></main></body></html>

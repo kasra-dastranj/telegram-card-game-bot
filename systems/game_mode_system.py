@@ -1047,7 +1047,8 @@ class GameModeSystem:
 
         return {
             "card_id": card.card_id,
-            "card_name": card.name,
+            "card_name": card.display_name,
+            "card_serial": (getattr(card,'rare_instance',None) or {}).get('serial'),
             "card_rarity": card.rarity.value,
             "card_type": card_type,
             "base_values": base_values,
@@ -1285,6 +1286,7 @@ class GameModeSystem:
                     item = {
                         "card_id": preview["card_id"],
                         "card_name": preview["card_name"],
+                        "card_serial": preview.get("card_serial"),
                         "card_rarity": preview["card_rarity"],
                         "card_type": preview["card_type"],
                         "selected_stat": selected_stat,

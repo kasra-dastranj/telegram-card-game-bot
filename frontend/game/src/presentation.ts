@@ -13,12 +13,12 @@ export function brand(profile?: ProfileData): string {
 }
 
 export function portrait(card: CardData, eager = false): string {
-  return `<span class="portrait-fallback" aria-hidden="true">♜</span>${card.image_url ? `<img class="portrait-image" src="${safe(card.image_url)}" alt="${safe(card.name)}" loading="${eager ? "eager" : "lazy"}" decoding="async">` : ""}`;
+  return `<span class="portrait-fallback" aria-hidden="true">♜</span>${card.image_url ? `<img class="portrait-image" src="${safe(card.image_url)}" alt="${safe(card.display_name || card.name)}" loading="${eager ? "eager" : "lazy"}" decoding="async">` : ""}`;
 }
 
 export function combatCard(card?: CardData | null, side = "player", values?: Partial<Record<StatKey, number>>, hiddenLabel = "کارت حریف هنوز مخفیه"): string {
   if (!card) return `<article class="combat-card combat-card--hidden"><div class="card-back-pattern"><span>♜</span><b dir="ltr">TELBATTLE</b></div><p>${safe(hiddenLabel)}</p></article>`;
-  return `<article class="combat-card combat-card--${safe(side)} rarity-${safe(card.rarity)}"><div class="combat-card__name"><bdi>${safe(card.name)}</bdi></div><div class="combat-card__portrait">${portrait(card,true)}</div><small class="combat-card__rarity"><bdi>${safe(card.rarity.toUpperCase())}</bdi>${card.origin === "custom" ? " · سفارشی" : ""}</small><div class="combat-card__stats">${(Object.keys(statNames) as StatKey[]).map(stat => `<span title="${statNames[stat]}"><i aria-hidden="true">${statIcons[stat]}</i><bdi>${values?.[stat] ?? card[stat]}</bdi></span>`).join("")}</div></article>`;
+  return `<article class="combat-card combat-card--${safe(side)} rarity-${safe(card.rarity)}"><div class="combat-card__name"><bdi>${safe(card.display_name || card.name)}</bdi></div><div class="combat-card__portrait">${portrait(card,true)}</div><small class="combat-card__rarity"><bdi>${safe(card.rarity.toUpperCase())}</bdi>${card.origin === "custom" ? " · سفارشی" : ""}</small><div class="combat-card__stats">${(Object.keys(statNames) as StatKey[]).map(stat => `<span title="${statNames[stat]}"><i aria-hidden="true">${statIcons[stat]}</i><bdi>${values?.[stat] ?? card[stat]}</bdi></span>`).join("")}</div></article>`;
 }
 
 export function duel(mine?: CardData | null, rival?: CardData | null, values?: Partial<Record<StatKey,number>>, outcome?: Outcome): string {

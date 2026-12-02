@@ -887,7 +887,8 @@ class DatabaseManager:
         conn.close()
         if result:
             columns = ['card_id', 'name', 'rarity', 'power', 'speed', 'iq', 'popularity', 'abilities', 'card_effects', 'dialogs', 'biography', 'image_path', 'card_type', 'created_at', 'origin']
-            return Card.from_dict(dict(zip(columns, result)))
+            from systems.rare_instances import decorate
+            return decorate(self, [Card.from_dict(dict(zip(columns, result)))], user_id)[0]
         return None
 
     def set_player_card_rarity_override(self, user_id: int, card_id: str, rarity: str) -> bool:
@@ -1102,7 +1103,8 @@ class DatabaseManager:
         
         columns = ['card_id', 'name', 'rarity', 'power', 'speed', 'iq', 'popularity', 'abilities', 'card_effects', 'dialogs', 'biography', 'image_path', 'card_type', 'created_at', 'origin']
         from systems.custom_cards import user_cards
-        return [Card.from_dict(dict(zip(columns, r))) for r in results] + user_cards(self,user_id)
+        from systems.rare_instances import decorate
+        return decorate(self, [Card.from_dict(dict(zip(columns, r))) for r in results], user_id) + user_cards(self,user_id)
     
     def get_player_cards_by_rarity(self, user_id: int, rarity: CardRarity = None, page: int = 1, per_page: int = 6) -> Tuple[List[Card], int]:
         """دریافت کارت‌های بازیکن با فیلتر rarity و pagination"""
@@ -1156,7 +1158,8 @@ class DatabaseManager:
         
         total_count = cursor.fetchone()[0]
         conn.close()
-        return [Card.from_dict(dict(zip(columns, r))) for r in results], total_count
+        from systems.rare_instances import decorate
+        return decorate(self, [Card.from_dict(dict(zip(columns, r))) for r in results], user_id), total_count
     
     def get_favorite_cards(self, user_id: int, page: int = 1, per_page: int = 6) -> Tuple[List[Card], int]:
         """دریافت کارت‌های مورد علاقه"""
@@ -1188,7 +1191,8 @@ class DatabaseManager:
         total_count = cursor.fetchone()[0]
         conn.close()
         
-        return [Card.from_dict(dict(zip(columns, r))) for r in results], total_count
+        from systems.rare_instances import decorate
+        return decorate(self, [Card.from_dict(dict(zip(columns, r))) for r in results], user_id), total_count
     
     def toggle_favorite_card(self, user_id: int, card_id: str) -> bool:
         """تغییر وضعیت favorite کارت"""

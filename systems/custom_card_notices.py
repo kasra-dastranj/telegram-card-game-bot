@@ -74,7 +74,7 @@ def wake_user(db, user_id):
             conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(value), key))
 
 
-def queue_rare_in(conn, user_id, card_id, serial):
+def queue_rare_in(conn, user_id, card_id, serial, *, transfer_key=None):
     """One immutable receipt per issued serial, committed with its ownership."""
     row = conn.execute("""SELECT name,power,speed,iq,popularity,biography,abilities FROM cards
         WHERE card_id=? AND origin='official' AND rarity='rare'""", (card_id,)).fetchone()
@@ -83,6 +83,7 @@ def queue_rare_in(conn, user_id, card_id, serial):
     payload = dict(zip(('name','power','speed','iq','popularity','biography'),row[:6]))
     payload.update(rarity='rare', delivery_kind='rare', serial=serial,
                    abilities=json.loads(row[6] or '[]'))
+    if transfer_key:payload['transferred']=True
     from systems.card_trait_registry import variant_traits
     payload['traits'] = variant_traits(conn, card_id, 'rare')
     notice = {'user_id':user_id, 'card_id':card_id, 'serial':serial, 'kind':'rare',
@@ -90,7 +91,7 @@ def queue_rare_in(conn, user_id, card_id, serial):
               'photo_done':False, 'text_next':0, 'attempts':0, 'next_attempt':0,
               'lease_until':0, 'lease':None}
     conn.execute('INSERT INTO foundation_settings VALUES(?,?)',
-                 (RARE_PREFIX+str(user_id)+':'+card_id+':'+str(serial), json.dumps(notice)))
+                 (RARE_PREFIX+str(user_id)+':'+card_id+':'+str(serial)+(':'+uuid.uuid5(uuid.NAMESPACE_URL,transfer_key).hex if transfer_key else ''), json.dumps(notice)))
 
 
 def rare_owned_card(db, notice):

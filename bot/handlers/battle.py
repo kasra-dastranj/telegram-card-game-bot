@@ -154,7 +154,7 @@ class BattleHandlersMixin:
             "legend": "🟡 Legend",
             "rare": "🔵 Rare",
         }.get(rarity, str(rarity or "?"))
-        return f"{card.name} ({form})"
+        return f"{card.display_name} ({form})"
 
     def _deck_arena_rule_text(self, arena_id: str, fight_id: Optional[str] = None) -> str:
         arena = self._arena_runtime_for_fight(fight_id, arena_id, "deck") if fight_id else self._arena_runtime(arena_id, "deck")
@@ -657,13 +657,13 @@ class BattleHandlersMixin:
             if round_num == 1:
                 # راوند ۱: فقط نوع و کمیابی
                 opponent_info = (
-                    f"\n🎯 حریف: **{opponent_card.name}**\n"
+                    f"\n🎯 حریف: **{opponent_card.display_name}**\n"
                     f"   نوع: {op_type} | کمیابی: {op_rarity_fa}\n"
                 )
             else:
                 # راوند ۲ و ۳: نمایش همه stat‌ها
                 opponent_info = (
-                    f"\n🎯 حریف: **{opponent_card.name}**\n"
+                    f"\n🎯 حریف: **{opponent_card.display_name}**\n"
                     f"   نوع: {op_type} | کمیابی: {op_rarity_fa}\n"
                     f"   💪{opponent_card.power} ⚡{opponent_card.speed} "
                     f"🧠{opponent_card.iq} ❤️{opponent_card.popularity}\n"
@@ -671,7 +671,7 @@ class BattleHandlersMixin:
 
         text = (
             f"⚔️ **راوند {round_num}**\n\n"
-            f"🎴 کارت تو: **{card.name}**\n"
+            f"🎴 کارت تو: **{card.display_name}**\n"
             f"🏟️ زمین: {arena_info['emoji']} {arena_info['name_fa']}"
             f"{ability_info_text}"
             f"{opponent_info}\n"
@@ -1251,7 +1251,7 @@ class BattleHandlersMixin:
                 or self.db.get_card_by_id(card_id)
             )
             if card:
-                remaining_names.append(card.name)
+                remaining_names.append(card.display_name)
 
         keyboard = []
         arena_mode = self._fight_arena_mode(fight_id)
@@ -1546,7 +1546,7 @@ class BattleHandlersMixin:
                             chat_id=uid,
                             text=(
                                 f"🎯 **ماموریت تکمیل شد!**\n\n"
-                                f"کارت **{card.name}** ماموریتش رو تموم کرد!\n"
+                                f"کارت **{card.display_name}** ماموریتش رو تموم کرد!\n"
                                 f"برو به منوی کارت‌ها و پاداش Legend رو بگیر! 🏆"
                             ),
                             parse_mode='Markdown'
@@ -2203,7 +2203,7 @@ class BattleHandlersMixin:
             return
 
         player_name = self._battle_player_name(user_id, "Player")
-        caption = f"🎴 {player_name}: {card.name}"
+        caption = f"🎴 {player_name}: {card.display_name}"
         try:
             photo_file_id = await self._get_inline_card_photo_file_id(
                 context, user_id, card
@@ -2350,7 +2350,7 @@ class BattleHandlersMixin:
         player_name = self._battle_player_name(user_id, "Player")
         try:
             await self._send_round_winner_card_media(context, fight.chat_id, card)
-            await context.bot.send_message(chat_id=fight.chat_id, text=f"🎴 {player_name}: {card.name}")
+            await context.bot.send_message(chat_id=fight.chat_id, text=f"🎴 {player_name}: {card.display_name}")
         except Exception as e:
             logger.warning(f"Failed to send selected round card media for {card.name}: {e}")
 
@@ -2761,7 +2761,7 @@ class BattleHandlersMixin:
 
             result_id = self._inline_card_result_id(fight_id, user_id, card_id)
             description = self._round_card_description(card, arena_id)
-            caption = f"🎴 {card.name}\nراوند {round_num} انتخاب شد."
+            caption = f"🎴 {card.display_name}\nراوند {round_num} انتخاب شد."
             confirm_markup = InlineKeyboardMarkup([[
                 InlineKeyboardButton(
                     "✅",
@@ -2785,7 +2785,7 @@ class BattleHandlersMixin:
                 ] = True
                 results.append(InlineQueryResultArticle(
                     id=result_id,
-                    title=card.name,
+                    title=card.display_name,
                     description=description,
                     input_message_content=InputTextMessageContent(generic_message),
                     reply_markup=confirm_markup,
@@ -2808,7 +2808,7 @@ class BattleHandlersMixin:
                 results.append(InlineQueryResultCachedPhoto(
                     id=result_id,
                     photo_file_id=photo_file_id,
-                    title=card.name,
+                    title=card.display_name,
                     description=description,
                     caption=caption,
                     reply_markup=confirm_markup,
@@ -2816,10 +2816,10 @@ class BattleHandlersMixin:
             else:
                 results.append(InlineQueryResultArticle(
                     id=result_id,
-                    title=card.name,
+                    title=card.display_name,
                     description=description,
                     input_message_content=InputTextMessageContent(
-                        f"🎴 {player_name}: {card.name}\nراوند {round_num} انتخاب شد."
+                        f"🎴 {player_name}: {card.display_name}\nراوند {round_num} انتخاب شد."
                         if final_deck_pick else generic_message
                     ),
                     reply_markup=confirm_markup,
@@ -3082,7 +3082,7 @@ class BattleHandlersMixin:
             return
 
         role = info
-        card_name = card.name if card else card_id
+        card_name = card.display_name if card else card_id
 
         await query.edit_message_text(
             f"✅ **{card_name}** انتخاب شد!\n\n⏳ منتظر حریف...",

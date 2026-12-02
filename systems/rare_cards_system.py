@@ -186,7 +186,9 @@ class RareCardsSystem:
                 conn.execute('BEGIN IMMEDIATE')
                 prior=conn.execute('SELECT user_id,card_id,source,serial FROM rare_card_instances WHERE operation_id=?',(operation,)).fetchone()
                 if prior:
-                    if prior[:3]!=(user_id,card_id,source):raise ValueError('idempotency_conflict')
+                    from systems.rare_instances import _setting
+                    issued_to=_setting(conn,f'rare-origin:{card_id}:{prior[3]}') or prior[0]
+                    if (issued_to,prior[1],prior[2])!=(user_id,card_id,source):raise ValueError('idempotency_conflict')
                     return {'success':True,'card_id':card_id,'serial':prior[3],'replayed':True}
                 if conn.execute('SELECT 1 FROM player_cards WHERE user_id=? AND card_id=?',(user_id,card_id)).fetchone():
                     raise ValueError('already_owned')
