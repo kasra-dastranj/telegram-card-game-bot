@@ -972,6 +972,23 @@ def economy_abilities():
     return _economy_response(_v2_economy().ability_catalog(g.user_id))
 
 
+@app.route('/api/v1/shop/catalog',methods=['GET'])
+@require_auth
+def shop_content_catalog():
+    from systems.shop_content import public
+    response=jsonify(public(db));response.headers['Cache-Control']='private, no-store';return response
+
+
+@app.route('/api/v1/shop/image',methods=['GET'])
+def shop_custom_image():
+    # Only the single explicitly published store image is public, never arbitrary media IDs.
+    from systems.shop_content import custom_image
+    path=custom_image(db)
+    if not path:return jsonify(error='image_not_found'),404
+    response=send_file(path,mimetype='image/png',max_age=0)
+    response.headers['Cache-Control']='no-store';response.headers['X-Content-Type-Options']='nosniff';return response
+
+
 @app.route('/api/v1/economy/quote', methods=['POST'])
 @require_auth
 def economy_quote():

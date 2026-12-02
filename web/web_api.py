@@ -67,6 +67,8 @@ class WebAPI:
         register_rare_admin(self)
         from web.admin_coins_api import register_admin_coins
         register_admin_coins(self)
+        from web.shop_admin_api import register_shop_admin
+        register_shop_admin(self)
         from web.easter_admin_api import register_easter_admin
         register_easter_admin(self)
         from web.avatar_api import register_avatar_admin

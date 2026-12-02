@@ -4,7 +4,7 @@ import "./tabletop.css";
 import "./citadel.css";
 import './avatars.css';
 import { avatarLayers } from './avatarView';
-import type { AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct } from './api';
+import type { AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
 import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type DeckData, type Difficulty, type FightData, type FusionPreview, type MissionData, type ProfileData, type QuickState, type RoundData, type SkinCollection, type StatKey, type ThreeRoundAbilityState, type ThreeRoundState, type UpgradePreview } from "./api";
 import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
@@ -48,6 +48,9 @@ const state: {
   shopQuote?: { quote_id: string; price: number };
   shopQuoteItem?: string;
   abilityShop?: AbilityShopProduct[];
+  shopCatalog?: ShopCatalog;
+  shopSection?: 'coins' | 'custom';
+  selectedCoinPackage?: string;
   abilityShopError?: boolean;
   pendingSale?: { cardId: string; rarity: string; requestKey: string; price: number; config_version: number };
   silverRequestKey?: string;
@@ -653,15 +656,45 @@ async function saveAvatar(): Promise<void> {
   finally { state.loading = false; render(); }
 }
 
+function shopOrderLinks(): string {
+  const data=state.shopCatalog;
+  if(!data)return '<p class="section-note">اطلاعات سفارش‌ها دریافت نشده است.</p><button class="secondary-button" data-action="hub-shop">دریافت دوبارهٔ فروشگاه</button>';
+  return `<div class="shop-order-links">${(['coins','custom'] as Array<'coins'|'custom'>).sort((a,b)=>data[a].order-data[b].order).filter(key=>data[key].enabled).map(key=>`<button class="secondary-button" data-action="shop-order" data-value="${key}">${escapeHtml(data[key].title)}</button>`).join('')}</div>`;
+}
+
+function shopOrderText(value:string): string {
+  // Escape authored text first; only HTTPS links and Telegram usernames become links.
+  const matches=value.matchAll(/https:\/\/[^\s<>"']+|@[A-Za-z][A-Za-z0-9_]{3,31}/g);
+  let html='',index=0;
+  for(const match of matches){const start=match.index!;html+=escapeHtml(value.slice(index,start));const url=match[0].startsWith('@')?'https://t.me/'+match[0].slice(1):match[0];html+=`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(match[0])}</a>`;index=start+match[0].length;}
+  return html+escapeHtml(value.slice(index));
+}
+
+function shopOrderTemplate(): string {
+  const data=state.shopCatalog!,key=state.shopSection!,page=data[key];
+  let content='';
+  if(!page.enabled)content='<p>این بخش فعلاً فعال نیست.</p>';
+  else if(key==='custom')content=`${data.custom.has_image?`<img class="shop-custom-image" src="/api/v1/shop/image?v=${data.revision}" alt="سفارش کارت سفارشی">`:''}<div class="shop-authored-text">${shopOrderText(page.text)}</div>`;
+  else {
+    const packages=data.coins.packages,selected=packages.find(p=>p.id===state.selectedCoinPackage);
+    if(state.selectedCoinPackage==='custom')content=`<div class="shop-authored-text">${shopOrderText(data.coins.custom_text)}</div>`;
+    else if(selected)content=`<article class="glass-panel shop-package-detail"><h2>${escapeHtml(selected.title)}</h2><p>🪙 ${selected.coins.toLocaleString('fa-IR')} سکه · ${selected.price_toman.toLocaleString('fa-IR')} تومان</p><div class="shop-authored-text">${shopOrderText(selected.description)}</div></article><div class="shop-authored-text">${shopOrderText(page.text)}</div>`;
+    else content=`<div class="shop-authored-text">${shopOrderText(page.text)}</div><div class="shop-items">${packages.map(p=>`<article class="shop-item glass-panel"><div><h2>${escapeHtml(p.title)}</h2><p>🪙 ${p.coins.toLocaleString('fa-IR')} سکه · ${p.price_toman.toLocaleString('fa-IR')} تومان</p><p>${escapeHtml(p.description)}</p></div><button data-action="shop-package" data-value="${escapeHtml(p.id)}">اطلاعات خرید</button></article>`).join('')}</div>`;
+    content+=`<button class="secondary-button" data-action="shop-package" data-value="custom">تعداد دلخواه</button>${state.selectedCoinPackage?'<button class="secondary-button" data-action="shop-package" data-value="">بسته‌های سکه</button>':''}`;
+  }
+  return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><h1>${escapeHtml(page.title)}</h1></header>${content}<button class="secondary-button" data-action="shop-items">بازگشت به فروشگاه</button></div>${bottomNav('shop')}</section>`;
+}
+
 function economyShopTemplate(): string {
   const economy = state.profile?.economy;
   const labels: Record<string, string> = { upgrade_card: 'کارت ارتقا', silver_ticket: 'Silver Ticket', deck_slot: 'ظرفیت دک', refill: 'پرکردن قلب‌ها', permanent_heart: 'قلب دائمی' };
   const descriptions: Record<string, string> = { upgrade_card: "برای ارتقای کارت‌های واجد شرایط", silver_ticket: "برای دریافت Silver Claim", deck_slot: "افزایش ظرفیت دک", refill: "جان‌های خالی را پر می‌کند", permanent_heart: "حداکثر جان را یک واحد بیشتر می‌کند" };
-  const items = Object.entries(economy?.shop || {}).filter(([, config]) => config.enabled).map(([item]) => `<article class="shop-item glass-panel">${shopArt(item)}<div><h2>${labels[item] || escapeHtml(item)}</h2><p>${descriptions[item] || "آیتم موجود در فروشگاه"}</p></div><button data-action="v2-quote" data-value="${escapeHtml(item)}">دیدن قیمت</button></article>`).join('');
-  const selectedTitle = state.abilityShop?.find(item => 'ability:'+item.key === state.shopQuoteItem)?.title || labels[state.shopQuoteItem || ''] || 'آیتم انتخابی';
+  const products=state.shopCatalog?.items.filter(p=>!p.key.startsWith('ability:')) || Object.entries(economy?.shop || {}).map(([key,rule])=>({key,title:labels[key]||key,description:descriptions[key]||'',...rule}));
+  const items = products.filter(p=>p.enabled).map(p=>`<article class="shop-item glass-panel">${shopArt(p.key)}<div><h2>${escapeHtml(p.title)}</h2><p>${escapeHtml(p.description)}</p></div><button data-action="v2-quote" data-value="${escapeHtml(p.key)}">دیدن قیمت</button></article>`).join('');
+  const selectedTitle = state.shopCatalog?.items.find(p=>p.key===state.shopQuoteItem)?.title || state.abilityShop?.find(item => 'ability:'+item.key === state.shopQuoteItem)?.title || labels[state.shopQuoteItem || ''] || 'آیتم انتخابی';
   const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید خرید"><strong>${escapeHtml(selectedTitle)}: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>پس از تأیید از موجودی برداشت می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel" ${state.loading ? 'disabled' : ''}>انصراف</button></div>` : '';
   const abilities = `<section class="ability-shop" aria-label="ابیلیتی کارت‌ها"><h2>ابیلیتی کارت‌ها</h2><p class="section-note">برای استفاده در مبارزه؛ هر خرید یک عدد به موجودی‌ات اضافه می‌کند.</p>${state.abilityShopError || (!state.abilityShop && !state.loading) ? '<p>دریافت ابیلیتی‌ها انجام نشد.</p><button class="secondary-button" data-action="hub-shop">تلاش دوباره</button>' : state.abilityShop ? `<div class="shop-items">${state.abilityShop.map(item => `<article class="shop-item ability-shop-item glass-panel" data-ability="${escapeHtml(item.key)}"><div><h2>${escapeHtml(item.title)}</h2><p>${escapeHtml(item.description)}</p><p class="ability-stock">موجودی: ${item.quantity.toLocaleString('fa-IR')}</p><p>${item.price.toLocaleString('fa-IR')} سکه</p></div><button data-action="v2-quote" data-value="ability:${escapeHtml(item.key)}" ${state.loading || !item.enabled || (state.profile?.coins ?? 0) < item.price ? 'disabled' : ''}>${!item.enabled ? 'ناموجود' : (state.profile?.coins ?? 0) < item.price ? 'سکه کافی نداری' : 'خرید'}</button></article>`).join('')}</div>` : '<p>در حال دریافت ابیلیتی‌ها…</p>'}</section>`;
-  return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">SHOP</p><h1>فروشگاه</h1></div></header><div class="shop-inventory glass-panel"><span>🎟 ${economy?.items.silver_ticket ?? 0} بلیت</span><span>✦ ${economy?.items.upgrade_card ?? 0} کارت ارتقا</span><span>▣ ${economy?.capacity.slots ?? 3} ظرفیت دک</span></div><article class="shop-item shop-item--featured glass-panel">${shopArt("silver_ticket")}<div><h2>Silver Claim</h2><p>${economy?.items.free_silver_claim ?? 0} دریافت رایگان؛ پس از آن با ${economy?.silver_claim_tickets ?? 3} بلیت.</p></div><button data-action="v2-silver" ${state.loading ? 'disabled' : ''}>دریافت Epic</button></article>${rewardReveal(state.silverRewardCard)}${quote}<div class="shop-items">${items}</div>${abilities}<p class="section-note">ارتقا و فروش کارت از بخش جزئیات همان کارت انجام می‌شود.</p><button class="secondary-button" data-action="open-collection">دیدن کارت‌ها</button></div>${bottomNav('shop')}</section>`;
+  return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">SHOP</p><h1>فروشگاه</h1></div></header><div class="shop-inventory glass-panel"><span>🎟 ${economy?.items.silver_ticket ?? 0} بلیت</span><span>✦ ${economy?.items.upgrade_card ?? 0} کارت ارتقا</span><span>▣ ${economy?.capacity.slots ?? 3} ظرفیت دک</span></div><article class="shop-item shop-item--featured glass-panel">${shopArt("silver_ticket")}<div><h2>Silver Claim</h2><p>${economy?.items.free_silver_claim ?? 0} دریافت رایگان؛ پس از آن با ${economy?.silver_claim_tickets ?? 3} بلیت.</p></div><button data-action="v2-silver" ${state.loading ? 'disabled' : ''}>دریافت Epic</button></article>${rewardReveal(state.silverRewardCard)}${shopOrderLinks()}${quote}<div class="shop-items">${items}</div>${abilities}<p class="section-note">ارتقا و فروش کارت از بخش جزئیات همان کارت انجام می‌شود.</p><button class="secondary-button" data-action="open-collection">دیدن کارت‌ها</button></div>${bottomNav('shop')}</section>`;
 }
 
 async function askCopyFusion(target: 'epic' | 'legend'): Promise<void> {
@@ -751,6 +784,7 @@ async function confirmSale(): Promise<void> {
 }
 
 function shopTemplate(): string {
+  if(state.shopSection&&state.shopCatalog)return shopOrderTemplate();
   if (state.profile?.progression_v2_enabled) return economyShopTemplate();
   const source = state.fusion.target === "epic" ? "normal" : "epic";
   const eligible = state.cards.filter((card) => card.origin!=="custom" && card.rarity === source);
@@ -758,7 +792,7 @@ function shopTemplate(): string {
   const cards = eligible.map((card) => `<button class="fusion-card ${state.fusion.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-fusion-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${state.fusion.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.display_name || card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("");
   const retain = selectedCards.length === 3 ? `<div class="retained-picker"><p>کدام کارت باقی بماند و ارتقا بگیرد؟</p>${selectedCards.map((card) => `<button data-action="retain-fusion-card" data-id="${escapeHtml(card.card_id)}" class="${state.fusion.retainedId === card.card_id ? "is-selected" : ""}" dir="auto">${escapeHtml(card.display_name || card.name)}</button>`).join("")}</div>` : "";
   return `<section class="screen hub-screen shop-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">WORKSHOP</p><h1>آزمایشگاه Fusion</h1></div></header>
-    <article class="fusion-warning glass-panel"><strong>سه کارت وارد می‌شوند؛ فقط یکی باقی می‌ماند.</strong><p>دو کارت دیگر برای همیشه از کلکسیون خارج می‌شوند. قبل از اجرا نتیجه را می‌بینی.</p></article>
+    ${shopOrderLinks()}<article class="fusion-warning glass-panel"><strong>سه کارت وارد می‌شوند؛ فقط یکی باقی می‌ماند.</strong><p>دو کارت دیگر برای همیشه از کلکسیون خارج می‌شوند. قبل از اجرا نتیجه را می‌بینی.</p></article>
     <div class="fusion-target"><button data-action="fusion-target" data-value="epic" class="${state.fusion.target === "epic" ? "is-active" : ""}"><b dir="ltr">NORMAL → EPIC</b><small>${state.cards.filter((card) => card.rarity === "normal").length} کارت واجد شرایط</small></button><button data-action="fusion-target" data-value="legend" class="${state.fusion.target === "legend" ? "is-active" : ""}"><b dir="ltr">EPIC → LEGEND</b><small>${state.cards.filter((card) => card.rarity === "epic").length} کارت واجد شرایط</small></button></div>
     <div class="selection-counter"><strong>${state.fusion.cardIds.length} / 3</strong><span>کارت‌های ${source.toUpperCase()}</span></div><div class="fusion-grid">${cards || '<p class="empty-state">کارت کافی برای این Fusion نداری.</p>'}</div>${retain}
     <button class="primary-button fusion-preview-button" data-action="preview-fusion" ${state.fusion.cardIds.length !== 3 || !state.fusion.retainedId || state.loading ? "disabled" : ""}>پیش‌نمایش Fusion</button></div>${bottomNav("shop")}${state.fusion.preview ? fusionConfirmDialog() : ""}</section>`;
@@ -1433,9 +1467,11 @@ async function mutateSkin(cardId: string, skinId: string | null, purchase = fals
 
 async function openShop(): Promise<void> {
   state.screen = "shop"; state.loading = true; state.fusion.preview = undefined;
+  state.shopSection=undefined;state.selectedCoinPackage=undefined;state.shopCatalog=undefined;
   state.shopQuote = undefined; state.shopQuoteItem = undefined; state.abilityShopError = false; render();
   try {
     state.cards = await api.cards(); await refreshProfile();
+    try {state.shopCatalog=await api.shopCatalog();}catch{showToast('اطلاعات سفارش‌ها دریافت نشد؛ فروشگاه را دوباره باز کن.');}
     if (state.profile?.progression_v2_enabled) {
       try { state.abilityShop = (await api.abilityShop()).products; }
       catch { state.abilityShopError = true; }
@@ -2003,6 +2039,9 @@ ui.addEventListener("click", (event) => {
   if (action === "activate-skin") void mutateSkin(button.dataset.card || "", button.dataset.id || "");
   if (action === "activate-default-skin") void mutateSkin(button.dataset.card || "", null);
   if (action === "hub-shop") void openShop();
+  if(action==='shop-order'&&state.shopCatalog){state.shopSection=button.dataset.value==='custom'?'custom':'coins';state.selectedCoinPackage=undefined;render();}
+  if(action==='shop-package'){state.selectedCoinPackage=button.dataset.value||undefined;render();}
+  if(action==='shop-items'){state.shopSection=undefined;state.selectedCoinPackage=undefined;render();}
   if (action === "v2-quote" && !state.loading) void quoteEconomy(button.dataset.value || "");
   if (action === "v2-buy") void purchaseEconomy();
   if (action === "v2-cancel") { state.shopQuote = undefined; state.shopQuoteItem = undefined; render(); }

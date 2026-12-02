@@ -43,6 +43,11 @@ class ShopHandlersMixin:
     """Shop, Skins, Missions, Mining Handlers"""
 
     @private_shop
+    async def shop_order_handler(self, update, context):
+        from bot.shop_orders import show
+        return await show(self, update, context)
+
+    @private_shop
     async def skins_menu_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """منوی اسکین‌های یک کارت"""
         query = update.callback_query
@@ -334,6 +339,8 @@ class ShopHandlersMixin:
             )],
             [InlineKeyboardButton("🔙 منوی اصلی", callback_data="back_to_main")],
         ]
+        from bot.shop_orders import links
+        keyboard[-1:-1] = links(self.db)
         if query:
             await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
         else:

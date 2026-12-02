@@ -25,6 +25,11 @@ def title(item):
 
 
 def display_name(bot, item):
+    from systems.shop_content import definitions, product_in
+    if item in definitions():
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(bot.db.db_path)) as conn:return product_in(conn,item)['title']
     if item=='upgrade_card' or item.startswith('ability:'):
         from systems.item_presentation import title as item_title
         return item_title(bot.db,item)
@@ -135,6 +140,8 @@ async def show_catalog(bot,update,context):
         return await text_panel(update,'فعلاً فروشگاه باز نمی‌شه؛ یه کم دیگه امتحان کن.',back_buttons())
     for entry in catalog['products']:entry['title']=display_name(bot,entry['item'])
     markup=catalog_buttons(catalog)
+    from bot.shop_orders import links
+    markup=InlineKeyboardMarkup([list(row) for row in markup.inline_keyboard[:-1]]+links(bot.db)+[list(markup.inline_keyboard[-1])])
     from bot.avatar_links import button as avatar_button
     link=avatar_button(bot,'🖼 آواتار و پس‌زمینه','frame')
     if link:
@@ -146,7 +153,12 @@ async def show_quote(bot,update,context,quote,back_callback='v2_shop'):
     player = bot.db.get_or_create_player(update.effective_user.id)
     item = quote['item']
     name = display_name(bot,item)
-    description = shop_visuals.product(item)[2]
+    from systems.shop_content import definitions, product_in
+    if item in definitions():
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(bot.db.db_path)) as conn:description=product_in(conn,item)['description']
+    else:description = shop_visuals.product(item)[2]
     balance = int(getattr(player,'coins',0))
     text = (shop_visuals.product(item)[0]+' '+isolate(name)+'\n'+description+'\n\n💰 هزینه: '+number(quote['price'])+' سکه\n'
             '🪙 سکه‌هات: '+number(balance))

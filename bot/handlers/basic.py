@@ -149,6 +149,8 @@ class BasicHandlersMixin:
                  InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
                 [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
             ]
+            from bot.shop_orders import main_link
+            keyboard[-1:-1] = main_link(self.db)
             reply_markup = InlineKeyboardMarkup(keyboard)
 
             try:
@@ -1145,6 +1147,8 @@ class BasicHandlersMixin:
             [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
         ]
         
+        from bot.shop_orders import main_link
+        keyboard[-1:-1] = main_link(self.db)
         reply_markup = InlineKeyboardMarkup(keyboard)
         await open_text_menu(query, text, reply_markup=reply_markup, parse_mode='Markdown')
 

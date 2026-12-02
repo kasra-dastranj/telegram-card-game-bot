@@ -1003,3 +1003,10 @@ body[data-app-screen="battle"] .battle-screen > * { flex-shrink: 0; }
 .card-upgrade-reward { margin: 12px 0; }
 .card-upgrade-reward .reward-reveal { grid-template-columns: 96px minmax(0,1fr); }
 .card-upgrade-reward .reward-reveal > span { width: 96px; height: 128px; background-size: contain; }
+/* Authored shop/order pages share the existing scrolling shop screen. */
+.shop-order-links{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+.shop-order-links>*{flex:1;min-width:160px}
+.shop-authored-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9;margin:18px 0}
+.shop-authored-text a{color:#a7e7fa;text-decoration:underline}
+.shop-custom-image{display:block;width:100%;max-height:420px;object-fit:contain;background:#000;border-radius:16px;margin:16px 0}
+.shop-package-detail{padding:18px}

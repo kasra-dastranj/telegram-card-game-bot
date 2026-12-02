@@ -450,7 +450,15 @@ export interface AbilityShopProduct {
   enabled: boolean;
 }
 
+export interface ShopCatalog {
+  revision: number;
+  items: Array<{key:string;title:string;description:string;order:number;price:number;enabled:boolean}>;
+  coins: {title:string;text:string;custom_text:string;enabled:boolean;order:number;packages:Array<{id:string;title:string;description:string;coins:number;price_toman:number;order:number}>};
+  custom: {title:string;text:string;enabled:boolean;order:number;has_image:boolean};
+}
+
 export const api = {
+  async shopCatalog(): Promise<ShopCatalog> {return request('GET','/shop/catalog');},
   async rareSelection(cardId:string,serial:number,showcase=false):Promise<{card:CardData;profile:ProfileData}> {
     return request('POST','/rare/selection',{card_id:cardId,serial,showcase});
   },

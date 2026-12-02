@@ -661,6 +661,7 @@ class TelegramCardBot(
 
         # ==================== فاز ۲: Shop ====================
         app.add_handler(CallbackQueryHandler(self.shop_menu_handler, pattern="^shop_menu$"))
+        app.add_handler(CallbackQueryHandler(self.shop_order_handler, pattern=r"^store_(?:coins|custom|quantity|pack_[A-Za-z0-9_-]{1,32})$"))
         app.add_handler(CallbackQueryHandler(self.shop_buy_heart_handler, pattern="^shop_buy_heart$"))
         app.add_handler(CallbackQueryHandler(self.shop_upgrade_handler, pattern="^shop_upgrade_"))
         app.add_handler(CallbackQueryHandler(self.shop_confirm_upgrade_handler, pattern="^shop_confirm_"))
