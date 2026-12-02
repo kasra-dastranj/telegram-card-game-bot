@@ -61,6 +61,15 @@ def current(bot, key, notice):
 
 
 async def send_one(bot, context, key, notice):
+    if notice.get('kind') == 'coin_credit':
+        if not checkpoint(bot.db, key, notice):
+            return
+        await asyncio.wait_for(context.bot.send_message(
+            chat_id=notice['user_id'],
+            text='🪙 تعداد ' + str(notice['amount']) + ' سکه به دارایی شما اضافه شد.',
+            parse_mode=None), timeout=30)
+        checkpoint(bot.db, key, notice, state='sent')
+        return
     parts = text_chunks(text(notice['payload']))  # Fits photo captions, counts UTF-16.
     buttons = markup(notice['card_id'],notice.get('serial'))
     card = current(bot, key, notice)

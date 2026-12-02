@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>افزودن سکه به بازیکن</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101827;color:#e9effb;font:15px Tahoma,Arial;line-height:1.9}main{max-width:900px;margin:auto;padding:20px}section{background:#1c2940;border:1px solid #354763;border-radius:16px;padding:20px;margin:18px 0}h1,h2,p{margin:0 0 12px}input,textarea,button{font:inherit;color:inherit;background:#102037;border:1px solid #526883;border-radius:9px;padding:10px;max-width:100%}input,textarea{display:block;width:100%;margin:5px 0 15px}textarea{resize:vertical}button{cursor:pointer;margin:4px 0}button:disabled{opacity:.5;cursor:default}label{display:block}.primary{background:#17634f}.muted{color:#b3c5df;font-size:13px}a{color:#91e5e0}.error{color:#ffb7be}.success{color:#99ebc8}.ltr{direction:ltr;text-align:left}[hidden]{display:none!important}#message,#recipient,#receipt,.entry{white-space:pre-wrap;overflow-wrap:anywhere}.entry{padding:14px 0;border-bottom:1px solid #354763}.entry:last-child{border-bottom:0}#recipient,#receipt{border-right:3px solid #54ba9b;padding:10px 14px;background:#142237;border-radius:8px}.actions{display:flex;gap:10px;flex-wrap:wrap}h1{font-size:25px}h2{font-size:19px}
+</style></head>
+<body><main>
+<a href="./">← مدیریت کارت‌ها</a><h1>🪙 افزودن سکه به بازیکن</h1>
+<p>شناسهٔ عددی بازیکن را بررسی کن، تعداد سکه را بنویس و بعد از تأیید به موجودی‌اش اضافه کن.</p>
+<section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><div class="actions"><button id="connect" class="primary">اتصال</button><button id="disconnect" hidden>خروج</button></div><p id="connection" class="muted">توکن فقط تا وقتی این صفحه باز است در حافظه می‌ماند.</p></section>
+<p id="message" role="status" aria-live="polite"></p>
+<div id="workspace" hidden>
+<section><h2>۱. انتخاب بازیکن</h2><label>شناسهٔ عددی تلگرام<input id="userId" class="ltr" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="مثلاً 123456789"></label><button id="lookup">بررسی بازیکن</button><p id="recipient">هنوز بازیکنی انتخاب نشده.</p><p class="muted">بازیکن باید قبلاً ربات را استارت کرده باشد. تغییر یوزرنیم، شناسهٔ عددی او را تغییر نمی‌دهد.</p></section>
+<section><h2>۲. تعداد و تأیید</h2><label>تعداد سکه برای افزودن<input id="amount" class="ltr" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="مثلاً 500"></label><label>یادداشت، اختیاری<textarea id="reason" rows="2" maxlength="500" placeholder="مثلاً شمارهٔ سفارش یا علت افزودن سکه"></textarea></label><p class="muted">یادداشت فقط در سابقهٔ مدیریت ثبت می‌شود. بازیکن پیام «🪙 تعداد … سکه به دارایی شما اضافه شد.» را دریافت می‌کند.</p><div class="actions"><button id="grant" class="primary">تأیید و افزودن سکه</button><button id="newGrant" hidden>عملیات تازه</button></div><p id="pendingHint" class="muted" hidden>پاسخ قطعی دریافت نشده است. با همین دکمه دوباره پیگیری کن؛ درخواست قبلی تکرار می‌شود و سکهٔ دوباره اضافه نمی‌شود.</p><p id="receipt" hidden></p></section>
+<section><h2>۳. سابقهٔ افزودن سکه</h2><div class="actions"><button id="allHistory">همهٔ بازیکن‌ها</button><button id="playerHistory">بازیکن انتخاب‌شده</button></div><p id="historyScope" class="muted"></p><div id="history"></div><button id="moreHistory" hidden>نمایش قدیمی‌تر</button></section>
+</div>
+<script>
+const $=id=>document.getElementById(id),draftKey='telbattle-admin-coins-v1';
+let token='',busy=false,recipient=null,draft=null,nextBefore=null,historyUser=null;
+const number=value=>Number(String(value).trim().replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632));
+const positive=value=>Number.isSafeInteger(value)&&value>0;
+const fmt=value=>Number(value).toLocaleString('fa-IR');
+function msg(value,error=false){$('message').textContent=value;$('message').className=error?'error':'success';}
+function lock(){
+ for(const el of document.querySelectorAll('input,textarea,button'))el.disabled=busy;
+ for(const id of ['userId','lookup','amount','reason'])$(id).disabled=busy||Boolean(draft);
+ $('grant').disabled=busy||!token||Boolean(draft?.result)||(!draft&&!recipient);
+ $('grant').textContent=draft&&!draft.result?'پیگیری و تأیید همین درخواست':'تأیید و افزودن سکه';
+ $('pendingHint').hidden=!draft||Boolean(draft.result)||Boolean(draft.rejected);
+ $('newGrant').hidden=!draft||(!draft.result&&!draft.rejected);
+ $('playerHistory').disabled=busy||!(recipient||draft);
+ $('moreHistory').hidden=!nextBefore;
+}
+function setBusy(value){busy=value;lock();}
+function saveDraft(value){
+ try{if(value)sessionStorage.setItem(draftKey,JSON.stringify(value));else sessionStorage.removeItem(draftKey);}
+ catch{throw new Error('ذخیرهٔ شناسهٔ عملیات ممکن نیست؛ تنظیمات ذخیره‌سازی مرورگر را بررسی کن.');}
+ draft=value;
+}
+function restoreDraft(){
+ const saved=JSON.parse(sessionStorage.getItem(draftKey)||'null'),r=saved?.request;
+ if(!saved){draft=null;return;}
+ if(!r||!positive(r.user_id)||!positive(r.amount)||typeof r.request_key!=='string'||typeof r.reason!=='string')throw new Error('اطلاعات عملیات قبلی معتبر نیست؛ سابقه را قبل از ایجاد درخواست تازه بررسی کن.');
+ draft=saved;$('userId').value=r.user_id;$('amount').value=r.amount;$('reason').value=r.reason;
+}
+function renderRecipient(){
+ const p=draft?.player||recipient;
+ $('recipient').textContent=p?`${p.first_name||'بازیکن'}${p.username?' · @'+p.username:''}\nشناسهٔ عددی: ${p.user_id}\nموجودی هنگام بررسی: ${fmt(p.coins)} سکه`:'هنوز بازیکنی انتخاب نشده.';
+ const result=draft?.result;$('receipt').hidden=!result;
+ if(result)$('receipt').textContent=`✓ ${fmt(result.amount)} سکه اضافه شد.\nموجودی قبل: ${fmt(result.balance_before)} · موجودی بعد از این عملیات: ${fmt(result.balance_after)}\nشناسهٔ عملیات: ${result.operation_id}\nوضعیت فعلی پیام را در سابقه ببین.`;
+ lock();
+}
+async function api(path,body,session=token){
+ const response=await fetch('api/admin-coins/'+path,{method:body?'POST':'GET',headers:{'X-Admin-Token':session,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ let data;try{data=await response.json();}catch{throw new Error('پاسخ پنل معتبر نبود؛ برای پیگیری دوباره تلاش کن.');}
+ if(!response.ok){const error=new Error(data.error||'خطا در ارتباط با پنل');error.status=response.status;error.code=data.error_code;throw error;}
+ return data;
+}
+const states={pending:'در صف ارسال',sending:'در حال ارسال',retry:'در انتظار تلاش دوباره',sent:'ارسال شد',blocked:'پیام خصوصی در دسترس نیست؛ پس از استارت دوباره تلاش می‌شود',failed:'ارسال ناموفق؛ پس از استارت دوباره تلاش می‌شود',unknown:'نامشخص'};
+function renderHistory(data,append=false){
+ if(!append)$('history').replaceChildren();nextBefore=data.next_before;
+ $('historyScope').textContent=historyUser?'سابقهٔ بازیکن '+historyUser:'آخرین عملیات همهٔ بازیکن‌ها';
+ if(!data.entries.length&&!append)$('history').textContent='هنوز عملیاتی ثبت نشده است.';
+ for(const e of data.entries){
+  const entry=document.createElement('div');entry.className='entry';
+  entry.textContent=`🪙 +${fmt(e.amount)} سکه · ${e.first_name||e.username||'بازیکن'} (${e.user_id})\nموجودی: ${fmt(e.balance_before)} ← ${fmt(e.balance_after)}\n${new Date(e.created_at).toLocaleString('fa-IR')}\nثبت‌کننده: ${e.actor}${e.reason?'\nیادداشت: '+e.reason:''}\nپیام: ${states[e.notification]||e.notification}\nشناسهٔ عملیات: ${e.operation_id}`;
+  $('history').append(entry);
+ }
+ lock();
+}
+async function loadHistory(append=false){const q=new URLSearchParams();if(historyUser)q.set('user_id',historyUser);if(append&&nextBefore)q.set('before',nextBefore);renderHistory(await api('history?'+q),append);}
+$('connect').onclick=async()=>{
+ if(busy)return;const candidate=$('token').value.trim();if(!candidate)return msg('توکن مدیریت را وارد کن.',true);
+ setBusy(true);try{
+  const data=await api('history',null,candidate);token=candidate;$('token').value='';recipient=null;historyUser=null;restoreDraft();
+  $('workspace').hidden=false;$('disconnect').hidden=false;$('connection').textContent='✓ متصل شدی.';
+  renderRecipient();renderHistory(data);msg(draft?.result?'عملیات قبلی ثبت شده است.':draft?'عملیات قبلی پاسخ قطعی نداشته؛ با همان شناسه پیگیری کن.':'شناسهٔ عددی بازیکن را وارد کن.');
+ }catch(e){token='';$('workspace').hidden=true;msg(e.message,true);}finally{setBusy(false);}
+};
+$('disconnect').onclick=()=>{if(busy)return;token='';recipient=null;draft=null;$('workspace').hidden=true;$('disconnect').hidden=true;$('history').replaceChildren();$('receipt').textContent='';$('connection').textContent='از پنل خارج شدی.';msg('');};
+$('token').onkeydown=e=>{if(e.key==='Enter')$('connect').click();};
+$('userId').oninput=()=>{recipient=null;renderRecipient();};
+$('userId').onkeydown=e=>{if(e.key==='Enter')$('lookup').click();};
+$('lookup').onclick=async()=>{
+ if(busy||draft)return;const id=number($('userId').value);if(!positive(id))return msg('شناسهٔ عددی معتبر تلگرام را وارد کن.',true);
+ setBusy(true);recipient=null;renderRecipient();try{recipient=(await api('player?user_id='+id)).player;renderRecipient();msg('گیرنده را بررسی کن و تعداد سکه را بنویس.');}catch(e){msg(e.message,true);}finally{setBusy(false);}
+};
+function requestId(){return crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');}
+$('grant').onclick=async()=>{
+ if(busy||draft?.result)return;
+ if(!draft){
+  if(!recipient)return;const amount=number($('amount').value);if(!positive(amount))return msg('تعداد سکه باید عدد صحیح و بیشتر از صفر باشد.',true);
+  if(!confirm(`${fmt(amount)} سکه به ${recipient.first_name||'بازیکن'} (${recipient.user_id}) اضافه شود؟`))return;
+  try{saveDraft({request:{user_id:recipient.user_id,amount,reason:$('reason').value.trim(),request_key:requestId(),review_confirmed:true},player:recipient});}catch(e){return msg(e.message,true);}
+ }
+ setBusy(true);
+ try{
+  const result=await api('grant',draft.request);draft={...draft,result};
+  try{saveDraft(draft);}catch{ /* The original request remains safe to replay after refresh. */ }
+  renderRecipient();msg(`✓ ${fmt(result.amount)} سکه اضافه شد؛ پیام خصوصی در صف ارسال است.`);
+  try{await loadHistory();}catch{msg('سکه اضافه شد؛ برای دیدن سابقه دوباره بارگذاری کن.');}
+ }catch(e){
+  if(e.status===400&&!['idempotency_conflict','rate_limit_exceeded'].includes(e.code)){
+   draft={...draft,rejected:true};try{saveDraft(draft);}catch{}
+  }
+  msg(e.message+(draft.rejected?'\nسکه‌ای با این درخواست اضافه نشد؛ عملیات تازه بساز.':'\nبرای پیگیری، همین درخواست را دوباره بفرست.'),true);
+ }finally{setBusy(false);}
+};
+$('newGrant').onclick=()=>{
+ if(busy||!draft||(!draft.result&&!draft.rejected))return;
+ try{saveDraft(null);}catch(e){return msg(e.message,true);}
+ recipient=null;$('userId').value='';$('amount').value='';$('reason').value='';renderRecipient();msg('برای عملیات تازه، بازیکن را بررسی کن.');
+};
+async function historyAction(user,append=false){if(busy)return;setBusy(true);const previous=historyUser;historyUser=user;try{await loadHistory(append);}catch(e){historyUser=previous;msg(e.message,true);}finally{setBusy(false);}}
+$('allHistory').onclick=()=>void historyAction(null);
+$('playerHistory').onclick=()=>void historyAction(draft?.request.user_id||recipient?.user_id);
+$('moreHistory').onclick=()=>void historyAction(historyUser,true);
+lock();
+</script></main></body></html>
