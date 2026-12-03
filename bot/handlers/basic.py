@@ -4,6 +4,7 @@
 Basic Handlers - start, help, profile, cards, claim, leaderboard
 """
 
+from core.display_text import card_label
 import json
 import os
 import logging
@@ -46,6 +47,17 @@ class BasicHandlersMixin:
 
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """دستور شروع بازی - یکبار اجرا می‌شود"""
+        args=getattr(context,'args',None) or []
+        if args and args[0].startswith('rare_'):
+            from bot.rare_instances import proof_text
+            from systems.rare_instances import verify
+            markup=None
+            try:
+                text=proof_text(verify(self.db,args[0][5:]))
+                markup=InlineKeyboardMarkup([[InlineKeyboardButton('تازه‌سازی مالک فعلی',callback_data='re_chk_'+args[0][5:])]])
+            except ValueError:text='نسخه پیدا نشد.'
+            await update.effective_message.reply_text(text,parse_mode=None,reply_markup=markup)
+            return
         user = update.effective_user
         chat_type = update.effective_chat.type
         if chat_type == 'private':
@@ -137,6 +149,8 @@ class BasicHandlersMixin:
                  InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
                 [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
             ]
+            from bot.shop_orders import main_link
+            keyboard[-1:-1] = main_link(self.db)
             reply_markup = InlineKeyboardMarkup(keyboard)
 
             try:
@@ -291,6 +305,11 @@ class BasicHandlersMixin:
             f"نرخ برد: {int(total_stats['win_rate'])}%"
         )
 
+        from systems.rare_instances import showcase
+        featured=showcase(self.db,user.id)
+        if featured:
+            text+='\n\n🌟 ویترین Rare: '+escape(isolate(featured['name']+' #'+str(featured['serial'])))
+            if featured['first_edition']:text+=' · 👑 نسخهٔ اول'
         keyboard = [
             [InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
             [InlineKeyboardButton("🎴 کارت‌های من", callback_data="my_cards"),
@@ -433,7 +452,7 @@ class BasicHandlersMixin:
                 stats = f"💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}"
                 keyboard.append([
                     InlineKeyboardButton(
-                        f"{color} {card.name} ({stats})",
+                        f"{color} {card_label(card)} ({stats})",
                         callback_data=f"cardinfo_{card.card_id}"
                     )
                 ])
@@ -581,7 +600,7 @@ class BasicHandlersMixin:
             CardRarity.EPIC: "🟣 Epic",
             CardRarity.LEGEND: "🟡 Legend"
         }
-        header = f"{rarity_map.get(card.rarity, '🔶 Card')} — {escape(card.name)}"
+        header = f"{rarity_map.get(card.rarity, '🔶 Card')} — {escape(card_label(card))}"
         if card.origin == 'custom':
             header += ' · سفارشی'
         text = (
@@ -1128,6 +1147,8 @@ class BasicHandlersMixin:
             [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
         ]
         
+        from bot.shop_orders import main_link
+        keyboard[-1:-1] = main_link(self.db)
         reply_markup = InlineKeyboardMarkup(keyboard)
         await open_text_menu(query, text, reply_markup=reply_markup, parse_mode='Markdown')
 
@@ -1193,6 +1214,10 @@ class BasicHandlersMixin:
         from bot.handlers.card_forms import handle
         return await handle(self, update, context)
 
+    async def rare_instance_handler(self,update,context):
+        from bot.rare_instances import handle
+        return await handle(self,update,context)
+
     async def _send_owned_card_sticker(self, query, context, card):
         # Opening personal card information should never leak custom media into groups.
         sender=getattr(query.message,'reply_sticker',None)
@@ -1254,7 +1279,7 @@ class BasicHandlersMixin:
             bio_text = '\n🏷 سفارشی\n' + bio_text
         
         text = (
-            f"{color} <b>{isolate(escape(card.name))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
+            f"{color} <b>{isolate(escape(card_label(card)))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
             f"🏷️ تایپ: {type_label}\n"
             f"{bio_text}\n"
             f"💪 قدرت: {card.power}  ⚡ سرعت: {card.speed}\n"
@@ -1265,10 +1290,17 @@ class BasicHandlersMixin:
         )
         
         fav_text = "💔 حذف از علاقه‌مندی‌ها" if is_favorite else "⭐ افزودن به علاقه‌مندی‌ها"
+        instance=getattr(card,'rare_instance',None)
+        if instance:
+            text+='\n\n'+('👑 نسخهٔ اول\n' if instance['first_edition'] else '')+'👤 مالک فعلی: '+escape(instance['owner_name'])
+            if instance['supply'] is not None:text+=f"\nتیراژ: {instance['supply']} · عرضه‌شده: {instance['issued']}"
         
         keyboard = [] if card.origin == 'custom' else [
             [InlineKeyboardButton(fav_text, callback_data=f"toggle_fav_{card_id}")],
         ]
+        if instance:
+            from bot.rare_instances import rows
+            keyboard+=rows(card,context)
         if context is not None and query.message.chat_id == user_id:
             if owned_card:
                 from bot.handlers.card_forms import button as form_button

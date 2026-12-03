@@ -55,6 +55,7 @@ class PlayerHubSystem:
         return PlayerRewardsSystem(self.db).claim_status(player.user_id)
 
     def get_overview(self, user_id: int) -> Dict:
+        from systems.rare_instances import showcase
         player = self.game.check_and_reset_hearts(self.db.get_or_create_player(user_id))
         progression = self.db.get_player_progression_full(user_id) or {}
         fight_stats = self.db.get_fight_stats(user_id) or {}
@@ -86,6 +87,7 @@ class PlayerHubSystem:
             xp_to_next = (rules['level_thresholds'][level] - rules['level_thresholds'][level - 1]) if level < rules['max_level'] else 0
         return {
             'avatar': {'image_url': '/api/v1/avatar/render?slot=profile'},
+            'rare_showcase': showcase(self.db,user_id),
             "progression_v2_enabled": v2, "economy": economy,
             "user_id": user_id,
             "first_name": player.first_name,

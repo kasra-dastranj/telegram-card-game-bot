@@ -410,8 +410,8 @@ def test_deck_synergy_uses_series_and_common_trait(mode_system):
         mode_system.set_card_metadata(card_id, traits=["Hero"], series="Telverse")
 
     synergy = mode_system.calculate_deck_synergy(["alpha", "beta", "gamma"])
-    assert synergy["score"] == 7
-    assert len(synergy["reasons"]) == 2
+    assert synergy["score"] == 9  # collection 1 + trait 2 + printed type 3 + Normal 3
+    assert len(synergy["reasons"]) == 4
 
 
 def _form_traits(modes, card_id, rarity, traits):
@@ -442,12 +442,12 @@ def test_deck_trait_synergy_uses_owned_active_forms(mode_system):
         _form_traits(modes, card_id, 'normal', [])
         _form_traits(modes, card_id, 'epic', ['Ninja'])
         modes.db.set_player_card_rarity_override(1, card_id, 'epic')
-    assert modes.calculate_deck_synergy(ids)['score'] == 0
-    assert modes.calculate_deck_synergy(ids, user_id=1)['score'] == 3
+    assert modes.calculate_deck_synergy(ids)['score'] == 6
+    assert modes.calculate_deck_synergy(ids, user_id=1)['score'] == 7
     cards = [modes.db.get_card_by_id_for_player(card_id, 1) for card_id in ids]
-    assert modes.calculate_deck_synergy(cards)['score'] == 3
+    assert modes.calculate_deck_synergy(cards)['score'] == 7
     modes.db.set_player_card_rarity_override(1, 'gamma', 'normal')
-    assert modes.calculate_deck_synergy(ids, user_id=1)['score'] == 0
+    assert modes.calculate_deck_synergy(ids, user_id=1)['score'] == 3
 
 
 def test_deck_trait_rank_uses_actual_form_and_custom_snapshot(mode_system):

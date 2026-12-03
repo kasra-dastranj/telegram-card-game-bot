@@ -224,6 +224,12 @@ body:is([data-app-screen="quickMatch"],[data-app-screen="threeMatch"],[data-app-
 .ability-shop-item h2 { overflow-wrap: anywhere; }
 .ability-shop-item .ability-stock { margin-top: 12px; color: #ffe7af; }
 .ability-shop-item button:disabled { opacity: .55; }
+.rare-instance { border: 1px solid #d6a153; padding: 14px; margin: 12px 0; border-radius: 10px; overflow-wrap: anywhere; }
+.rare-instance select { width: 100%; padding: 12px; margin: 8px 0; background: #142337; color: #fff; }
+.rare-instance button { margin-top: 8px; width: 100%; }
+.rare-proof-dialog { color: #fff; width: min(420px,90vw); max-height: 85dvh; overflow-y: auto; padding: 20px; border: 1px solid #d6a153; border-radius: 14px; overflow-wrap: anywhere; }
+.rare-proof-dialog::backdrop { background: #000b; }
+.rare-proof-dialog button { display: block; width: 100%; margin-top: 12px; }
 .shop-art { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border: 1px solid #d2a357; border-radius: 50%; background: radial-gradient(circle,#133657,#05101d 70%); box-shadow: 0 0 20px #057ec76b,inset 0 0 14px #e3aa4f2b; }
 .shop-art svg { width: 38px; height: 38px; fill: none; stroke: #ffd580; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .shop-art i { position: absolute; inset: -5px; border: 1px solid #b57f3b66; border-radius: 50%; }

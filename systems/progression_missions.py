@@ -57,6 +57,10 @@ class ProgressionMissions:
         level=conn.execute('SELECT level FROM player_progression WHERE user_id=?',(user,)).fetchone()
         if eligibility.get('min_level',1)>(level[0] if level else 1):visible=False
         progress=0
+        aliases = dict(conn.execute('SELECT old_key,name FROM card_trait_aliases')) if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_trait_aliases'").fetchone() else {}
+        def trait_key(value):
+            key = value.strip().casefold()
+            return aliases.get(key, key).casefold()
         prior=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?', ('catalog_mission_history:'+mission['mission_id'],)).fetchone()
         history=json.loads(prior[0]) if prior else None
         if history and (history['filters_after']!=mission['filters'] or history['type']!=mission['type']):history=None
@@ -72,7 +76,7 @@ class ProgressionMissions:
             if filters.get('card_id') and payload.get('card_id')!=filters['card_id']:continue
             if filters.get('trait'):
                 traits=payload.get('traits',[])
-                if filters['trait'].strip().casefold() not in {trait.strip().casefold() for trait in traits}:continue
+                if trait_key(filters['trait']) not in {trait_key(trait) for trait in traits}:continue
             kind=mission['type'];eligible=False
             if event_type=='match' and payload.get('qualified'):
                 eligible=(kind=='quick_games' and mode in ('quick','legacy_pvp') or kind=='deck_games' and mode in ('deck','three_round') or kind=='competitive_wins' and payload.get('result')=='win' or kind in ('character_games','trait_games') or kind=='easy_games' and mode=='easy')

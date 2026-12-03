@@ -176,6 +176,6 @@ def evaluate_card(modes, card, question):
     names = set(re.findall(KEY_PATTERN, expression))
     terms = formula_terms(expression, names)
     values = {key: modes._hidden_stat_value(card, key) for _, key in terms}
-    return {'card_id': card.card_id, 'card_name': card.name, 'eligible': bool(eligible),
+    return {'card_id': card.card_id, 'card_name': getattr(card,'display_name',card.name), 'eligible': bool(eligible),
             'hidden_value': sum(sign * values[key] for sign, key in terms),
             'formula': expression, 'components': values}

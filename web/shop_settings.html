@@ -1,0 +1,55 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مدیریت فروشگاه</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101827;color:#e9effb;font:15px Tahoma,Arial;line-height:1.9}main{max-width:1000px;margin:auto;padding:20px}section,.panel{background:#1c2940;border:1px solid #354763;border-radius:16px;padding:20px;margin:18px 0}h1,h2,p{margin:0 0 12px}input,textarea,select,button{font:inherit;color:inherit;background:#102037;border:1px solid #526883;border-radius:9px;padding:10px;max-width:100%}input:not([type=checkbox]),textarea,select{display:block;width:100%;margin:5px 0 15px}textarea{resize:vertical;min-height:110px}button{cursor:pointer;margin:4px}button:disabled{opacity:.5}label{display:block}.row{display:flex;gap:12px;flex-wrap:wrap}.row>label{flex:1;min-width:180px}.primary{background:#17634f}.muted{color:#b3c5df;font-size:13px}a{color:#91e5e0}.error{color:#ffb7be}.success{color:#99ebc8}.tabs button.active{border-color:#86dcbf;background:#254739}img{display:block;max-width:100%;max-height:300px;object-fit:contain;background:#111;border-radius:10px}.package{border-top:1px solid #526883;padding-top:18px;margin-top:18px}[hidden]{display:none!important}.sticky{position:sticky;bottom:0;background:#101827;padding:10px;border-top:1px solid #526883;z-index:2}#status{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:600px){main{padding:12px}section{padding:14px}}
+</style></head><body><main><a href="./">← مدیریت کارت‌ها</a><h1>🛒 مدیریت فروشگاه</h1><p>قیمت و معرفی آیتم‌ها، بسته‌های سکه و سفارش کارت سفارشی را از اینجا تنظیم کن.</p>
+<section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><button id="connect" class="primary">اتصال</button><button id="logout" hidden>خروج</button></section><p id="status" role="status" aria-live="polite"></p>
+<div id="workspace" hidden><nav class="tabs"><button data-tab="items">آیتم‌ها؛ قیمت به سکه</button><button data-tab="coins">خرید سکه؛ قیمت به تومان</button><button data-tab="custom">کارت سفارشی</button></nav><section id="editor"></section><div class="sticky"><button id="save" class="primary">ذخیرهٔ تغییرات فروشگاه</button><button id="reload">بارگذاری دوباره</button><a href="admin-coins">🪙 افزودن سکه به بازیکن و سابقه</a></div></div>
+<script>
+const $=id=>document.getElementById(id);let token='',catalog=null,tab='items',selected=0,busy=false,dirty=false,blob=null;
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const get=path=>path.split('.').reduce((value,key)=>value?.[key],catalog);
+function set(path,value){const parts=path.split('.'),key=parts.pop();let target=catalog;for(const part of parts)target=target[part];target[key]=value;dirty=true;}
+function say(value,error=false){$('status').textContent=value;$('status').className=error?'error':'success';}
+function lock(value){busy=value;for(const el of document.querySelectorAll('input,textarea,select,button'))el.disabled=value;$('token').disabled=value||Boolean(token);}
+async function api(path,options={}){const response=await fetch(path,{...options,headers:{'X-Admin-Token':token,...options.headers},cache:'no-store'});const data=await response.json();if(!response.ok)throw Error(data.error||'درخواست انجام نشد.');return data;}
+function field(path,label,type='text',extra=''){
+ const value=get(path);if(type==='checkbox')return `<label><input type="checkbox" data-path="${path}" ${value?'checked':''}> ${label}</label>`;
+ if(type==='textarea')return `<label>${label}<textarea data-path="${path}" ${extra}>${esc(value)}</textarea></label>`;
+ return `<label>${label}<input type="${type}" data-path="${path}" value="${esc(value)}" ${extra}></label>`;
+}
+function common(page){return field(page+'.title','نام دکمه و عنوان','text','maxlength="80"')+field(page+'.text','متن توضیحات؛ آیدی ادمین را هم همین‌جا بنویس','textarea','maxlength="12000"')+field(page+'.enabled','فعال باشد','checkbox')+field(page+'.order','جایگاه در فهرست؛ عدد کوچک‌تر بالاتر می‌آید','number','min="0" step="1"');}
+function render(){
+ if(!catalog)return;for(const button of document.querySelectorAll('[data-tab]'))button.classList.toggle('active',button.dataset.tab===tab);
+ let html='';
+ if(tab==='items'){
+  const p=catalog.items[selected],path='items.'+selected;
+  html='<h2>آیتم‌ها و ابیلیتی کارت‌ها</h2><label>آیتم<select id="item">'+catalog.items.map((p,index)=>`<option value="${index}" ${index===selected?'selected':''}>${esc(p.title)}</option>`).join('')+'</select></label>';
+  html+=field(path+'.title','نام نمایشی','text','maxlength="80"')+field(path+'.description','توضیحات آیتم','textarea','maxlength="1000"');
+  html+='<div class="row">'+field(path+'.price','قیمت پایه به سکه','number','min="0" step="1"')+field(path+'.order','جایگاه در فهرست','number','min="0" step="1"')+'</div>'+field(path+'.enabled','فروش فعال باشد','checkbox');
+  if(!p.key.startsWith('ability:'))html+=`<details><summary>تنظیمات قیمت و موجودی</summary><p class="muted">این تنظیمات فعلی آیتم است. ضریب ۱ یعنی قیمت ثابت؛ برای ضریب بالاتر قیمت خریدهای بعدی افزایش می‌یابد.</p>${field(path+'.factor','ضریب افزایش قیمت','number','min="1" step="1"')}<label>زمان شروع دوبارهٔ شمارش خریدها<select data-path="${path}.window">${[['none','همیشگی'],['daily','روزانه'],['weekly','هفتگی']].map(([key,title])=>`<option value="${key}" ${p.window===key?'selected':''}>${title}</option>`).join('')}</select></label>${field(path+'.stock','تیراژ کل فروش؛ خالی یعنی نامحدود','number','min="0" step="1"')}</details>`;
+  if(p.key==='upgrade_card'||p.key.startsWith('ability:'))html+=`<p><a href="item-cards?item=${encodeURIComponent(p.key)}" target="_blank" rel="noopener">تنظیم استیکر WEBP این آیتم</a></p><p class="muted">اسم این آیتم با پنل استیکر مشترک است. تغییرات این صفحه را قبل از بازکردن پنل استیکر ذخیره کن.</p>`;
+  html+='<p class="muted"><a href="avatar-items">قیمت و عکس قاب‌ها و پس‌زمینه‌ها</a> از بخش ظاهر آواتار تنظیم می‌شوند.</p>';
+ }else if(tab==='coins'){
+  html='<h2>بسته‌های خرید سکه</h2><p class="muted">قیمت این بخش به تومان است. انتخاب بسته فقط اطلاعات خرید را نشان می‌دهد؛ تحویل سکه از پنل افزودن سکه انجام می‌شود.</p>'+common('coins')+field('coins.custom_text','متن گزینهٔ تعداد دلخواه؛ راه تماس را در متن بنویس','textarea','maxlength="12000"');
+  for(const [index,p] of catalog.coins.packages.entries()){
+   const path='coins.packages.'+index;html+=`<div class="package"><h3>بستهٔ ${index+1}</h3>${field(path+'.title','نام بسته','text','maxlength="80"')}${field(path+'.description','توضیح بسته','textarea','maxlength="1000"')}<div class="row">${field(path+'.coins','تعداد سکه','number','min="1" step="1"')}${field(path+'.price_toman','قیمت به تومان','number','min="0" step="1"')}</div>${field(path+'.enabled','نمایش بسته فعال باشد','checkbox')}${field(path+'.order','جایگاه بسته','number','min="0" step="1"')}<button data-remove="${index}">حذف این بسته</button></div>`;
+  }
+  html+='<button id="addPackage">+ بستهٔ تازه</button><p class="muted">قیمت‌ها را بعد از تست خودت تعیین کن؛ بستهٔ نمونهٔ فعال از قبل اضافه نشده است.</p>';
+ }else html='<h2>سفارش کارت سفارشی</h2>'+common('custom')+'<p class="muted">همین محتوا از منوی اصلی و فروشگاه ربات و فروشگاه مینی‌اپ نمایش داده می‌شود. آیدی ادمین را داخل متن بنویس؛ فیلد جدا ندارد.</p><img id="imagePreview" alt="عکس سفارش کارت سفارشی" hidden><label>عکس اختیاری؛ PNG، JPG یا WEBP تا ۷ مگابایت<input id="image" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="removeImage">حذف عکس از صفحه</button>';
+ $('editor').innerHTML=html;
+ if(tab==='custom'&&catalog.custom.image_id)void previewImage(catalog.custom.image_id);
+}
+async function previewImage(id){
+ try{const response=await fetch('api/learning/media/'+encodeURIComponent(id),{headers:{'X-Admin-Token':token},cache:'no-store'});if(!response.ok)throw Error('پیش‌نمایش عکس دریافت نشد.');const image=await response.blob();if(tab!=='custom'||catalog.custom.image_id!==id)return;if(blob)URL.revokeObjectURL(blob);blob=URL.createObjectURL(image);$('imagePreview').src=blob;$('imagePreview').hidden=false;}catch(e){say(e.message,true);}
+}
+async function load(){catalog=(await api('api/shop-admin/catalog')).catalog;selected=Math.min(selected,catalog.items.length-1);dirty=false;render();}
+$('connect').onclick=async()=>{if(busy)return;token=$('token').value.trim();if(!token)return say('توکن را وارد کن.',true);lock(true);try{await load();$('token').value='';$('workspace').hidden=false;$('logout').hidden=false;say('پنل آماده است.');}catch(e){token='';say(e.message,true);}finally{lock(false);}};
+$('logout').onclick=()=>{if(busy||dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;token='';catalog=null;dirty=false;$('workspace').hidden=true;$('logout').hidden=true;lock(false);say('از پنل خارج شدی.');};
+document.addEventListener('input',event=>{const target=event.target,path=target.dataset.path;if(!path)return;set(path,target.type==='checkbox'?target.checked:target.type==='number'?(target.value===''?null:Number(target.value)):target.value);});
+document.addEventListener('change',event=>{const target=event.target;if(target.tagName==='SELECT'&&target.dataset.path)set(target.dataset.path,target.value);if(target.id==='item'){selected=Number(target.value);render();}});
+document.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||busy)return;if(button.dataset.tab){tab=button.dataset.tab;render();}if(button.id==='addPackage'){catalog.coins.packages.push({id:crypto.randomUUID().replaceAll('-',''),title:'بستهٔ تازه',description:'',coins:100,price_toman:0,enabled:false,order:catalog.coins.packages.length});dirty=true;render();}if(button.dataset.remove!==undefined&&confirm('این بسته حذف شود؟')){catalog.coins.packages.splice(Number(button.dataset.remove),1);dirty=true;render();}if(button.id==='removeImage'){catalog.custom.image_id=null;dirty=true;render();}});
+document.addEventListener('change',async event=>{if(event.target.id!=='image'||busy)return;const file=event.target.files[0];if(!file)return;lock(true);try{const form=new FormData();form.append('file',file);form.append('kind','photo');const result=await api('api/learning/media',{method:'POST',body:form});catalog.custom.image_id=result.id;dirty=true;render();say('عکس آماده است؛ ذخیرهٔ تغییرات را بزن.');}catch(e){say(e.message,true);}finally{lock(false);}});
+$('save').onclick=async()=>{if(busy)return;lock(true);try{catalog=(await api('api/shop-admin/catalog',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(catalog)})).catalog;dirty=false;render();say('تنظیمات فروشگاه ذخیره شد.');}catch(e){say(e.message,true);}finally{lock(false);}};
+$('reload').onclick=async()=>{if(busy||dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;lock(true);try{await load();say('دوباره بارگذاری شد.');}catch(e){say(e.message,true);}finally{lock(false);}};
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}if(blob)URL.revokeObjectURL(blob);});
+</script></main></body></html>

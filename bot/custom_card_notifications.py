@@ -18,9 +18,13 @@ logger = logging.getLogger(__name__)
 
 def text(payload):
     rare = payload.get('delivery_kind') == 'rare'
+    label=payload['name']+(' #'+str(payload['serial']) if rare else '')
     lines = ['🎉 مبارکت باشه! یه کارت Rare به موجودیت اضافه شد.' if rare else '🎉 مبارکت باشه! کارت شخصی‌سازی‌شده‌ت آماده‌ست.', '',
-             '🎴 '+isolate(payload['name'])+' '+isolate('('+payload['rarity'].title()+')'), '',
+             '🎴 '+isolate(label)+' '+isolate('('+payload['rarity'].title()+')'), '',
              '📊 آمار کارت:']
+    if rare:
+        intro='🎉 این نسخهٔ Rare بهت منتقل شد.' if payload.get('transferred') else '🎉 مبارکت باشه! این نسخهٔ Rare رو گرفتی.'
+        lines=['🌟 '+isolate(label),intro,'','📊 آمار کارت:']
     for key, label in (('power','💪 قدرت'),('speed','⚡ سرعت'),('iq','🧠 هوش'),('popularity','❤️ محبوبیت')):
         lines.append(label+': '+isolate(payload[key]))
     lines.append('🎯 مجموع: '+isolate(sum(payload[key] for key in ('power','speed','iq','popularity'))))
@@ -33,11 +37,15 @@ def text(payload):
         lines += ['', '📖 بیوگرافی', biography]
     if rare:
         lines += ['', '🌟 شمارهٔ نسخه: ' + isolate(payload['serial'])]
+        if payload['serial']==1:lines.append('👑 نسخهٔ اول')
     lines += ['', 'کارتت توی «کارت‌های من ← ' + ('Rare' if rare else 'شخصی‌سازی‌شده') + '» منتظرته!']
     return '\n'.join(lines)
 
 
-def markup(card_id):
+def markup(card_id,serial=None):
+    if serial:
+        from systems.rare_instances import proof_code
+        return InlineKeyboardMarkup([[InlineKeyboardButton('🌟 مشخصات نسخهٔ #'+str(serial),callback_data='re_chk_'+proof_code(card_id,serial))]])
     return InlineKeyboardMarkup([
         [InlineKeyboardButton('🎴 مشخصات کارتم', callback_data='cardinfo_'+card_id)]])
 
@@ -53,8 +61,17 @@ def current(bot, key, notice):
 
 
 async def send_one(bot, context, key, notice):
+    if notice.get('kind') == 'coin_credit':
+        if not checkpoint(bot.db, key, notice):
+            return
+        await asyncio.wait_for(context.bot.send_message(
+            chat_id=notice['user_id'],
+            text='🪙 تعداد ' + str(notice['amount']) + ' سکه به دارایی شما اضافه شد.',
+            parse_mode=None), timeout=30)
+        checkpoint(bot.db, key, notice, state='sent')
+        return
     parts = text_chunks(text(notice['payload']))  # Fits photo captions, counts UTF-16.
-    buttons = markup(notice['card_id'])
+    buttons = markup(notice['card_id'],notice.get('serial'))
     card = current(bot, key, notice)
     if not card:
         return

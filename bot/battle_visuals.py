@@ -167,6 +167,11 @@ def card_tile(image, card, art, box):
         label(image, 'تصویر کارت موجود نیست', (x + 12, y + height // 2 - 10, width - 24, 45), 23, '#a4b8d3')
     label(image, card.get('name') or 'انتخاب نشد', (x + 8, y + height - 79, width - 16, 42), 29)
     label(image, str(card.get('rarity') or '').title(), (x + 8, y + height - 39, width - 16, 32), 23, color)
+    if card.get('serial'):
+        badge=(x+10,y+10,x+min(width-10,134),y+46)
+        panel(image,badge,'#e5bf61')
+        label(image,('FIRST ' if card['serial']==1 else '')+'#'+str(card['serial']),
+              (badge[0]+4,badge[1]+2,badge[2]-badge[0]-8,32),21,'#ffe7af')
 
 
 def render_result(model, raw):

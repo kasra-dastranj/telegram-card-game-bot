@@ -5,7 +5,7 @@
 <script>
 'use strict';
 const $=id=>document.getElementById(id),prefix=location.pathname.replace(/\/item-cards\/?$/,'');
-let token='',items=[],selected=null,busy=false,pending=null,removed=false,blobUrl=null,previewGeneration=0;
+let token='',items=[],selected=new URLSearchParams(location.search).get('item'),busy=false,pending=null,removed=false,blobUrl=null,previewGeneration=0;
 const current=()=>items.find(item=>item.key===selected);
 const say=(text,error=false)=>{$('status').textContent=text;$('status').style.color=error?'#ffb5b5':'#9ae3ca';};
 function lock(value){busy=value;for(const element of document.querySelectorAll('button,input'))element.disabled=value;$('token').disabled=value||Boolean(token);}

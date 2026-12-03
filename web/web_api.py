@@ -65,6 +65,10 @@ class WebAPI:
         register_voice_admin(self)
         from web.rare_admin_api import register_rare_admin
         register_rare_admin(self)
+        from web.admin_coins_api import register_admin_coins
+        register_admin_coins(self)
+        from web.shop_admin_api import register_shop_admin
+        register_shop_admin(self)
         from web.easter_admin_api import register_easter_admin
         register_easter_admin(self)
         from web.avatar_api import register_avatar_admin
@@ -502,6 +506,17 @@ class WebAPI:
                                 'traits': self.trait_registry.list_traits()})
             except ValueError as exc:
                 return jsonify({'success': False, 'error': str(exc)}), 400
+
+        @self.app.route('/api/card-editor/traits/rename', methods=['POST'])
+        def rename_card_trait():
+            try:
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    raise ValueError('بدنهٔ درخواست باید JSON باشد')
+                result = self.trait_registry.rename_trait(data.get('old_name'), data.get('name'))
+                return jsonify(success=True, traits=self.trait_registry.list_traits(), **result)
+            except ValueError as exc:
+                return jsonify(success=False, error=str(exc)), 400
 
         @self.app.route('/api/cards', methods=['GET'])
         def get_all_cards():

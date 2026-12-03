@@ -39,7 +39,11 @@ def owned_card_in(db, conn, user_id, card_id, rarity):
         WHERE s.user_id=? AND s.card_id=? AND s.rarity=? AND s.quantity>0 AND c.origin='official'
         ''', (user_id, card_id, rarity)).fetchone()
     if row:
-        return db.get_card_by_id_for_rarity(card_id, rarity)
+        card=db.get_card_by_id_for_rarity(card_id,rarity)
+        if card and rarity=='rare':
+            from systems.rare_instances import decorate
+            return decorate(db,[card],user_id)[0]
+        return card
     from systems.custom_cards import user_card_in
     card = user_card_in(db, conn, user_id, card_id)
     return card if card and card.rarity.value == rarity else None

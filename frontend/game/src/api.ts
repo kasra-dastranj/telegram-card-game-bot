@@ -4,6 +4,8 @@ export type StatKey = "power" | "speed" | "iq" | "popularity";
 export interface CardData {
   card_id: string;
   name: string;
+  display_name?: string;
+  rare_instance?: {serial:number;serials:number[];owner_name:string;supply:number|null;issued:number|null;first_edition:boolean;featured:boolean;proof_code:string}|null;
   origin?: "official" | "custom";
   rarity: "normal" | "rare" | "epic" | "legend" | string;
   power: number;
@@ -90,6 +92,7 @@ export interface FusionPreview {
 }
 
 export interface ProfileData {
+  rare_showcase?: {card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}|null;
   avatar?: { image_url: string };
   progression_v2_enabled?: boolean;
   economy?: { items: Record<string, number>; capacity: { slots: number; max_hearts: number }; shop: Record<string, { enabled: boolean }>; daily_ticket_percent: number; silver_claim_tickets: number };
@@ -447,7 +450,22 @@ export interface AbilityShopProduct {
   enabled: boolean;
 }
 
+export interface ShopCatalog {
+  revision: number;
+  items: Array<{key:string;title:string;description:string;order:number;price:number;enabled:boolean}>;
+  coins: {title:string;text:string;custom_text:string;enabled:boolean;order:number;packages:Array<{id:string;title:string;description:string;coins:number;price_toman:number;order:number}>};
+  custom: {title:string;text:string;enabled:boolean;order:number;has_image:boolean};
+}
+
 export const api = {
+  async shopCatalog(): Promise<ShopCatalog> {return request('GET','/shop/catalog');},
+  async rareSelection(cardId:string,serial:number,showcase=false):Promise<{card:CardData;profile:ProfileData}> {
+    return request('POST','/rare/selection',{card_id:cardId,serial,showcase});
+  },
+  async rareShowcaseClear():Promise<{profile:ProfileData}> {return request('POST','/rare/showcase/clear',{});},
+  async rareVerify(code:string):Promise<{name:string;serial:number;owner_name:string;supply:number|null;issued:number|null;first_edition:boolean}> {
+    return request('GET','/rare/verify/'+encodeURIComponent(code));
+  },
   async avatars(imagesChanged?: () => void): Promise<AvatarCatalog> { return request('GET', '/avatar', undefined, imagesChanged); },
   async saveAvatar(value: AvatarAppearance): Promise<AvatarCatalog> {
     return request('PUT', '/avatar', {slot:value.slot,inherit_profile:value.inherit_profile,

@@ -4,6 +4,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import closing
+from systems.admin_coins import NOTICE_PREFIX as COIN_PREFIX
 
 PREFIX = 'custom-card-notice:'
 RARE_PREFIX = 'rare-card-notice:'
@@ -30,10 +31,10 @@ def claim(db):
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
+            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
               AND json_extract(value_json,'$.next_attempt')<=?
               AND json_extract(value_json,'$.lease_until')<=?
-            ORDER BY rowid LIMIT 1""", (PREFIX+'%', RARE_PREFIX+'%', time.time(), time.time())).fetchone()
+            ORDER BY rowid LIMIT 1""", (PREFIX+'%', RARE_PREFIX+'%', COIN_PREFIX+'%', time.time(), time.time())).fetchone()
         if not row:
             return None
         value = json.loads(row[1])
@@ -66,15 +67,15 @@ def wake_user(db, user_id):
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         rows = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
-            (PREFIX+str(user_id)+':%', RARE_PREFIX+str(user_id)+':%')).fetchall()
+            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
+            (PREFIX+str(user_id)+':%', RARE_PREFIX+str(user_id)+':%', COIN_PREFIX+str(user_id)+':%')).fetchall()
         for key, raw in rows:
             value = json.loads(raw)
             value.update(state='retry', attempts=0, next_attempt=0, lease_until=0, lease=None)
             conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(value), key))
 
 
-def queue_rare_in(conn, user_id, card_id, serial):
+def queue_rare_in(conn, user_id, card_id, serial, *, transfer_key=None):
     """One immutable receipt per issued serial, committed with its ownership."""
     row = conn.execute("""SELECT name,power,speed,iq,popularity,biography,abilities FROM cards
         WHERE card_id=? AND origin='official' AND rarity='rare'""", (card_id,)).fetchone()
@@ -83,6 +84,7 @@ def queue_rare_in(conn, user_id, card_id, serial):
     payload = dict(zip(('name','power','speed','iq','popularity','biography'),row[:6]))
     payload.update(rarity='rare', delivery_kind='rare', serial=serial,
                    abilities=json.loads(row[6] or '[]'))
+    if transfer_key:payload['transferred']=True
     from systems.card_trait_registry import variant_traits
     payload['traits'] = variant_traits(conn, card_id, 'rare')
     notice = {'user_id':user_id, 'card_id':card_id, 'serial':serial, 'kind':'rare',
@@ -90,7 +92,7 @@ def queue_rare_in(conn, user_id, card_id, serial):
               'photo_done':False, 'text_next':0, 'attempts':0, 'next_attempt':0,
               'lease_until':0, 'lease':None}
     conn.execute('INSERT INTO foundation_settings VALUES(?,?)',
-                 (RARE_PREFIX+str(user_id)+':'+card_id+':'+str(serial), json.dumps(notice)))
+                 (RARE_PREFIX+str(user_id)+':'+card_id+':'+str(serial)+(':'+uuid.uuid5(uuid.NAMESPACE_URL,transfer_key).hex if transfer_key else ''), json.dumps(notice)))
 
 
 def rare_owned_card(db, notice):

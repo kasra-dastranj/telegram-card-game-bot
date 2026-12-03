@@ -16,6 +16,9 @@ def button(card):
     """Keep the displayed form in a restart-safe, Telegram-sized callback."""
     if card is None:
         return None
+    instance=getattr(card,'rare_instance',None)
+    if instance:
+        return InlineKeyboardMarkup([[InlineKeyboardButton('🌟 مشخصات نسخهٔ #'+str(instance['serial']),callback_data='re_chk_'+instance['proof_code'])]])
     rarity = getattr(getattr(card, 'rarity', None), 'value', '')
     card_id = str(getattr(card, 'card_id', '') or '')
     data = PREFIX + rarity + ':' + card_id

@@ -118,6 +118,11 @@ class Card:
             CardRarity.LEGEND: 3
         }
         return ability_counts[self.rarity]
+
+    @property
+    def display_name(self):
+        instance = getattr(self, 'rare_instance', None)
+        return self.name + ' #' + str(instance['serial']) if instance else self.name
     
     def get_total_stats(self) -> int:
         """مجموع کل آمار"""

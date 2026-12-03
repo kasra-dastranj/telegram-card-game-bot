@@ -259,6 +259,8 @@ def card_to_dict(card) -> dict:
         "card_id": card.card_id,
         "origin":card.origin,
         "name": card.name,
+        "display_name": getattr(card,'display_name',card.name),
+        "rare_instance": getattr(card,'rare_instance',None),
         "rarity": card.rarity.value if hasattr(card.rarity, 'value') else card.rarity,
         "power": card.power,
         "speed": card.speed,
@@ -920,6 +922,36 @@ def economy_inventory():
     return _economy_response(_v2_economy().inventory(g.user_id))
 
 
+@app.route('/api/v1/rare/selection',methods=['POST'])
+@require_auth
+def rare_selection():
+    from systems.rare_instances import select
+    body=request.get_json(silent=True) or {}
+    if not isinstance(body,dict):return jsonify(error='درخواست نامعتبر است.'),400
+    try:
+        select(db,g.user_id,body.get('card_id'),body.get('serial'),showcase=body.get('showcase',False))
+        card=db.get_card_by_id_for_player(body['card_id'],g.user_id)
+        return jsonify(card=card_to_dict(card),profile=_player_hub().get_overview(g.user_id))
+    except ValueError as error:
+        return jsonify(error='نسخه در دسترس نیست یا در حال بازی هستی.',error_code=str(error)),409
+
+
+@app.route('/api/v1/rare/verify/<code>',methods=['GET'])
+@require_auth
+def rare_verify(code):
+    from systems.rare_instances import verify
+    try:return jsonify(verify(db,code))
+    except ValueError:return jsonify(error='نسخه پیدا نشد.'),404
+
+
+@app.route('/api/v1/rare/showcase/clear',methods=['POST'])
+@require_auth
+def rare_showcase_clear():
+    from systems.rare_instances import clear_showcase
+    clear_showcase(db,g.user_id)
+    return jsonify(profile=_player_hub().get_overview(g.user_id))
+
+
 @app.route('/api/v1/economy/claim/silver', methods=['POST'])
 @require_auth
 def silver_claim():
@@ -938,6 +970,23 @@ def silver_claim():
 @require_auth
 def economy_abilities():
     return _economy_response(_v2_economy().ability_catalog(g.user_id))
+
+
+@app.route('/api/v1/shop/catalog',methods=['GET'])
+@require_auth
+def shop_content_catalog():
+    from systems.shop_content import public
+    response=jsonify(public(db));response.headers['Cache-Control']='private, no-store';return response
+
+
+@app.route('/api/v1/shop/image',methods=['GET'])
+def shop_custom_image():
+    # Only the single explicitly published store image is public, never arbitrary media IDs.
+    from systems.shop_content import custom_image
+    path=custom_image(db)
+    if not path:return jsonify(error='image_not_found'),404
+    response=send_file(path,mimetype='image/png',max_age=0)
+    response.headers['Cache-Control']='no-store';response.headers['X-Content-Type-Options']='nosniff';return response
 
 
 @app.route('/api/v1/economy/quote', methods=['POST'])
