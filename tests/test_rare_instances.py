@@ -141,7 +141,8 @@ def test_miniapp_selection_showcase_and_public_proof_are_authenticated(rare,monk
     import web.miniapp_api as miniapp
     db,_=rare;supply(rare);grant(rare);grant(rare,request_key='two')
     monkeypatch.setattr(miniapp,'db',db);monkeypatch.setattr(miniapp,'DB_PATH',db.db_path)
-    miniapp.app.config.update(TESTING=True,DEBUG=True)
+    monkeypatch.setitem(miniapp.app.config, 'TESTING', True)
+    monkeypatch.setitem(miniapp.app.config, 'DEBUG', True)
     client=miniapp.app.test_client();headers={'X-Debug-User-Id':'101'}
     response=client.post('/api/v1/rare/selection',headers=headers,json={'card_id':'rare','serial':2,'showcase':True})
     assert response.status_code==200,response.json

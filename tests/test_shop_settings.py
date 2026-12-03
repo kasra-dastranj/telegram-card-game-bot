@@ -150,6 +150,8 @@ def test_uploaded_photo_is_black_matted_and_only_published_photo_is_served(shop,
     message.reply_text.assert_not_awaited()
     import web.miniapp_api as mini
     monkeypatch.setattr(mini,'db',db)
+    monkeypatch.setitem(mini.app.config, 'DEBUG', False)
+    monkeypatch.setenv('FLASK_DEBUG', '0')
     public_client=mini.app.test_client()
     response=public_client.get('/api/v1/shop/image')
     assert response.status_code==200 and response.mimetype=='image/png' and response.headers['Cache-Control']=='no-store'
