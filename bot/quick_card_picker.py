@@ -17,6 +17,11 @@ from systems.match_activity import deadline_passed
 FILTERS={'all':'همهٔ کارت‌ها','fav':'⭐ علاقه‌مندی‌ها','power':'💪 قدرتی','speed':'⚡ سرعتی','iq':'🧠 IQ','popularity':'❤️ محبوبیتی'}
 
 
+def rules(bot,key):
+    from systems.mode_settings import read
+    return read(bot.db,key,'quick')
+
+
 def ready(bot,key,user):
     state=bot.modes.get_state(key)
     request=bot.modes.get_request(key)
@@ -63,8 +68,9 @@ async def page(bot,context,key,user,number=0,query=None,kind='auto'):
     except ValueError:
         if query:await query.edit_message_text('این انتخاب تمام شده؛ از پیام فعلی بازی ادامه بده.')
         return
-    count=max(1,math.ceil(len(cards)/8));number=max(0,min(number,count-1));buttons=[]
-    for card in cards[number*8:(number+1)*8]:
+    settings=rules(bot,key);size=settings['page_size']
+    count=max(1,math.ceil(len(cards)/size));number=max(0,min(number,count-1));buttons=[]
+    for card in cards[number*size:(number+1)*size]:
         data=f'gm_qcard_{key}_{card.card_id}'
         if len(data.encode())>64:data=token(bot.db,key,user,card.card_id,visual=False)
         buttons.append([B(card_label(card),callback_data=data)])
@@ -75,7 +81,7 @@ async def page(bot,context,key,user,number=0,query=None,kind='auto'):
     buttons.append(nav)
     buttons.append([B(FILTERS[k]+(' ✓' if k==kind else ''),callback_data=f'gm_qpage_{key}_0_{k}') for k in ('fav','all')])
     buttons.append([B(FILTERS[k]+(' ✓' if k==kind else ''),callback_data=f'gm_qpage_{key}_0_{k}') for k in ('power','speed','iq','popularity')])
-    buttons.append([B('🖼 انتخاب تصویری',switch_inline_query_current_chat=f'quick {key} all')])
+    if settings['visual_enabled']:buttons.append([B('🖼 انتخاب تصویری',switch_inline_query_current_chat=f'quick {key} all')])
     deadline=datetime.fromisoformat(state['deadline']);deadline=deadline.replace(tzinfo=timezone.utc) if deadline.tzinfo is None else deadline
     remaining=max(0,math.ceil((deadline-datetime.now(timezone.utc)).total_seconds()))
     text='مبارزت رو انتخاب کن\n'+FILTERS[kind]+('\nکارتی در این فهرست نیست؛ همهٔ کارت‌ها را بزن.' if not cards else '')+f'\n⏳ زمان باقی‌مانده: {remaining} ثانیه'
@@ -88,10 +94,11 @@ async def inline(bot,update,context):
     try:
         parts=q.query.strip().split(maxsplit=3);key=parts[1];kind=parts[2] if len(parts)>2 else 'all';search=parts[3] if len(parts)>3 else ''
         _,cards,_=options(bot,key,q.from_user.id,kind,search)
+        if not rules(bot,key)['visual_enabled']:raise ValueError('visual_disabled')
         offset=max(0,int(q.offset or 0))
     except (ValueError,IndexError,TypeError):
         await q.answer([],cache_time=0,is_personal=True);return
-    results=[];limit=12;end=asyncio.get_running_loop().time()+7
+    results=[];limit=rules(bot,key)['visual_page_size'];end=asyncio.get_running_loop().time()+7
     for card in cards[offset:offset+limit]:
         rarity=str(getattr(card.rarity,'value',card.rarity))
         sticker=bot.db.get_card_variant_media_file_id(card.card_id,rarity,'sticker') if card.origin!='custom' else None

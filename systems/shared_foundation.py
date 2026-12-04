@@ -113,6 +113,8 @@ def bind_new_context(conn, match_key, mode, selection_variant="normal", *, varia
     """Only creators opt into v2. Fallback contexts for old games stay legacy."""
     from dataclasses import replace
     from systems.progression_config import enabled_in, config_in
+    from systems.mode_settings import freeze_in
+    freeze_in(conn,match_key,mode)
     context = legacy_context(mode, selection_variant, settings_in(conn))
     flags=settings_in(conn)
     if variant=='friendly' and (mode!='quick' or not flags['quick_friendly_enabled'] or not enabled_in(conn)):

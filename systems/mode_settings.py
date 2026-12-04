@@ -1,0 +1,98 @@
+"""Editable mode controls with immutable per-request snapshots and legacy defaults."""
+import copy
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime,timezone
+from systems.progression_config import config_in,save_config_in,enabled_in
+
+KEY='mode-settings:v1'
+
+
+class ModeUnavailableError(ValueError):
+    pass
+
+
+def duration(seconds):
+    number=lambda n:str(n).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
+    return number(seconds//60)+' دقیقه' if seconds%60==0 else number(seconds)+' ثانیه'
+
+
+def defaults():
+    return {'quick':{'enabled':True,'invite_private_seconds':300,'invite_group_seconds':60,
+                     'card_seconds':60,'ability_seconds':30,'stat_seconds':60,
+                     'page_size':8,'visual_enabled':True,'visual_page_size':12},
+            'deck':{'enabled':True,'invite_private_seconds':300,'invite_group_seconds':60,
+                    'selection_seconds':60,'turn_seconds':60},
+            'easy':{'enabled':True,'lobby_seconds':180,'choice_seconds':30,
+                    'rounds':[1,3,5,10],'visual_page_size':50}}
+
+
+def current_in(conn):
+    row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',(KEY,)).fetchone()
+    return json.loads(row[0]) if row else {'revision':0,'modes':defaults()}
+
+
+def frozen_in(conn,key,mode):
+    row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',('mode-runtime:'+key,)).fetchone() if key else None
+    return json.loads(row[0]) if row else defaults()[mode]
+
+
+def freeze_in(conn,key,mode):
+    if mode in defaults():conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)',('mode-runtime:'+key,json.dumps(current_in(conn)['modes'][mode])))
+
+
+def copy_in(conn,parent,child,mode):
+    conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',('mode-runtime:'+child,json.dumps(frozen_in(conn,parent,mode))))
+
+
+def read(db,key=None,mode=None):
+    with closing(sqlite3.connect(db.db_path)) as conn:
+        if mode:return frozen_in(conn,key,mode) if key else current_in(conn)['modes'][mode]
+        result=current_in(conn);version,config=config_in(conn)
+        return {**result,'economy_version':version,'rewards_active':enabled_in(conn),
+                'rewards':{'quick':config['match']['quick'],'deck':config['match']['deck'],'easy':config['easy']}}
+
+
+def value_for(db,key,mode,field):
+    if not isinstance(getattr(db,'db_path',None),str):return defaults()[mode][field]
+    return read(db,key,mode)[field]
+
+
+def save(db,actor,body):
+    if not isinstance(body,dict) or not isinstance(body.get('modes'),dict):raise ValueError('اطلاعات تنظیمات معتبر نیست.')
+    modes=copy.deepcopy(body['modes']);template=defaults()
+    if set(modes)!=set(template):raise ValueError('فهرست مودها معتبر نیست.')
+    for mode,fields in template.items():
+        if not isinstance(modes[mode],dict) or set(modes[mode])!=set(fields):raise ValueError('فیلدهای مود معتبر نیست.')
+        for key,base in fields.items():
+            value=modes[mode][key]
+            if type(base) is bool:
+                if type(value) is not bool:raise ValueError('وضعیت فعال‌بودن معتبر نیست.')
+            elif key=='rounds':
+                if not isinstance(value,list) or not value or any(type(v) is not int or v not in (1,3,5,10) for v in value) or len(value)!=len(set(value)):raise ValueError('حداقل یک تعداد راند معتبر برای ایزی انتخاب کن.')
+                modes[mode][key]=sorted(value)
+            else:
+                low,high=(5,3600) if key.endswith('_seconds') else (1,50) if key=='visual_page_size' else (1,20)
+                if type(value) is not int or not low<=value<=high:raise ValueError('زمان باید بین ۵ تا ۳۶۰۰ ثانیه و تعداد صفحه در محدودهٔ مجاز باشد.')
+    rewards=body.get('rewards')
+    if not isinstance(rewards,dict) or set(rewards)!=set(template):raise ValueError('پاداش‌های مود معتبر نیست.')
+    for mode in ('quick','deck'):
+        if not isinstance(rewards[mode],dict) or set(rewards[mode])!={'win','tie','loss','score','loss_hearts'}:raise ValueError('پاداش معتبر نیست.')
+        for key,value in rewards[mode].items():
+            if type(value) is not int or not 0<=value<=(20 if key=='loss_hearts' else 10000):raise ValueError('مقدار پاداش یا جریمه خارج از محدوده است.')
+    with closing(sqlite3.connect(db.db_path,timeout=30)) as conn,conn:
+        conn.execute('BEGIN IMMEDIATE');old=current_in(conn);version,config=config_in(conn)
+        if type(body.get('revision')) is not int or type(body.get('economy_version')) is not int or old['revision']!=body['revision'] or version!=body['economy_version']:raise ValueError('تنظیمات تغییر کرده؛ دوباره بارگذاری کن.')
+        candidate=copy.deepcopy(config);candidate['match'].update({k:rewards[k] for k in ('quick','deck')});candidate['easy']=rewards['easy']
+        # Full existing economy validation protects rank rewards, player thresholds and shapes.
+        from systems.progression_config import validate_config
+        candidate=validate_config(candidate)
+        if candidate!=config and not enabled_in(conn):raise ValueError('ویرایش پاداش‌ها به فعال‌بودن اقتصاد جدید نیاز دارد.')
+        for rule in candidate['easy']['rounds'].values():
+            if any(v>10000 for v in rule['xp']) or rule['score']>10000:raise ValueError('پاداش ایزی بیش از حد مجاز است.')
+        if candidate!=config:save_config_in(conn,candidate,actor)
+        new={'revision':old['revision']+1,'modes':modes}
+        conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(KEY,json.dumps(new)))
+        conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,?)',('mode_settings',json.dumps({'before':old,'after':new,'rewards':rewards}),actor,datetime.now(timezone.utc).isoformat()))
+    return read(db)

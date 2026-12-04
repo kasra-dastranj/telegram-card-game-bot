@@ -1523,6 +1523,11 @@ class DatabaseManager:
             ''', (fight_id, challenger_id, opponent_id, chat_id, now.isoformat(), expires_at.isoformat()))
             from systems.shared_foundation import bind_new_context
             bind_new_context(conn, "fight:" + fight_id, mode, selection_variant)
+            if mode=='deck' and request_id:
+                from systems.mode_settings import copy_in
+                copy_in(conn,request_id,'fight:'+fight_id,'deck')
+                parent=conn.execute('SELECT config_version FROM match_economy_snapshots WHERE match_key=?',(request_id,)).fetchone()
+                if parent:conn.execute('UPDATE match_economy_snapshots SET config_version=? WHERE match_key=?',(parent[0],'fight:'+fight_id))
             if request_id:
                 conn.execute("INSERT OR REPLACE INTO game_match_states VALUES (?,?,?)",
                              (request_id, json.dumps({'mode': 'deck', 'fight_id': fight_id, 'phase': 'delegated'}), now.isoformat()))

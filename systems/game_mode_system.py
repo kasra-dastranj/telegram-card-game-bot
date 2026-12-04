@@ -394,11 +394,18 @@ class GameModeSystem:
         allow_custom_cards: bool = False,
     ) -> Dict[str, Any]:
         friendly=variant in ("friendly","friendly_random")
+        from systems.mode_settings import current_in,freeze_in,ModeUnavailableError
+        rules=current_in(conn)['modes'].get(mode)
+        if rules and (not rules['enabled'] or (mode=='easy' and rounds not in rules['rounds'])):
+            conn.rollback();conn.close()
+            raise ModeUnavailableError('این مود یا تعداد راند فعلاً توسط مدیریت غیرفعال است.')
+        if rules:ttl_seconds=rules['lobby_seconds'] if mode=='easy' else rules['invite_group_seconds' if source in ('group_challenge','inline_private') else 'invite_private_seconds']
         selection="random" if variant=="friendly_random" else "normal" if friendly else variant
         context = legacy_context(mode, selection, settings_in(conn))
         if friendly and mode!="quick":raise ValueError("friendly_requires_quick")
         now = _now()
         request_id = uuid.uuid4().hex[:12]
+        freeze_in(conn,request_id,mode)
         conn.execute(
             """
             INSERT INTO game_requests (
@@ -715,6 +722,10 @@ class GameModeSystem:
         conn.close()
         return _loads(row[0], {}) if row else None
 
+    def mode_rules(self,key,mode):
+        from systems.mode_settings import read
+        return read(self.db,key,mode)
+
     def _save_state(self, conn: sqlite3.Connection, request_id: str, state: Dict[str, Any]) -> None:
         conn.execute(
             """
@@ -806,6 +817,7 @@ class GameModeSystem:
                 state = {
                     "mode": "quick",
                     "request_id":request_id,
+                    "mode_rules":self.mode_rules(request_id,'quick'),
                     "scoring_rule": "sum_selected_stats_v1",
                     "variant": request["variant"],
                     "players": players,
@@ -816,7 +828,7 @@ class GameModeSystem:
                     "locked_stats": {str(uid): [] for uid in players},
                     "arena": None,
                     "initial_arena": None,
-                    "deadline": _iso(_now() + timedelta(seconds=QUICK_CHOICE_TTL_SECONDS)),
+                    "deadline": _iso(_now() + timedelta(seconds=self.mode_rules(request_id,'quick')['card_seconds'])),
                 }
                 if request["variant"] in ("random","friendly_random"):
                     for user_id in players:
@@ -841,7 +853,7 @@ class GameModeSystem:
         state["initial_arena"] = arena["id"]
         state["initial_arena_snapshot"] = dict(state["arena_snapshot"])
         state["phase"] = "ability_selection"
-        state["deadline"] = _iso(_now() + timedelta(seconds=30))
+        state["deadline"] = _iso(_now() + timedelta(seconds=state.get('mode_rules',{}).get('ability_seconds',30)))
 
     def select_quick_card(self, request_id: str, user_id: int, card_id: str) -> Tuple[Dict[str, Any], bool]:
         conn = self._connect()
@@ -996,7 +1008,7 @@ class GameModeSystem:
                     target = next(pid for pid in state["players"] if pid != actor_id)
                     state["locked_stats"][str(target)].append(effect["stat"])
             state["phase"] = "stat_selection"
-            state["deadline"] = _iso(_now() + timedelta(seconds=QUICK_CHOICE_TTL_SECONDS))
+            state["deadline"] = _iso(_now() + timedelta(seconds=state.get('mode_rules',{}).get('stat_seconds',60)))
         self._save_state(conn, request_id, state)
         conn.commit()
         conn.close()
@@ -1431,8 +1443,10 @@ class GameModeSystem:
             rounds=rounds,
             allow_custom_cards=allow_custom_cards,
         )
+        from systems.mode_settings import frozen_in
         state = {
             "mode": "easy",
+            "mode_rules":frozen_in(conn,request['request_id'],'easy'),
             "allow_custom_cards":allow_custom_cards,
             "phase": "lobby",
             "players": [creator_id],
@@ -1544,7 +1558,7 @@ class GameModeSystem:
             return False, 'not_enough_questions', state
         state["question"] = self._choose_easy_question(
             state["players"], pool=state['question_pool'])
-        state["deadline"] = _iso(_now() + timedelta(seconds=EASY_CHOICE_TTL_SECONDS))
+        state["deadline"] = _iso(_now() + timedelta(seconds=state.get('mode_rules',{}).get('choice_seconds',30)))
         self._save_state(conn, request_id, state)
         conn.execute(
             "UPDATE game_requests SET status='active', updated_at=? WHERE request_id=?",
@@ -1770,7 +1784,7 @@ class GameModeSystem:
             state["choices"] = {}
             state['choice_scores'] = {}
             state["options"] = {}
-            state["deadline"] = _iso(_now() + timedelta(seconds=EASY_CHOICE_TTL_SECONDS))
+            state["deadline"] = _iso(_now() + timedelta(seconds=state.get('mode_rules',{}).get('choice_seconds',30)))
             report = None
 
         with closing(self._connect()) as conn:
