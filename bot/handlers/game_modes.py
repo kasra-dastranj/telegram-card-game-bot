@@ -629,37 +629,25 @@ class GameModeHandlersMixin:
             await self._send_quick_ability_panels(context, request["request_id"], state)
 
     async def _send_quick_card_page(self, context, request_id: str, user_id: int, page: int, query=None):
-        cards = eligible_cards(self.db,self.db.get_player_cards(user_id),"quick",request_id)
-        per_page = 8
-        total_pages = max(1, (len(cards) + per_page - 1) // per_page)
-        page = max(0, min(page, total_pages - 1))
-        selected = cards[page * per_page : (page + 1) * per_page]
-        keyboard = [
-            [InlineKeyboardButton(card_label(card), callback_data=f"gm_qcard_{request_id}_{card.card_id}")]
-            for card in selected
-        ]
-        navigation = []
-        if page > 0:
-            navigation.append(InlineKeyboardButton("«", callback_data=f"gm_qpage_{request_id}_{page - 1}"))
-        navigation.append(InlineKeyboardButton(f"{page + 1}/{total_pages}", callback_data="noop"))
-        if page + 1 < total_pages:
-            navigation.append(InlineKeyboardButton("»", callback_data=f"gm_qpage_{request_id}_{page + 1}"))
-        keyboard.append(navigation)
-        text = "مبارزت رو انتخاب کن\n⏳ ۶۰ ثانیه وقت داری!"
-        markup = InlineKeyboardMarkup(keyboard)
-        try:
-            if query:
-                await query.edit_message_text(text, reply_markup=markup)
-            else:
-                await context.bot.send_message(chat_id=user_id, text=text, reply_markup=markup)
-        except Exception as exc:
-            logger.warning("Could not send Quick card picker to %s: %s", user_id, exc)
+        from bot.quick_card_picker import page as show_page
+        return await show_page(self,context,request_id,user_id,page,query=query)
 
     async def quick_card_page_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         await query.answer()
-        _, _, request_id, page = query.data.split("_", 3)
-        await self._send_quick_card_page(context, request_id, query.from_user.id, int(page), query=query)
+        _, _, request_id, raw = query.data.split("_", 3)
+        page,_,kind=raw.partition('_')
+        from bot.quick_card_picker import page as show_page
+        try:await show_page(self,context,request_id,query.from_user.id,int(page),query=query,kind=kind or 'auto')
+        except ValueError:return
+
+    async def quick_inline_query_handler(self,update,context):
+        from bot.quick_card_picker import inline
+        return await inline(self,update,context)
+
+    async def quick_inline_choice_handler(self,update,context):
+        from bot.quick_card_picker import choose
+        return await choose(self,update,context)
 
     async def quick_card_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query

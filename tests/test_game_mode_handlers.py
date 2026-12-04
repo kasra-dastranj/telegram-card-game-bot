@@ -73,20 +73,27 @@ def test_quick_group_prompts_keep_buttons_acceptance_and_card_pagination(tmp_pat
     handler._launch_mode_match.assert_awaited_once_with(context, accepted)
 
     # Normal card selection: names, callback IDs and next/previous pages remain usable.
+    state=handler.modes.start_quick_match(request_id)
+    if variant=='random':
+        assert state['phase']=='ability_selection'
+        return
+    original_deadline=state['deadline']
     asyncio.run(handler._send_quick_card_page(context, request_id, 1, 0))
     sent = context.bot.send_message.await_args.kwargs
-    assert sent['text'] == 'مبارزت رو انتخاب کن\n⏳ ۶۰ ثانیه وقت داری!'
+    assert 'زمان باقی‌مانده' in sent['text']
     rows = sent['reply_markup'].inline_keyboard
-    assert len(rows) == 9
-    assert all(row[0].callback_data.startswith(f'gm_qcard_{request_id}_hero-') for row in rows[:-1])
-    assert rows[-1][-1].callback_data == f'gm_qpage_{request_id}_1'
-    query.data = rows[-1][-1].callback_data
+    assert len(rows) == 12
+    assert all(row[0].callback_data.startswith(f'gm_qcard_{request_id}_hero-') for row in rows[:8])
+    assert rows[8][-1].callback_data == f'gm_qpage_{request_id}_1_all'
+    assert rows[-1][0].switch_inline_query_current_chat==f'quick {request_id} all'
+    query.data = rows[8][-1].callback_data
     query.from_user = actor
     asyncio.run(handler.quick_card_page_handler(update, context))
     page = query.edit_message_text.await_args
-    assert page.args[0] == sent['text']
-    assert len(page.kwargs['reply_markup'].inline_keyboard) == 2
-    assert page.kwargs['reply_markup'].inline_keyboard[-1][0].callback_data == f'gm_qpage_{request_id}_0'
+    assert 'زمان باقی‌مانده' in page.args[0]
+    assert len(page.kwargs['reply_markup'].inline_keyboard) == 5
+    assert page.kwargs['reply_markup'].inline_keyboard[1][0].callback_data == f'gm_qpage_{request_id}_0_all'
+    assert handler.modes.get_state(request_id)['deadline']==original_deadline
 
 
 def test_quick_arena_text_names_target_card_type_and_affected_stat():
