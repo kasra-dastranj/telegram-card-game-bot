@@ -15,7 +15,7 @@ from core.database import DatabaseManager
 from core.models import Card,CardRarity
 from web.web_api import WebAPI
 from systems.rare_delivery import set_supply,deliver
-from systems.rare_instances import select
+from systems.rare_instances import select,transfer
 from werkzeug.serving import make_server
 db=DatabaseManager(os.environ['DB_PATH'])
 for user in (101,102):db.get_or_create_player(user,first_name='Owner '+str(user))
@@ -25,6 +25,8 @@ admin=WebAPI(db)
 set_supply(db,'qa','rare',20,None)
 deliver(db,'qa',101,'rare','one');deliver(db,'qa',101,'rare','two');deliver(db,'qa',102,'rare','three')
 select(db,102,'rare',3)
+transfer(db,'qa','rare',2,101,102,'qa-second-copy')
+for index in range(4,13):deliver(db,'qa',102,'rare','qa-copy-'+str(index))
 import web.miniapp_api as mini
 mini.db=db;mini.DB_PATH=db.db_path
 mini.app.config.update(TESTING=True,DEBUG=True)
@@ -43,12 +45,12 @@ try{
  const admin=await browser.newPage({viewport:{width:1100,height:850}}),errors=[];
  admin.on('pageerror',error=>errors.push(error.message));admin.on('dialog',dialog=>dialog.accept());
  await admin.goto(base+'/rare-cards');await admin.locator('#token').fill('qa-rare-token');await admin.locator('#connect').click();await admin.locator('#workspace').waitFor({state:'visible'});
- await admin.locator('#loadInstances').click();await admin.waitForFunction(()=>document.querySelector('#instance').options.length===3);
+ await admin.locator('#loadInstances').click();await admin.waitForFunction(()=>document.querySelector('#instance').options.length===12);
  await admin.locator('#instance').selectOption('1');await admin.locator('#playerQuery').fill('102');await admin.locator('#findPlayer').click();await admin.locator('#players button').first().click();
  const transfer=admin.waitForResponse(response=>response.url().endsWith('/api/rare/transfer'));
  await admin.locator('#transfer').click();assert.equal((await transfer).status(),200);
  await admin.waitForFunction(()=>document.querySelector('#message').textContent.includes('همان نسخهٔ #1'));
- assert.ok((await admin.locator('#counts').innerText()).includes('تحویل‌شده: 3'));
+ assert.ok((await admin.locator('#counts').innerText()).includes('تحویل‌شده: 12'));
  await admin.locator('#instance').selectOption('1');assert.ok((await admin.locator('#instance option:checked').innerText()).includes('102'));
  await admin.locator('#instance').scrollIntoViewIfNeeded();await admin.screenshot({path:path.join(root,'admin-transfer.png')});
  await admin.setViewportSize({width:390,height:844});await admin.locator('#transfer').scrollIntoViewIfNeeded();
@@ -65,16 +67,31 @@ try{
  await app.locator('#rare-copy').selectOption('1');await app.waitForFunction(()=>document.querySelector('.card-sheet h2')?.textContent.includes('#1'));
  assert.ok((await app.locator('.rare-instance').innerText()).includes('نسخهٔ اول'));
  await app.locator('[data-action="rare-pin"]').click();await app.locator('[data-action="rare-unpin"]').waitFor();
+ for(let serial=2;serial<=10;serial++){
+  await app.locator('#rare-copy').selectOption(String(serial));
+  await app.waitForFunction(value=>document.querySelector('.card-sheet h2')?.textContent.includes('#'+value),serial);
+  await app.locator('[data-action="rare-pin"]').click();
+  await app.waitForFunction(()=>!document.querySelector('[data-action="rare-pin"]')?.hasAttribute('disabled'));
+ }
+ await app.locator('#rare-copy').selectOption('2');await app.locator('.rare-edition--second').waitFor();
+ await app.screenshot({path:path.join(root,'miniapp-second-edition.png')});
  await app.locator('[data-action="rare-proof"]').first().click();await app.locator('dialog').waitFor();
  assert.ok((await app.locator('dialog').innerText()).includes('Owner 102'));
  assert.ok(!(await app.locator('dialog').innerText()).includes('تاریخ'));
+ assert.ok((await app.locator('dialog').innerText()).includes('تعداد کل کارت‌ها'));
+ assert.ok(!(await app.locator('dialog').innerText()).includes('عرضه‌شده'));
+ assert.equal(await app.locator('dialog button').count(),1);
  await app.screenshot({path:path.join(root,'miniapp-proof.png')});
  await app.locator('dialog').getByRole('button',{name:'بستن',exact:true}).click();
  await app.locator('#rare-copy').scrollIntoViewIfNeeded();assert.ok(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await app.screenshot({path:path.join(root,'miniapp-copy-picker.png')});
  await app.locator('button[data-action="close-card-detail"]').click();await app.locator('[data-action="open-profile"]').first().click();
- await app.getByText('ویترین Rare',{exact:false}).waitFor();assert.ok((await app.locator('.rare-instance').innerText()).includes('#1'));
+ await app.getByText('کلکسیون کمیاب',{exact:false}).first().waitFor();assert.equal(await app.locator('.rare-collection .rare-instance').count(),10);
+ assert.equal(await app.locator('.rare-collection .rare-edition--first').count(),1);
+ assert.equal(await app.locator('.rare-collection .rare-edition--second').count(),1);
+ assert.equal(await app.locator('.rare-collection .rare-edition--third').count(),1);
  await app.screenshot({path:path.join(root,'miniapp-showcase.png')});
+ await app.locator('.rare-collection [data-action="rare-unpin"]').nth(1).click();await app.waitForFunction(()=>document.querySelectorAll('.rare-collection .rare-instance').length===9);
  assert.deepEqual(errors,[]);console.log('PASS: real API/SQLite transfer, stable serial/supply, mobile picker, first edition, live proof and profile showcase.');
  await context.close();
 }finally{if(browser)await browser.close();if(server.exitCode===null){const exited=once(server,'exit');server.kill();await exited;}}

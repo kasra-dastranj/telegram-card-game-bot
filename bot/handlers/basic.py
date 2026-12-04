@@ -54,7 +54,6 @@ class BasicHandlersMixin:
             markup=None
             try:
                 text=proof_text(verify(self.db,args[0][5:]))
-                markup=InlineKeyboardMarkup([[InlineKeyboardButton('تازه‌سازی مالک فعلی',callback_data='re_chk_'+args[0][5:])]])
             except ValueError:text='نسخه پیدا نشد.'
             await update.effective_message.reply_text(text,parse_mode=None,reply_markup=markup)
             return
@@ -305,11 +304,14 @@ class BasicHandlersMixin:
             f"نرخ برد: {int(total_stats['win_rate'])}%"
         )
 
-        from systems.rare_instances import showcase
-        featured=showcase(self.db,user.id)
+        from systems.rare_instances import showcases
+        featured=showcases(self.db,user.id)
         if featured:
-            text+='\n\n🌟 ویترین Rare: '+escape(isolate(featured['name']+' #'+str(featured['serial'])))
-            if featured['first_edition']:text+=' · 👑 نسخهٔ اول'
+            text+='\n\n🌟 کلکسیون کمیاب'
+            for item in featured:
+                name=item['name'] if len(item['name'])<=20 else item['name'][:19]+'…'
+                badge=item['edition_label'].split(' ',1)[0]+' ' if item['edition_label'] else ''
+                text+='\n'+badge+escape(isolate(name+' #'+str(item['serial'])))
         keyboard = [
             [InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
             [InlineKeyboardButton("🎴 کارت‌های من", callback_data="my_cards"),
@@ -1292,8 +1294,10 @@ class BasicHandlersMixin:
         fav_text = "💔 حذف از علاقه‌مندی‌ها" if is_favorite else "⭐ افزودن به علاقه‌مندی‌ها"
         instance=getattr(card,'rare_instance',None)
         if instance:
-            text+='\n\n'+('👑 نسخهٔ اول\n' if instance['first_edition'] else '')+'👤 مالک فعلی: '+escape(instance['owner_name'])
-            if instance['supply'] is not None:text+=f"\nتیراژ: {instance['supply']} · عرضه‌شده: {instance['issued']}"
+            from systems.rare_instances import edition
+            badge=edition(instance['serial'])['edition_label']
+            text+='\n\n'+(badge+'\n' if badge else '')+'👤 مالک فعلی: '+escape(instance['owner_name'])
+            if instance['supply'] is not None:text+='\nتعداد کل کارت‌ها: '+str(instance['supply']).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
         
         keyboard = [] if card.origin == 'custom' else [
             [InlineKeyboardButton(fav_text, callback_data=f"toggle_fav_{card_id}")],

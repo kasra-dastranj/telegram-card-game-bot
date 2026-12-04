@@ -37,7 +37,9 @@ def text(payload):
         lines += ['', '📖 بیوگرافی', biography]
     if rare:
         lines += ['', '🌟 شمارهٔ نسخه: ' + isolate(payload['serial'])]
-        if payload['serial']==1:lines.append('👑 نسخهٔ اول')
+        from systems.rare_instances import edition
+        badge=edition(payload['serial'])['edition_label']
+        if badge:lines.append(badge)
     lines += ['', 'کارتت توی «کارت‌های من ← ' + ('Rare' if rare else 'شخصی‌سازی‌شده') + '» منتظرته!']
     return '\n'.join(lines)
 

@@ -415,6 +415,19 @@ function profileStatusNotice(): string {
   return `<div class="profile-auth-error" role="alert"><p>${escapeHtml(state.profileError || "اطلاعات بازیکن دریافت نشد.")}</p><button data-action="retry-profile">تلاش دوباره</button></div>`;
 }
 
+function rareEditionBadge(serial:number):string {
+  if(serial>10)return '';
+  const tier=serial===1?'first':serial===2?'second':serial===3?'third':'top10';
+  const label=serial===1?'👑 نسخهٔ اول':serial===2?'🥈 نسخهٔ دوم':serial===3?'🥉 نسخهٔ سوم':'🌟 نسخهٔ ممتاز #'+serial.toLocaleString('fa-IR');
+  return `<span class="rare-edition rare-edition--${tier}">${label}</span>`;
+}
+
+function rareCollectionTemplate(profile?:ProfileData):string {
+  const cards=profile?.rare_collection || (profile?.rare_showcase?[profile.rare_showcase]:[]);
+  if(!cards.length)return '';
+  return `<section class="rare-collection glass-panel"><h3>🌟 کلکسیون کمیاب <small>${cards.length.toLocaleString('fa-IR')} / ۱۰</small></h3>${cards.map(card=>`<article class="rare-instance"><b dir="auto">${escapeHtml(card.name)} <bdi>#${card.serial.toLocaleString('fa-IR')}</bdi></b>${rareEditionBadge(card.serial)}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.proof_code)}">استعلام مالکیت</button><button class="secondary-button" data-action="rare-unpin" data-value="${escapeHtml(card.proof_code)}">برداشتن از کلکسیون کمیاب</button></article>`).join('')}</section>`;
+}
+
 function profileHubTemplate(): string {
   const p = state.profile;
   const stats = p?.stats || {};
@@ -432,7 +445,7 @@ function profileHubTemplate(): string {
           <div><small>فرمانده</small><h2>${escapeHtml(p?.first_name || "بازیکن")}</h2><p dir="ltr">${p?.username ? `@${escapeHtml(p.username)}` : "TelBattle Player"}</p></div>
           <strong>${(p?.total_score ?? 0).toLocaleString("fa-IR")}<small>امتیاز</small></strong>
         </article>
-        ${p?.rare_showcase ? `<article class="rare-instance glass-panel"><h3>🌟 ویترین Rare</h3><b dir="auto">${escapeHtml(p.rare_showcase.name)} <bdi>#${p.rare_showcase.serial}</bdi></b>${p.rare_showcase.first_edition ? '<p>👑 نسخهٔ اول</p>' : ''}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(p.rare_showcase.proof_code)}">استعلام مالکیت</button><button class="secondary-button" data-action="rare-unpin">برداشتن از ویترین</button></article>` : ''}
+        ${rareCollectionTemplate(p)}
         <div class="profile-metrics">
           <article><small>نبردها</small><strong>${fights.toLocaleString("fa-IR")}</strong></article>
           <article><small>برد</small><strong class="positive">${wins.toLocaleString("fa-IR")}</strong></article>
@@ -514,7 +527,7 @@ function cardDetailSheet(card: CardData): string {
         ${state.upgradeRewardCard?.card_id === card.card_id ? `<div class="card-upgrade-reward">${rewardReveal(state.upgradeRewardCard, undefined, 'کارت ارتقایافته')}</div>` : ""}
         <nav class="card-detail-tabs" aria-label="بخش‌های کارت">${([['details', 'مشخصات'], ['forms', 'فرم فعال'], ['upgrade', 'ارتقا']] as const).map(([section, title]) => `<button data-action="card-detail-section" data-value="${section}" aria-pressed="${state.cardDetailSection === section}" ${state.loading ? "disabled" : ""}>${title}</button>`).join('')}</nav>
         ${state.cardDetailSection === 'details' ? `<section class="card-detail-panel" aria-label="مشخصات کارت">
-        ${card.rare_instance ? `<section class="rare-instance" aria-label="نسخهٔ Rare"><p>${card.rare_instance.first_edition ? '👑 نسخهٔ اول · ' : ''}مالک فعلی: ${escapeHtml(card.rare_instance.owner_name)}</p><p>تیراژ: ${card.rare_instance.supply ?? '—'} · عرضه‌شده: ${card.rare_instance.issued ?? '—'}</p><label>نسخهٔ نمایشی<select id="rare-copy" ${state.loading?'disabled':''}>${card.rare_instance.serials.map(serial=>`<option value="${serial}" ${serial===card.rare_instance!.serial?'selected':''}>#${serial}</option>`).join('')}</select></label><button class="secondary-button" data-action="rare-pin" ${state.loading?'disabled':''}>نمایش این نسخه در پروفایل</button>${card.rare_instance.featured ? `<button class="secondary-button" data-action="rare-unpin">برداشتن از ویترین</button>` : ""}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.rare_instance.proof_code)}">استعلام مالکیت</button></section>` : ''}
+        ${card.rare_instance ? `<section class="rare-instance" aria-label="نسخهٔ Rare"><p>${rareEditionBadge(card.rare_instance.serial)}مالک فعلی: ${escapeHtml(card.rare_instance.owner_name)}</p><p>تعداد کل کارت‌ها: ${card.rare_instance.supply?.toLocaleString('fa-IR') ?? '—'}</p><label>نسخهٔ نمایشی<select id="rare-copy" ${state.loading?'disabled':''}>${card.rare_instance.serials.map(serial=>`<option value="${serial}" ${serial===card.rare_instance!.serial?'selected':''}>#${serial}</option>`).join('')}</select></label><button class="secondary-button" data-action="rare-pin" ${state.loading?'disabled':''}>نمایش این نسخه در پروفایل</button>${card.rare_instance.featured ? `<button class="secondary-button" data-action="rare-unpin" data-value="${escapeHtml(card.rare_instance.proof_code)}">برداشتن از کلکسیون کمیاب</button>` : ""}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.rare_instance.proof_code)}">استعلام مالکیت</button></section>` : ''}
         <p class="card-biography">${escapeHtml(card.biography || "زندگینامه‌ای ثبت نشده است.")}</p>
         <div class="card-stat-list">${stats.map(([name, value]) => `<span><small>${name}</small><strong>${value}</strong></span>`).join("")}</div>
         <div class="card-meta"><span>نوع: <b dir="ltr">${escapeHtml(card.card_type || "—")}</b></span><span>Ability: <b>${escapeHtml(card.abilities?.join("، ") || "ندارد")}</b></span></div>
@@ -1932,15 +1945,15 @@ async function selectRareCopy(serial:number,showcase=false):Promise<void> {
     state.detailCard=result.card;state.profile=result.profile;
     if(state.collection)state.collection.cards=state.collection.cards.map(card=>card.card_id===result.card.card_id?{...card,...result.card}:card);
     state.cards=state.cards.map(card=>card.card_id===result.card.card_id?{...card,...result.card}:card);
-    showToast(showcase?'در ویترین پروفایل نمایش داده شد':'نسخهٔ نمایشی تغییر کرد','success');
+    showToast(showcase?'به کلکسیون کمیاب اضافه شد':'نسخهٔ نمایشی تغییر کرد','success');
   } catch(error){showToast(error instanceof Error?error.message:'نسخه انتخاب نشد');}
   finally{state.loading=false;render();}
 }
 
 let rareProofBusy=false;
-async function clearRareShowcase():Promise<void>{
+async function clearRareShowcase(code?:string):Promise<void>{
   if(state.loading)return;state.loading=true;render();
-  try{state.profile=(await api.rareShowcaseClear()).profile;if(state.detailCard?.rare_instance)state.detailCard.rare_instance.featured=false;showToast('از ویترین برداشته شد','success');}
+  try{state.profile=(await api.rareShowcaseClear(code)).profile;if(state.detailCard?.rare_instance&&(!code||state.detailCard.rare_instance.proof_code===code))state.detailCard.rare_instance.featured=false;showToast('از کلکسیون کمیاب برداشته شد','success');}
   catch(error){showToast(error instanceof Error?error.message:'درخواست انجام نشد');}
   finally{state.loading=false;render();}
 }
@@ -1951,10 +1964,10 @@ async function showRareProof(code:string):Promise<void> {
     const dialog=document.createElement('dialog');dialog.className='rare-proof-dialog glass-panel';
     const title=document.createElement('h2');title.textContent=value.name+' #'+value.serial;
     const owner=document.createElement('p');owner.textContent='مالک فعلی: '+value.owner_name;
-    const supply=document.createElement('p');supply.textContent=(value.first_edition?'👑 نسخهٔ اول · ':'')+'تیراژ: '+(value.supply??'—')+' · عرضه‌شده: '+(value.issued??'—');
-    const refresh=document.createElement('button');refresh.className='secondary-button';refresh.textContent='به‌روزرسانی مالک فعلی';refresh.onclick=()=>{dialog.close();dialog.remove();void showRareProof(code);};
+    const supply=document.createElement('p');supply.textContent='تعداد کل کارت‌ها: '+(value.supply?.toLocaleString('fa-IR')??'—');
+    const badge=document.createElement('div');badge.innerHTML=rareEditionBadge(value.serial);
     const close=document.createElement('button');close.className='secondary-button';close.textContent='بستن';close.onclick=()=>dialog.close();
-    dialog.append(title,owner,supply,refresh,close);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+    dialog.append(title,badge,owner,supply,close);dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
   } catch(error){showToast(error instanceof Error?error.message:'نسخه پیدا نشد');}
   finally{rareProofBusy=false;}
 }
@@ -1965,7 +1978,7 @@ ui.addEventListener("click", (event) => {
   const action = button.dataset.action;
   if(action==='rare-pin'&&state.detailCard?.rare_instance)void selectRareCopy(state.detailCard.rare_instance.serial,true);
   if(action==='rare-proof')void showRareProof(button.dataset.value||'');
-  if(action==='rare-unpin')void clearRareShowcase();
+  if(action==='rare-unpin')void clearRareShowcase(button.dataset.value);
   if (action === 'open-avatars') void openAvatars();
   if (action === 'retry-avatars') void openAvatars(state.avatarShop, state.avatarTab);
   if (action === 'avatar-shop') void openAvatars(true,button.dataset.kind === 'background' ? 'background' : 'frame');
