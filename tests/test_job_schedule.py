@@ -18,6 +18,7 @@ def test_maintenance_jobs_do_not_run_daily_or_weekly_tasks_on_startup():
         call(bot.progression_settlement_task, interval=300, first=30, name="progression-settlement"),
         call(bot.level_notifications_task, interval=15, first=15, name="level-notifications"),
         call(bot.custom_card_notifications_task, interval=15, first=15, name="custom-card-notifications"),
+        call(bot.broadcast_delivery_task, interval=0.5, first=5, name="broadcast-delivery",job_kwargs={'max_instances':1,'coalesce':True}),
         call(bot.group_attacks_task, interval=30, first=45, name="group-attacks"),
         call(bot.easter_egg_delivery_task, interval=20, first=20, name="easter-egg-delivery"),
     ]

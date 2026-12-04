@@ -784,6 +784,10 @@ class TelegramCardBot(
         from bot.custom_card_notifications import deliver
         await deliver(self,context)
 
+    async def broadcast_delivery_task(self, context: ContextTypes.DEFAULT_TYPE):
+        from bot.broadcast_delivery import deliver
+        await deliver(self,context)
+
     async def group_attacks_task(self, context: ContextTypes.DEFAULT_TYPE):
         from bot.group_attacks import maintenance
         await maintenance(self,context)
@@ -843,6 +847,8 @@ def schedule_maintenance_jobs(job_queue, bot):
         job_queue.run_repeating(bot.level_notifications_task,interval=15,first=15,name='level-notifications')
     if hasattr(bot,'custom_card_notifications_task'):
         job_queue.run_repeating(bot.custom_card_notifications_task,interval=15,first=15,name='custom-card-notifications')
+    if hasattr(bot,'broadcast_delivery_task'):
+        job_queue.run_repeating(bot.broadcast_delivery_task,interval=0.5,first=5,name='broadcast-delivery',job_kwargs={'max_instances':1,'coalesce':True})
     if hasattr(bot,'group_attacks_task'):
         job_queue.run_repeating(bot.group_attacks_task,interval=30,first=45,name='group-attacks')
     if hasattr(bot, 'easter_egg_delivery_task'):
