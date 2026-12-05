@@ -305,6 +305,9 @@ class BasicHandlersMixin:
         )
 
         from systems.rare_instances import showcases
+        from systems.achievements import selected as selected_medal
+        medal=selected_medal(self.db,user.id)
+        if medal:text+='\n\n'+escape(medal['emoji']+' '+medal['title'])
         featured=showcases(self.db,user.id)
         if featured:
             text+='\n\n🌟 کلکسیون کمیاب'

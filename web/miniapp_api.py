@@ -840,6 +840,38 @@ def mission_reward_art(kind):
     return Response(SILVER_STICKERS[name],mimetype='image/webp',headers={'Cache-Control':'public, max-age=86400'})
 
 
+@app.route('/api/v1/achievements',methods=['GET'])
+@app.route('/api/v1/achievements/<key>/claim',methods=['POST'])
+@app.route('/api/v1/achievements/selection',methods=['PUT'])
+@require_auth
+def achievement_action(key=None):
+    from systems.achievements import Achievements
+    from systems.mission_board import receipt_text
+    service=Achievements(db)
+    try:
+        receipt=None
+        if request.method=='POST':receipt=service.claim(g.user_id,key)
+        elif request.method=='PUT':
+            body=request.get_json(silent=True)
+            if not isinstance(body,dict) or 'id' not in body:raise ValueError('invalid_selection')
+            service.select(g.user_id,body['id'])
+        value=service.list(g.user_id)
+        if receipt:value.update(receipt=receipt,message='اچیومنت دریافت شد؛ مدال به مجموعه‌ات اضافه شد.\n'+receipt_text(receipt))
+        response=jsonify(value);response.headers['Cache-Control']='private, no-store';return response
+    except ValueError:return jsonify(error='دریافت یا انتخاب ممکن نیست؛ شرط، موجودی و وضعیت مبارزه را بررسی کن.'),409
+
+
+@app.route('/api/v1/achievements/art/<key>')
+def achievement_art(key):
+    from systems.achievements import Achievements
+    from systems.avatar_cosmetics import file_image
+    from web.avatar_api import png,image_response
+    badge=Achievements(db).catalog().get('badges',{}).get(key)
+    if not badge or not badge.get('filename'):return jsonify(error='not_found'),404
+    try:return image_response(png(file_image(db,badge['filename'])))
+    except (ValueError,OSError):return jsonify(error='not_found'),404
+
+
 @app.route("/api/v1/cards/<card_id>/skins", methods=["GET"])
 @require_auth
 def get_card_skins(card_id):

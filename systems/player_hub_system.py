@@ -86,6 +86,7 @@ class PlayerHubSystem:
             current_xp = total_xp - rules['level_thresholds'][level - 1]
             xp_to_next = (rules['level_thresholds'][level] - rules['level_thresholds'][level - 1]) if level < rules['max_level'] else 0
         return {
+            'selected_medal':__import__('systems.achievements',fromlist=['selected']).selected(self.db,user_id),
             'avatar': {'image_url': '/api/v1/avatar/render?slot=profile'},
             'rare_showcase': showcase(self.db,user_id),
             'rare_collection': showcases(self.db,user_id),

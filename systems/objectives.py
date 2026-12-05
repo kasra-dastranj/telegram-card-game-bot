@@ -191,7 +191,7 @@ def validate_rewards(rewards):
         if not isinstance(reward,dict) or reward.get('kind') not in REWARDS:raise ValueError('unknown_objective_reward')
         if set(reward)-{'kind','amount','item','rarity','duplicate_coins'} or type(reward.get('amount')) is not int or not 0<=reward['amount']<=1000000:raise ValueError('invalid_objective_reward')
         if 'duplicate_coins' in reward and (type(reward['duplicate_coins']) is not int or not 0<=reward['duplicate_coins']<=1000000):raise ValueError('invalid_duplicate_reward')
-        if reward['kind'] in ('card','cosmetic','medal','ability') and (not isinstance(reward.get('item'),str) or not reward['item']):raise ValueError('reward_item_required')
+        if reward['kind'] in ('card','cosmetic','avatar_face','medal','ability') and (not isinstance(reward.get('item'),str) or not reward['item']):raise ValueError('reward_item_required')
         if reward['kind']=='card' and reward.get('rarity') not in ('normal','epic','legend'):raise ValueError('rare_objective_reward_disabled')
 
 
@@ -217,20 +217,27 @@ def grant_builtin(conn,user,reward,config):
         else:
             if capacity['max_hearts']+amount>max(config['hearts']['cap'],capacity['base_hearts']):raise ValueError('heart_cap')
             conn.execute('UPDATE progression_capacities SET purchased_hearts=purchased_hearts+? WHERE user_id=?',(amount,user))
-    elif kind in ('cosmetic','medal'):
+    elif kind in ('cosmetic','avatar_face','medal'):
         if amount!=1:raise ValueError('unique_reward_quantity')
-        if kind=='cosmetic':
-            if not conn.execute('SELECT 1 FROM avatar_cosmetics WHERE item_id=?',(item,)).fetchone():raise ValueError('reward_cosmetic_unavailable')
+        if kind!='medal':
+            if kind=='avatar_face':
+                if not conn.execute('SELECT 1 FROM avatar_free_faces WHERE face_id=? AND enabled=1',(item,)).fetchone():raise ValueError('reward_face_unavailable')
+                item='face:'+item
+            elif not conn.execute('SELECT 1 FROM avatar_cosmetics WHERE item_id=?',(item,)).fetchone():raise ValueError('reward_cosmetic_unavailable')
             owned=conn.execute('SELECT 1 FROM player_avatar_items WHERE user_id=? AND item_id=?',(user,item)).fetchone()
             if not owned:conn.execute("INSERT INTO player_avatar_items(user_id,item_id,source) VALUES(?,?,'objective')",(user,item))
         else:
             owned=conn.execute('SELECT 1 FROM objective_owned WHERE user_id=? AND kind=? AND item_id=?',(user,kind,item)).fetchone()
             if not owned:conn.execute('INSERT INTO objective_owned VALUES(?,?,?)',(user,kind,item))
         if owned:result.update(duplicate=True,coins=reward.get('duplicate_coins',0))
+    if reward.get('item') and kind in ('card','cosmetic','avatar_face'):
+        table,column,title={'card':('cards','card_id','name'),'cosmetic':('avatar_cosmetics','item_id','title'),'avatar_face':('avatar_free_faces','face_id','title')}[kind]
+        row=conn.execute(f'SELECT {title} FROM {table} WHERE {column}=?',(reward['item'],)).fetchone()
+        if row:result['title']=row[0]
     return result
 
 
-for _kind in ('xp','coins','hearts','max_hearts','deck_slots','silver_ticket','free_silver_claim','upgrade_card','ability','card','cosmetic','medal'):register_reward(_kind,grant_builtin)
+for _kind in ('xp','coins','hearts','max_hearts','deck_slots','silver_ticket','free_silver_claim','upgrade_card','ability','card','cosmetic','avatar_face','medal'):register_reward(_kind,grant_builtin)
 
 
 def grant_in(conn,user,operation,rewards,payload,now=None):

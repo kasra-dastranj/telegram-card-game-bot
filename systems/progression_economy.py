@@ -319,6 +319,9 @@ class ProgressionEconomy:
             if not row or type(row[0]) is not int or row[0]<0:raise ValueError('invalid_skin_price')
             return row[0],0,'lifetime'
         if item.startswith('avatar:'):
+            if item[7:].startswith('face:'):
+                from systems.cosmetic_access import policy_in
+                return policy_in(conn,item[7:])['price'],0,'lifetime'
             row=conn.execute('SELECT price FROM avatar_cosmetics WHERE item_id=?',(item[7:],)).fetchone()
             if not row or type(row[0]) is not int or row[0]<0:raise ValueError('item_unavailable')
             return row[0],0,'lifetime'

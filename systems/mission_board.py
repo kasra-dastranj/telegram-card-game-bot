@@ -8,6 +8,7 @@ from systems import objectives as engine
 
 KEY='mission-board:v1'
 NAMES={'xp':'XP','coins':'سکه','hearts':'جون','max_hearts':'ظرفیت جون','deck_slots':'جای دک','card':'کارت','ability':'ابیلیتی کارت','upgrade_card':'کارت ارتقا','silver_ticket':'تیکت سیلور','free_silver_claim':'سیلور کلیم','cosmetic':'آیتم آواتار'}
+NAMES['avatar_face']='چهرهٔ آواتار'
 EVENT_NAMES={'match':'بازی کامل','round':'راند','attack':'حمله','daily_claim':'کلیم روزانه','silver_claim':'سیلور کلیم','official_upgrade':'ارتقا','official_sell':'فروش'}
 VALUES={'win':'برد','loss':'باخت','tie':'مساوی','quick':'کوییک','deck':'دک','easy':'ایزی','group':'گروه','private':'پیوی','normal':'نورمال','epic':'اپیک','legend':'لجند','rare':'ریر','random_queue':'حریف تصادفی','invite_link':'دعوت با لینک','group_challenge':'دعوت گروه','inline_private':'دعوت پیوی دوست','random':'کارت رندوم','POWER_TYPE':'قدرتی','SPEED_TYPE':'سرعتی','IQ_TYPE':'هوشی','POPULARITY_TYPE':'محبوبیتی'}
 
@@ -25,17 +26,27 @@ def goal_text(conn,goal):
     return ' · '.join(parts)
 
 
-def catalog_in(conn):
-    row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',(KEY,)).fetchone()
+def catalog_in(conn,storage_key=KEY):
+    row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',(storage_key,)).fetchone()
     return json.loads(row[0]) if row else {'revision':0,'missions':[],'daily':{'enabled':False,'length':360,'default':[{'kind':'coins','amount':10},{'kind':'xp','amount':10}],'overrides':{}}}
 
 
-def rewards_text(rewards):
-    return ' · '.join(f"{NAMES.get(r['kind'],r['kind'])} ×{r['amount']}"+((' ('+r['item']+')') if r.get('item') else '') for r in rewards if r['amount']) or 'بدون جایزهٔ مادی'
+def rewards_text(rewards,conn=None):
+    parts=[]
+    for r in rewards:
+        if not r['amount']:continue
+        name=r.get('title',r.get('item'))
+        if conn and r.get('item') and r['kind'] in ('card','cosmetic','avatar_face'):
+            table,column,title={'card':('cards','card_id','name'),'cosmetic':('avatar_cosmetics','item_id','title'),'avatar_face':('avatar_free_faces','face_id','title')}[r['kind']]
+            row=conn.execute(f'SELECT {title} FROM {table} WHERE {column}=?',(r['item'],)).fetchone()
+            if row:name=row[0]
+        parts.append(f"{NAMES.get(r['kind'],r['kind'])} ×{r['amount']}"+(' ('+name+')' if name else ''))
+    return ' · '.join(parts) or 'بدون جایزهٔ مادی'
 
 
 def receipt_text(receipt):
-    text=rewards_text(receipt.get('rewards',[]))
+    text=rewards_text([r for r in receipt.get('rewards',[]) if r['kind']!='medal'])
+    if any(r['kind']=='medal' for r in receipt.get('rewards',[])):text+='\n🏅 مدال به مجموعه‌ات اضافه شد.'
     if any(r.get('duplicate') for r in receipt.get('rewards',[])):text+='\nجایزهٔ اصلی را از قبل داشتی؛ سکهٔ جایگزین به موجودی اضافه شد.'
     return text
 
@@ -47,14 +58,18 @@ def validate_assets(conn,rewards):
         if kind not in NAMES:raise ValueError('نوع جایزه در این مرحله پشتیبانی نمی‌شود.')
         if kind=='card' and not conn.execute("SELECT 1 FROM cards c JOIN card_variants v USING(card_id) WHERE c.card_id=? AND c.origin='official' AND c.rarity!='rare' AND v.rarity=?",(item,r['rarity'])).fetchone():raise ValueError('کارت یا فرم جایزه موجود نیست؛ Rare مجاز نیست.')
         if kind=='cosmetic' and (r['amount']!=1 or not conn.execute('SELECT 1 FROM avatar_cosmetics WHERE item_id=?',(item,)).fetchone()):raise ValueError('قاب یا پس‌زمینهٔ جایزه معتبر نیست.')
+        if kind in ('cosmetic','avatar_face'):
+            from systems.cosmetic_access import rewardable_in
+            if not rewardable_in(conn,'face:'+item if kind=='avatar_face' else item):raise ValueError('این آیتم برای جوایز فعال نیست.')
+        if kind=='avatar_face' and (r['amount']!=1 or not conn.execute('SELECT 1 FROM avatar_free_faces WHERE face_id=? AND enabled=1',(item,)).fetchone()):raise ValueError('چهرهٔ جایزه معتبر نیست.')
         if kind=='ability':
             from systems.game_mode_system import ABILITY_DEFINITIONS
             if item not in ABILITY_DEFINITIONS:raise ValueError('ابیلیتی معتبر نیست.')
 
 
-def save_in(conn,body,actor):
+def save_in(conn,body,actor,storage_key=KEY,kind="mission"):
     if not isinstance(body,dict) or set(body)!={'revision','missions','daily'}:raise ValueError('ساختار تنظیمات معتبر نیست.')
-    old=catalog_in(conn)
+    old=catalog_in(conn,storage_key)
     if type(body['revision']) is not int or body['revision']!=old['revision']:raise ValueError('تنظیمات تغییر کرده؛ دوباره بارگذاری کن.')
     value=copy.deepcopy(body);items=value['missions'];daily=value['daily']
     if not isinstance(items,list) or len(items)>200:raise ValueError('حداکثر ۲۰۰ مأموریت.')
@@ -66,7 +81,7 @@ def save_in(conn,body,actor):
         ids.add(key)
         if item['status'] not in ('draft','active','paused','archived') or type(item['version']) is not int or not isinstance(item['description'],str) or len(item['description'])>1500:raise ValueError('وضعیت یا توضیح معتبر نیست.')
         definition=engine.validate(item['definition'])
-        if definition['id']!=key or definition['kind']!='mission':raise ValueError('تعریف مأموریت معتبر نیست.')
+        if definition['id']!=key or definition['kind']!=kind:raise ValueError('تعریف مأموریت معتبر نیست.')
         validate_assets(conn,definition['rewards'])
         prior=previous.get(key)
         if item['version']!=(prior['version'] if prior else 0):raise ValueError('نسخهٔ انتشار معتبر نیست.')
@@ -80,7 +95,7 @@ def save_in(conn,body,actor):
         if not isinstance(day,str) or not day.isascii() or not day.isdigit() or str(int(day))!=day or not 1<=int(day)<=daily['length']:raise ValueError('شمارهٔ روز معتبر نیست.')
         validate_assets(conn,rewards)
     value['revision']+=1
-    conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(KEY,json.dumps(value)))
+    conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(storage_key,json.dumps(value)))
     conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,?)',('mission_board',json.dumps(value),actor,datetime.now(timezone.utc).isoformat()))
     return value
 
@@ -114,7 +129,7 @@ class MissionBoard(engine.ObjectiveService):
                 if not s['active']:continue
                 d=s['definition'];target=sum(g['target'] for g in d['goals']);current=sum(s['progress'])
                 _,end,_=engine.window(d,now or datetime.now(timezone.utc))
-                result.append({'mission_id':'obj:'+item['id'],'card_id':None,'card_name':item['definition']['title'],'name':item['definition']['title'],'description':item['description'],'target':target,'current_progress':current,'progress_percent':100 if s['completed'] else min(99,current*100//target),'completed':s['completed'],'reward_claimed':s['claimed'],'can_claim':s['completed'] and not s['claimed'],'rarity':'','xp_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='xp'),'coin_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='coins'),'reward_text':rewards_text(d['rewards']),'expires_at':end.isoformat() if end else None,'goals':[{'current':n,'target':g['target'],'event':g['event'],'label':goal_text(conn,g)} for n,g in zip(s['progress'],d['goals'])]})
+                result.append({'mission_id':'obj:'+item['id'],'card_id':None,'card_name':item['definition']['title'],'name':item['definition']['title'],'description':item['description'],'target':target,'current_progress':current,'progress_percent':100 if s['completed'] else min(99,current*100//target),'completed':s['completed'],'reward_claimed':s['claimed'],'can_claim':s['completed'] and not s['claimed'],'rarity':'','xp_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='xp'),'coin_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='coins'),'reward_text':rewards_text(d['rewards'],conn),'expires_at':end.isoformat() if end else None,'goals':[{'current':n,'target':g['target'],'event':g['event'],'label':goal_text(conn,g)} for n,g in zip(s['progress'],d['goals'])]})
             return result
         return self.run(action)
 
@@ -129,7 +144,7 @@ class MissionBoard(engine.ObjectiveService):
         claimed=bool(row and row[0]==day.isoformat())
         position=row[1] if claimed else (row[1]%daily['length'])+1 if row and row[0]==(day-timedelta(days=1)).isoformat() else 1
         rewards=daily['overrides'].get(str(position),daily['default'])
-        return {'mission_id':'objdaily:main','name':'ورود روزانه — روز '+str(position),'card_id':None,'card_name':'ورود روزانه','description':'برای ادامهٔ زنجیره هر روز دریافت را بزن؛ یک روز فاصله یعنی شروع از روز اول.','target':daily['length'],'current_progress':position,'progress_percent':position*100//daily['length'],'completed':True,'reward_claimed':claimed,'can_claim':not claimed,'rarity':'','reward_text':rewards_text(rewards),'goals':[],'expires_at':datetime.combine(day+timedelta(days=1),datetime.min.time(),ZoneInfo('Asia/Tehran')).isoformat()}
+        return {'mission_id':'objdaily:main','name':'ورود روزانه — روز '+str(position),'card_id':None,'card_name':'ورود روزانه','description':'برای ادامهٔ زنجیره هر روز دریافت را بزن؛ یک روز فاصله یعنی شروع از روز اول.','target':daily['length'],'current_progress':position,'progress_percent':position*100//daily['length'],'completed':True,'reward_claimed':claimed,'can_claim':not claimed,'rarity':'','reward_text':rewards_text(rewards,conn),'goals':[],'expires_at':datetime.combine(day+timedelta(days=1),datetime.min.time(),ZoneInfo('Asia/Tehran')).isoformat()}
 
     def claim(self,user,key,now=None):
         def action(conn):
