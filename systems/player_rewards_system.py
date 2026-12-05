@@ -111,7 +111,8 @@ class PlayerRewardsSystem:
         from systems.progression_config import enabled
         if enabled(self.db):
             from systems.progression_missions import ProgressionMissions
-            return ProgressionMissions(self.db).list(user_id)
+            from systems.mission_board import MissionBoard
+            return MissionBoard(self.db).list(user_id)+ProgressionMissions(self.db).list(user_id)
         conn = sqlite3.connect(self.db.db_path)
         conn.row_factory = sqlite3.Row
         try:
@@ -148,6 +149,9 @@ class PlayerRewardsSystem:
             conn.close()
 
     def claim_mission(self, user_id: int, card_id: str) -> Dict[str, Any]:
+        if card_id.startswith(('obj:','objdaily:')):
+            from systems.mission_board import MissionBoard
+            return MissionBoard(self.db).claim(user_id,card_id)
         from systems.progression_config import enabled
         if enabled(self.db):
             from systems.progression_missions import ProgressionMissions

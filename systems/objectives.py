@@ -197,7 +197,7 @@ def validate_rewards(rewards):
 
 def grant_builtin(conn,user,reward,config):
     from systems.reward_ledger import items_in,capacities_in
-    kind=reward['kind'];amount=reward['amount'];item=reward.get('item');result={'kind':kind,'amount':amount}
+    kind=reward['kind'];amount=reward['amount'];item=reward.get('item');result={k:reward[k] for k in ('kind','amount','item','rarity') if k in reward}
     if not amount:return result
     if kind in ('xp','coins'):return result
     if kind in ('silver_ticket','free_silver_claim','upgrade_card'):items_in(conn,user,kind,amount)
