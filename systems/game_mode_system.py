@@ -838,6 +838,8 @@ class GameModeSystem:
                         state["cards"][str(user_id)] = random.choice(cards).card_id
                     from systems.custom_cards import freeze_in
                     for uid in players:freeze_in(conn,request_id,uid,state["cards"][str(uid)])
+                    from systems.objectives import freeze_card_in
+                    for uid in players:freeze_card_in(conn,request_id,uid,state["cards"][str(uid)])
                     self._advance_quick_after_cards(state)
 
                 self._save_state(conn, request_id, state)
@@ -891,6 +893,8 @@ class GameModeSystem:
             conn.close()
             raise
         state["cards"][key] = card_id
+        from systems.objectives import freeze_card_in
+        freeze_card_in(conn,request_id,user_id,card_id)
         advanced = len(state["cards"]) == len(state["players"])
         if advanced:
             from systems.custom_cards import freeze_in
@@ -1692,6 +1696,8 @@ class GameModeSystem:
             require_card_in(conn, card_id, context_in(conn, request_id, "easy"), user_id, request_id)
             from systems.custom_cards import freeze_in
             freeze_in(conn,request_id,user_id,card_id)
+            from systems.objectives import freeze_card_in
+            freeze_card_in(conn,request_id+':'+str(state['current_round']),user_id,card_id)
         except ValueError:
             conn.rollback()
             conn.close()
@@ -1808,6 +1814,14 @@ class GameModeSystem:
                         easy_awards,
                     )
                     state["report"] = report
+                from systems.objectives import emit_in,captured_card_in
+                objective_chat=conn.execute('SELECT origin_chat_id FROM game_requests WHERE request_id=?',(request_id,)).fetchone()[0]
+                for entry in round_result['entries']:
+                    uid=int(entry['user_id'])
+                    emit_in(conn,request_id+':'+str(round_result['round']),uid,'round',{
+                        **captured_card_in(conn,request_id+':'+str(round_result['round']),uid,entry.get('card_id')),'mode':'easy','variant':'competitive',
+                        'result':'win' if entry.get('points')==3 else 'loss','eligible':True,
+                        'chat_id':objective_chat,'location':'group','ability_used':False})
                 self._save_state(conn, request_id, state)
                 if completed:
                     conn.execute(

@@ -70,6 +70,8 @@ class MatchRewardsSystem:
         """Run inside the match-completion transaction. Retry returns prior awards."""
         context = context_in(conn, request_id, mode)
         require_settlement_mode(context, mode)
+        from systems.objectives import match_in
+        match_in(conn,request_id,mode,awards,context)
         has_events = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_reward_events'").fetchone()
         previous_users = {row[0] for row in conn.execute('SELECT user_id FROM match_reward_events WHERE request_id=?', (request_id,))} if has_events else set()
         if context.policy_version == "future_v2":
