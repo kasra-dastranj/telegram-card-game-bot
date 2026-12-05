@@ -60,7 +60,7 @@ export interface MissionData {
   mission_id: string; card_id: string; card_name: string; name: string; description: string;
   target: number; current_progress: number; progress_percent: number; completed: boolean;
   reward_claimed: boolean; rarity: string; can_claim: boolean;
-  xp_reward?: number; coin_reward?: number;
+  xp_reward?: number; coin_reward?: number; reward_text?: string; expires_at?: string; goals?: {current:number;target:number;event:string;label?:string}[];
 }
 export interface SkinData {
   skin_id: string; card_id: string; name: string; skin_type: string; image_url: string;
@@ -617,7 +617,7 @@ export const api = {
     ];
     return (await request<{ missions: MissionData[] }>("GET", "/missions")).missions;
   },
-  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null } }> {
+  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null; mission?: {rewards?: {kind:string;amount:number}[]} } }> {
     if (demoMode) return { message: "پاداش مأموریت دریافت شد", data: { card: { ...demoCards[1], rarity: "legend" } } };
     return request("POST", `/missions/${encodeURIComponent(missionId)}/claim`);
   },

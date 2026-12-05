@@ -825,7 +825,19 @@ def claim_mission_reward(mission_id):
     if not result.get("ok"):
         return jsonify(result), 409
     card = db.get_card_by_id_for_player(result["card_id"], g.user_id) if result.get("card_id") else None
-    return jsonify({"ok": True, "message": "پاداش مأموریت دریافت شد", "data": {"mission": result, "card": card_to_dict(card) if card else None}, "profile": _player_hub().get_overview(g.user_id)})
+    if result.get('reward_rarity') and result.get('card_id'):card=db.get_card_by_id_for_rarity(result['card_id'],result['reward_rarity'])
+    from systems.mission_board import receipt_text
+    message='پاداش مأموریت دریافت شد'+('\n'+receipt_text(result) if result.get('rewards') else '')
+    return jsonify({"ok": True, "message": message, "data": {"mission": result, "card": card_to_dict(card) if card else None}, "profile": _player_hub().get_overview(g.user_id)})
+
+
+@app.route('/api/v1/missions/reward-art/<kind>')
+def mission_reward_art(kind):
+    from bot.silver_sticker_assets import SILVER_STICKERS
+    from flask import Response
+    name={'silver_ticket':'silver-ticket.webp','free_silver_claim':'silver-claim.webp'}.get(kind)
+    if not name:return jsonify(error='not_found'),404
+    return Response(SILVER_STICKERS[name],mimetype='image/webp',headers={'Cache-Control':'public, max-age=86400'})
 
 
 @app.route("/api/v1/cards/<card_id>/skins", methods=["GET"])

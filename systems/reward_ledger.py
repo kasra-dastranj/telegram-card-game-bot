@@ -49,6 +49,9 @@ def level_from_xp(config,xp):
 
 
 def record_in(conn,operation,user,source,event_type,payload,receipt,version,*,xp=0,score=0,coins=0,hearts=0,inventory=None,now=None):
+    from systems.objectives import EVENTS,emit_in
+    if event_type in EVENTS and event_type!='match':
+        emit_in(conn,operation,user,event_type,payload,now)
     conn.execute("""INSERT INTO reward_ledger(operation_id,user_id,source,event_type,xp,score,coins,hearts,inventory_json,payload_json,receipt_json,config_version,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",(operation,user,source,event_type,xp,score,coins,hearts,
         json.dumps(inventory or {},sort_keys=True),json.dumps(payload,sort_keys=True),json.dumps(receipt,sort_keys=True),version,

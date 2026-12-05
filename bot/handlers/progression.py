@@ -1,5 +1,7 @@
 """Telegram entry points for the shared Phase 2 economy."""
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup
 from systems.progression_config import enabled
 from systems.progression_economy import ProgressionEconomy
@@ -50,12 +52,15 @@ async def show_menu(bot,update,context,section='shop',page=0):
             filled=min(5,int(5*item['current_progress']/max(1,item['target'])))
             block=isolate(str(item['name'])[:100])+'\n'+status+' · '+ratio(item['current_progress'],item['target'])+'\n'+'▰'*filled+'▱'*(5-filled)
             if item.get('description'):block+='\n'+isolate(str(item['description'])[:220])
-            if 'xp_reward' in item or 'coin_reward' in item:
+            if item.get('reward_text'):block+='\n🎁 '+isolate(item['reward_text'][:180]+('…' if len(item['reward_text'])>180 else ''))
+            if item.get('expires_at'):block+='\n⏳ پایان تهران: '+isolate(datetime.fromisoformat(item['expires_at']).astimezone(ZoneInfo('Asia/Tehran')).strftime('%Y/%m/%d %H:%M'))
+            if ('xp_reward' in item or 'coin_reward' in item) and not item.get('reward_text'):
                 block+='\n⭐ '+signed(item.get('xp_reward',0),'XP')+' · 💰 '+isolate(item.get('coin_reward',0))+' سکه'
             blocks.append(block)
         text='🎯 مأموریت‌هات\nپیش برو و پاداش هر مأموریت رو همین‌جا بگیر.\n\n'+('\n\n'.join(blocks) or 'فعلاً مأموریتی نداری؛ بعداً دوباره سر بزن.')
         for item in selected:
             if item['can_claim']:keyboard.append([action_button(context,'دریافت '+item['name'],{'kind':'mission','mission_id':item['mission_id']})])
+            if item.get('goals'):keyboard.append([action_button(context,'جزئیات '+item['name'],{'kind':'mission_details','mission_id':item['mission_id'],'page':0})])
         navigation=[]
         if page:navigation.append(Button('قبلی',callback_data='v2_missions_'+str(page-1)))
         if (page+1)*5<len(missions):navigation.append(Button('بعدی',callback_data='v2_missions_'+str(page+1)))
@@ -99,6 +104,21 @@ async def handle(bot,update,context):
         if not action:
             await query.edit_message_text('این انتخاب قدیمیه؛ منو رو دوباره باز کن.');return
         kind=action['kind'];card=action.get('card_id')
+        if kind=='mission_details':
+            item=next((m for m in PlayerRewardsSystem(bot.db).missions(user) if m['mission_id']==action['mission_id']),None)
+            if not item:
+                await query.edit_message_text('این مأموریت دیگر فعال نیست.',reply_markup=InlineKeyboardMarkup([[Button('مأموریت‌ها',callback_data='v2_missions')]]));return
+            goals=item.get('goals',[]);page=max(0,min(action.get('page',0),max(0,(len(goals)-1)//5)))
+            lines=[isolate(item['name']),isolate(item.get('description','')[:600])]
+            for i,g in enumerate(goals[page*5:page*5+5],page*5+1):lines.append(str(i)+'. '+isolate(g.get('label',g['event'])[:220])+'\n'+ratio(g['current'],g['target']))
+            lines.append('🎁 '+isolate(item.get('reward_text','')[:600]))
+            keyboard=[];nav=[]
+            for next_page,label in ((page-1,'قبلی'),(page+1,'بعدی')):
+                if 0<=next_page<max(1,(len(goals)+4)//5):nav.append(action_button(context,label,{'kind':'mission_details','mission_id':item['mission_id'],'page':next_page}))
+            if nav:keyboard.append(nav)
+            if item['can_claim']:keyboard.append([action_button(context,'دریافت جایزه',{'kind':'mission','mission_id':item['mission_id']})])
+            keyboard.append([Button('🔙 مأموریت‌ها',callback_data='v2_missions')])
+            await query.edit_message_text('\n\n'.join(lines),reply_markup=InlineKeyboardMarkup(keyboard));return
         if kind in ('silver_craft','silver_use'):
             from bot.handlers import silver_claim
             if not silver_claim.private_panel(update):return
@@ -143,6 +163,15 @@ async def handle(bot,update,context):
             try:await update.effective_message.reply_text('💰')
             except Exception:pass  # Cosmetic delivery must never retry a committed sale.
         text='✅ فروخته شد!' if kind=='sell' else '🎁 پاداش مأموریتت رو گرفتی!' if kind=='mission' else '✅ انجام شد.'
+        if kind=='mission' and result.get('rewards'):
+            from systems.mission_board import receipt_text
+            text+='\n'+receipt_text(result)[:1800]
+            if not result.get('replayed'):
+                from bot.silver_claim_art import send_silver_sticker
+                for r in result['rewards']:
+                    if r['amount'] and r['kind'] in ('silver_ticket','free_silver_claim'):
+                        try:await send_silver_sticker(query.message,'silver-ticket.webp' if r['kind']=='silver_ticket' else 'silver-claim.webp')
+                        except Exception:pass
         if result.get('card_id'):
             card=bot.db.get_card_by_id(result['card_id']);text+='\n'+isolate(card.name)
         text+='\n⭐ '+signed(result.get('xp',0),'XP')+' · 💰 '+isolate(result.get('coins',0))+' سکه'

@@ -59,6 +59,8 @@ const state: {
   deleteDeckId?: string;
   claimStatus?: ClaimStatus;
   missions: MissionData[];
+  missionReward?: string;
+  missionRewardArt?: string;
   rewardCard?: CardData;
   rewardTicket?: boolean;
   rewardAbility?: { key: string; title: string };
@@ -590,7 +592,9 @@ function progressTemplate(): string {
   const missions = state.missions.map((mission) => `<article class="mission-card glass-panel ${mission.completed ? "is-complete" : ""}">
     <header><div><small dir="auto">${escapeHtml(mission.card_name)}</small><h2>${escapeHtml(mission.name)}</h2></div><strong>${mission.progress_percent}%</strong></header>
     <p>${escapeHtml(mission.description)}</p><i><b style="width:${mission.progress_percent}%"></b></i>
-    ${state.profile?.progression_v2_enabled ? `<p>پاداش: ${mission.xp_reward ?? 0} XP · ${mission.coin_reward ?? 0} سکه</p>` : ""}
+    ${mission.reward_text ? `<p>🎁 ${escapeHtml(mission.reward_text)}</p>` : state.profile?.progression_v2_enabled ? `<p>پاداش: ${mission.xp_reward ?? 0} XP · ${mission.coin_reward ?? 0} سکه</p>` : ""}
+    ${mission.expires_at ? `<p>⏳ پایان: ${escapeHtml(new Date(mission.expires_at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}))}</p>` : ""}
+    ${mission.goals?.length ? `<p>${mission.goals.map((g,i)=>`هدف ${i+1}: ${g.current} / ${g.target} ${escapeHtml(g.label || "")}`).join(' · ')}</p>` : ""}
     <footer><span dir="ltr">${mission.current_progress} / ${mission.target}</span>${mission.reward_claimed ? '<em>دریافت شده</em>' : mission.can_claim ? `<button data-action="claim-mission" data-id="${escapeHtml(mission.mission_id)}">${state.profile?.progression_v2_enabled ? "دریافت پاداش" : "دریافت Legend"}</button>` : '<em>در حال انجام</em>'}</footer>
   </article>`).join("");
   return `<section class="screen hub-screen progress-screen">
@@ -598,6 +602,7 @@ function progressTemplate(): string {
     ${playerProgress(state.profile)}
     <article class="daily-claim glass-panel"><div><small>${v2 ? "DAILY REWARD" : "DAILY CARD"}</small><h2>${claim?.pool_exhausted ? "کارت Normal موجود نیست" : claim?.can_claim ? `${claimTitle} آماده است` : "پاداش امروز دریافت شده"}</h2><p>${claim?.pool_exhausted ? "فعلاً کاتالوگ کارت Normal ندارد؛ نوبت Claim مصرف نشده است." : claim?.can_claim ? claimDescription : `دریافت بعدی: ${formatDuration(claim?.remaining_seconds)}`}</p></div><button data-action="claim-daily" ${!claim?.can_claim || state.loading ? "disabled" : ""}>${state.loading ? "…" : v2 ? "دریافت پاداش" : "دریافت کارت"}</button></article>
     ${rewardReveal(state.rewardCard, state.rewardAbility)}
+    ${state.missionReward ? `<article class="mission-card glass-panel" role="status">${state.missionRewardArt ? `<img src="/api/v1/missions/reward-art/${escapeHtml(state.missionRewardArt)}" alt="جایزهٔ ذخیره‌شده" style="width:140px;max-width:100%">` : ''}<p style="white-space:pre-wrap">${escapeHtml(state.missionReward)}</p></article>` : ''}
     ${state.rewardTicket ? `<article class="mission-card glass-panel"><h2>🎟 یک Silver Ticket دریافت شد</h2><p>ابیلیتی مصرفی: ${escapeHtml(state.rewardAbility?.title)} ×۱</p></article>` : ""}
     <header class="subsection-title"><h2>${state.profile?.progression_v2_enabled ? "مأموریت‌ها" : "مأموریت‌های کارت"}</h2><span>${state.missions.length}</span></header><div class="mission-list">${state.loading ? skeletons() : missions || '<p class="empty-state">برای کارت‌های فعلی مأموریتی ثبت نشده است.</p>'}</div></div>${bottomNav("progress")}
   </section>`;
@@ -1459,7 +1464,7 @@ async function claimDaily(): Promise<void> {
 
 async function claimMission(missionId: string): Promise<void> {
   if (state.loading) return; state.loading = true; render();
-  try { const result = await api.claimMission(missionId); state.rewardCard = result.data.card || undefined; state.rewardTicket = false; state.rewardAbility = undefined; state.missions = await api.missions(); await refreshProfile(); haptic("success"); showEffect("reward"); showToast(result.message, "success"); }
+  try { const result = await api.claimMission(missionId); state.missionReward=result.message; state.missionRewardArt=result.data.mission?.rewards?.find(r=>r.amount>0 && ["free_silver_claim","silver_ticket"].includes(r.kind))?.kind; state.rewardCard = result.data.card || undefined; state.rewardTicket = false; state.rewardAbility = undefined; state.missions = await api.missions(); await refreshProfile(); haptic("success"); showEffect("reward"); showToast(result.message, "success"); }
   catch (error) { showToast(error instanceof Error ? error.message : "دریافت پاداش انجام نشد"); }
   finally { state.loading = false; render(); }
 }

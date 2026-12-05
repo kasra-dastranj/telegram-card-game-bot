@@ -1406,6 +1406,14 @@ class BattleHandlersMixin:
         )
 
         from bot.deck_reports import round_snapshot_in, backfill_rounds_in, winner_lines
+        from systems.objectives import emit_in,card_in
+        from systems.group_ranking import _chat_in
+        objective_chat=_chat_in(conn,'fight:'+fight_id)
+        for role,uid,card,other,other_id in [('challenger',ch_id,ch_card,op_card,op_id),('opponent',op_id,op_card,ch_card,ch_id)]:
+            emit_in(conn,'fight:'+fight_id+':'+str(current_round),uid,'round',{
+                **card_in(conn,uid,card.card_id),'opponent_id':other_id,'opponent_card_id':other.card_id,
+                'mode':'deck','variant':'competitive','result':'tie' if round_winner is None else 'win' if round_winner==role else 'loss',
+                'chat_id':objective_chat,'location':'group' if objective_chat else 'private','eligible':True})
         report = round_snapshot_in(conn, fight_id, (ch_id, op_id),
                                   {str(ch_id): ch_name, str(op_id): op_name},
                                   arena_info, current_round, result, (ch_card, op_card))
