@@ -69,6 +69,10 @@ class WebAPI:
         register_admin_coins(self)
         from web.shop_admin_api import register_shop_admin
         register_shop_admin(self)
+        from web.broadcast_admin_api import register_broadcast_admin
+        register_broadcast_admin(self)
+        from web.mode_settings_api import register_mode_settings
+        register_mode_settings(self)
         from web.easter_admin_api import register_easter_admin
         register_easter_admin(self)
         from web.avatar_api import register_avatar_admin

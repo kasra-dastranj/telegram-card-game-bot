@@ -43,9 +43,10 @@ def handle_active_match(handler):
     @wraps(handler)
     async def wrapped(self, update, context, *args, **kwargs):
         from systems.match_activity import ActiveMatchError
+        from systems.mode_settings import ModeUnavailableError
         try:
             return await handler(self, update, context, *args, **kwargs)
-        except ActiveMatchError as exc:
+        except (ActiveMatchError, ModeUnavailableError) as exc:
             if getattr(update, 'callback_query', None):
                 await update.callback_query.answer(str(exc), show_alert=True)
             elif getattr(update, 'inline_query', None):

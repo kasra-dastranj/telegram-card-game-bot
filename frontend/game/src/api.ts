@@ -93,6 +93,7 @@ export interface FusionPreview {
 
 export interface ProfileData {
   rare_showcase?: {card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}|null;
+  rare_collection?: Array<{card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}>;
   avatar?: { image_url: string };
   progression_v2_enabled?: boolean;
   economy?: { items: Record<string, number>; capacity: { slots: number; max_hearts: number }; shop: Record<string, { enabled: boolean }>; daily_ticket_percent: number; silver_claim_tickets: number };
@@ -462,7 +463,7 @@ export const api = {
   async rareSelection(cardId:string,serial:number,showcase=false):Promise<{card:CardData;profile:ProfileData}> {
     return request('POST','/rare/selection',{card_id:cardId,serial,showcase});
   },
-  async rareShowcaseClear():Promise<{profile:ProfileData}> {return request('POST','/rare/showcase/clear',{});},
+  async rareShowcaseClear(code?:string):Promise<{profile:ProfileData}> {return request('POST','/rare/showcase/clear',code?{proof_code:code}:{});},
   async rareVerify(code:string):Promise<{name:string;serial:number;owner_name:string;supply:number|null;issued:number|null;first_edition:boolean}> {
     return request('GET','/rare/verify/'+encodeURIComponent(code));
   },

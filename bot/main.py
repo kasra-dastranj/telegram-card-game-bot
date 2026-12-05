@@ -541,6 +541,7 @@ class TelegramCardBot(
         app.add_handler(CallbackQueryHandler(self.game_cancel_handler, pattern="^gm_cancel_"))
         app.add_handler(CallbackQueryHandler(self.quick_card_page_handler, pattern="^gm_qpage_"))
         app.add_handler(CallbackQueryHandler(self.quick_card_handler, pattern="^gm_qcard_"))
+        app.add_handler(CallbackQueryHandler(self.quick_inline_choice_handler, pattern=r"^qv\|"))
         app.add_handler(CallbackQueryHandler(self.quick_ability_handler, pattern="^gm_qability_"))
         app.add_handler(CallbackQueryHandler(self.quick_stat_handler, pattern="^gm_qstat_"))
         app.add_handler(CallbackQueryHandler(self.game_report_handler, pattern="^gm_report_"))
@@ -594,6 +595,8 @@ class TelegramCardBot(
         )
         app.add_handler(ChosenInlineResultHandler(self.game_inline_chosen_handler, pattern=r"^gmi\|"))
         app.add_handler(InlineQueryHandler(self.easy_inline_query_handler, pattern=r"^easy\s"))
+        app.add_handler(InlineQueryHandler(self.quick_inline_query_handler, pattern=r"^quick\s"))
+        app.add_handler(ChosenInlineResultHandler(self.quick_inline_choice_handler, pattern=r"^qv\|"))
         app.add_handler(ChosenInlineResultHandler(self.easy_chosen_inline_handler, pattern=r"^ez\|"))
         app.add_handler(InlineQueryHandler(self.r3_inline_card_query_handler))
         app.add_handler(ChosenInlineResultHandler(self.r3_chosen_inline_card_handler))
@@ -784,6 +787,10 @@ class TelegramCardBot(
         from bot.custom_card_notifications import deliver
         await deliver(self,context)
 
+    async def broadcast_delivery_task(self, context: ContextTypes.DEFAULT_TYPE):
+        from bot.broadcast_delivery import deliver
+        await deliver(self,context)
+
     async def group_attacks_task(self, context: ContextTypes.DEFAULT_TYPE):
         from bot.group_attacks import maintenance
         await maintenance(self,context)
@@ -843,6 +850,8 @@ def schedule_maintenance_jobs(job_queue, bot):
         job_queue.run_repeating(bot.level_notifications_task,interval=15,first=15,name='level-notifications')
     if hasattr(bot,'custom_card_notifications_task'):
         job_queue.run_repeating(bot.custom_card_notifications_task,interval=15,first=15,name='custom-card-notifications')
+    if hasattr(bot,'broadcast_delivery_task'):
+        job_queue.run_repeating(bot.broadcast_delivery_task,interval=0.5,first=5,name='broadcast-delivery',job_kwargs={'max_instances':1,'coalesce':True})
     if hasattr(bot,'group_attacks_task'):
         job_queue.run_repeating(bot.group_attacks_task,interval=30,first=45,name='group-attacks')
     if hasattr(bot, 'easter_egg_delivery_task'):

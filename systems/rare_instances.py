@@ -20,6 +20,34 @@ def proof_code(card, serial):
     return hashlib.sha256(card.encode()).hexdigest()[:24]+'_'+str(serial)
 
 
+def edition(serial):
+    number=str(serial).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
+    label={1:'👑 نسخهٔ اول',2:'🥈 نسخهٔ دوم',3:'🥉 نسخهٔ سوم'}.get(serial)
+    return {'edition_label':label or ('🌟 نسخهٔ ممتاز #'+number if 4<=serial<=10 else ''),
+            'edition_tier':{1:'first',2:'second',3:'third'}.get(serial,'top10' if 4<=serial<=10 else 'standard')}
+
+
+def _collection(conn,user):
+    saved=_setting(conn,f'rare-showcase:{user}')
+    values=[saved] if isinstance(saved,dict) else saved if isinstance(saved,list) else []
+    return [v for v in values if isinstance(v,dict) and conn.execute(
+        "SELECT 1 FROM rare_card_instances i JOIN player_card_stacks s ON s.user_id=i.user_id AND s.card_id=i.card_id AND s.rarity='rare' AND s.quantity>0 WHERE i.user_id=? AND i.card_id=? AND i.serial=?",
+        (user,v.get('card_id'),v.get('serial'))).fetchone()]
+
+
+def _remove_in(conn,user,card=None,serial=None):
+    values=[v for v in _collection(conn,user) if card is not None and v!={'card_id':card,'serial':serial}]
+    if values:_save(conn,f'rare-showcase:{user}',values)
+    else:conn.execute('DELETE FROM foundation_settings WHERE key=?',(f'rare-showcase:{user}',))
+
+
+def claim_details(db,chat,message):
+    """One reply for each Telegram message, including across restart/concurrent taps."""
+    with closing(sqlite3.connect(db.db_path,timeout=15)) as conn,conn:
+        return bool(conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)',
+                    (f'rare-details:{chat}:{message}','true')).rowcount)
+
+
 def _has_instances(conn):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name='rare_card_instances'").fetchone())
 
@@ -34,10 +62,10 @@ def info_in(conn, user, card):
     selected=selected if selected in serials else serials[0]
     owner=conn.execute('SELECT first_name FROM players WHERE user_id=?',(user,)).fetchone()
     supply=conn.execute('SELECT limited_quantity,total_issued FROM rare_cards_info WHERE card_id=?',(card,)).fetchone()
-    featured=_setting(conn,f'rare-showcase:{user}')
+    featured=_collection(conn,user)
     return {'serial':selected,'serials':serials,'owner_name':(owner[0] if owner else '') or 'بازیکن',
             'supply':supply[0] if supply else None,'issued':supply[1] if supply else None,
-            'first_edition':selected==1,'featured':featured=={'card_id':card,'serial':selected},
+            'first_edition':selected==1,**edition(selected),'featured':{'card_id':card,'serial':selected} in featured,
             'proof_code':proof_code(card,selected)}
 
 
@@ -57,26 +85,35 @@ def select(db, user, card, serial, *, showcase=False):
         if active_in(conn,user):raise ValueError('active_match')
         info=info_in(conn,user,card)
         if not info or serial not in info['serials']:raise ValueError('instance_not_owned')
+        if showcase:
+            values=_collection(conn,user);value={'card_id':card,'serial':serial}
+            if value not in values:
+                if len(values)>=10:raise ValueError('collection_full')
+                values.append(value)
+            _save(conn,f'rare-showcase:{user}',values)
         _save(conn,f'rare-selected:{user}:{card}',serial)
-        if showcase:_save(conn,f'rare-showcase:{user}',{'card_id':card,'serial':serial})
         return info_in(conn,user,card)
 
 
-def showcase(db, user):
+def showcases(db, user):
     with closing(sqlite3.connect(db.db_path)) as conn:
-        value=_setting(conn,f'rare-showcase:{user}')
-        if not value:return None
-        info=info_in(conn,user,value['card_id'])
-        if not info or value['serial'] not in info['serials']:return None
-        row=conn.execute('SELECT name FROM cards WHERE card_id=?',(value['card_id'],)).fetchone()
-        if not row:return None
-        return {'card_id':value['card_id'],'name':row[0],'serial':value['serial'],
-                'first_edition':value['serial']==1,'proof_code':proof_code(value['card_id'],value['serial'])}
+        result=[]
+        for value in _collection(conn,user)[:10]:
+            row=conn.execute('SELECT name FROM cards WHERE card_id=?',(value['card_id'],)).fetchone()
+            if row:result.append({**value,'name':row[0],'first_edition':value['serial']==1,
+                                  **edition(value['serial']),'proof_code':proof_code(value['card_id'],value['serial'])})
+        return result
 
 
-def clear_showcase(db,user):
+def showcase(db,user):
+    values=showcases(db,user)
+    return values[0] if values else None
+
+
+def clear_showcase(db,user,card=None,serial=None):
     with closing(sqlite3.connect(db.db_path)) as conn,conn:
-        conn.execute('DELETE FROM foundation_settings WHERE key=?',(f'rare-showcase:{user}',))
+        conn.execute('BEGIN IMMEDIATE')
+        _remove_in(conn,user,card,serial)
 
 
 def verify(db, code):
@@ -93,7 +130,7 @@ def verify(db, code):
         supply=conn.execute('SELECT limited_quantity,total_issued FROM rare_cards_info WHERE card_id=?',(card,)).fetchone()
         stats=conn.execute('SELECT power,speed,iq,popularity FROM cards WHERE card_id=?',(card,)).fetchone()
         return {'card_id':card,'name':name,'serial':serial,'owner_name':row[1] or 'بازیکن',
-                'first_edition':serial==1,'supply':supply[0] if supply else None,'issued':supply[1] if supply else None,
+                'first_edition':serial==1,**edition(serial),'supply':supply[0] if supply else None,'issued':supply[1] if supply else None,
                 'stats':dict(zip(('power','speed','iq','popularity'),stats))}
 
 
@@ -151,8 +188,7 @@ def transfer(db, actor, card, serial, sender, recipient, request_key):
             remaining=info_in(conn,sender,card)
             if remaining:_save(conn,selected_key,remaining['serial'])
             else:conn.execute('DELETE FROM foundation_settings WHERE key=?',(selected_key,))
-        if _setting(conn,f'rare-showcase:{sender}')=={'card_id':card,'serial':serial}:
-            conn.execute('DELETE FROM foundation_settings WHERE key=?',(f'rare-showcase:{sender}',))
+        _remove_in(conn,sender,card,serial)
         # Stop any uncompleted notice for the former owner of this copy.
         for key,raw in conn.execute("SELECT key,value_json FROM foundation_settings WHERE key LIKE 'rare-card-notice:%'").fetchall():
             notice=json.loads(raw)

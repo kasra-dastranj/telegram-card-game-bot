@@ -1,0 +1,72 @@
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>پیام همگانی</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101827;color:#e9effb;font:15px Tahoma,Arial;line-height:1.9}main{max-width:1000px;margin:auto;padding:20px}section,.panel{background:#1c2940;border:1px solid #354763;border-radius:16px;padding:20px;margin:18px 0}h1,h2,p{margin:0 0 12px}input,textarea,select,button{font:inherit;color:inherit;background:#102037;border:1px solid #526883;border-radius:9px;padding:10px;max-width:100%}input,textarea,select{display:block;width:100%;margin:5px 0 15px}textarea{resize:vertical;min-height:180px}button{cursor:pointer;margin:4px}button:disabled{opacity:.5;cursor:default}label{display:block}.row{display:flex;gap:10px;flex-wrap:wrap}.primary{background:#17634f}.danger{background:#682c3b}.muted{color:#b3c5df;font-size:13px}a{color:#91e5e0}.error{color:#ffb7be}.success{color:#99ebc8}[hidden]{display:none!important}.preview,#status,#progress{white-space:pre-wrap;overflow-wrap:anywhere}.preview{background:#102037;padding:16px;border-radius:12px;max-height:420px;overflow:auto}.photos{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.photos article{width:140px}.photos img{display:block;width:140px;height:110px;object-fit:contain;background:#000}.photos button{font-size:12px;padding:5px}progress{width:100%;height:20px}.ltr{direction:ltr;text-align:left}@media(max-width:600px){main{padding:12px}section{padding:14px}}
+</style></head><body><main><a href="./">← مدیریت کارت‌ها</a><h1>📣 پیام همگانی</h1><p>متن یا عکس را آماده کن، یک بار آزمایشی به حساب خودت بفرست و بعد ارسال به کاربران موجود را شروع کن.</p>
+<section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><button id="connect" class="primary">اتصال</button><button id="logout" hidden>خروج</button></section><p id="status" role="status" aria-live="polite"></p>
+<div id="workspace" hidden><section><p id="audience"></p><label>پیام‌های ثبت‌شده<select id="campaigns"></select></label><div class="row"><button id="create">+ پیش‌نویس تازه</button><button id="refresh">تازه‌سازی وضعیت</button><button id="retry" hidden>پیگیری درخواست قبلی</button></div></section>
+<div id="campaign" hidden><section><h2>۱. آماده‌سازی پیام</h2><label>عنوان داخلی؛ فقط برای مدیریت<input id="title" maxlength="100"></label><label>متن پیام<textarea id="body" maxlength="12000" placeholder="متن برای کاربران…"></textarea></label><p class="muted">متن ساده ارسال می‌شود. آیدی‌ها و لینک‌ها را می‌توانی در متن بنویسی. متن بلند به چند بخش تقسیم می‌شود.</p><div id="photos" class="photos"></div><label>عکس اختیاری؛ تا ۱۰ عکس ثابت، هر فایل تا ۷ مگابایت<input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple></label><button id="save" class="primary">ذخیرهٔ پیش‌نویس</button><h3>پیش‌نمایش متن</h3><div id="preview" class="preview"></div></section>
+<section><h2>۲. ارسال آزمایشی</h2><label>شناسهٔ عددی تلگرام حساب خودت<input id="testUser" class="ltr" inputmode="numeric" maxlength="16" autocomplete="off"></label><button id="test">ارسال آزمایشی به این حساب</button><p id="testState" class="muted"></p><p class="muted">حساب آزمایشی باید قبلاً ربات را استارت کرده باشد. برای ارسال عمومی، ابتدا همین نسخه باید با موفقیت آزمایشی ارسال شود.</p></section>
+<section><h2>۳. ارسال و گزارش</h2><p id="progress" role="status" aria-live="polite"></p><progress id="bar" value="0" max="1"></progress><div class="row"><button id="start" class="primary">شروع ارسال به همه</button><button id="pause">توقف موقت</button><button id="resume" class="primary">ادامهٔ ارسال</button><button id="cancel" class="danger">لغو ادامهٔ ارسال</button></div><p class="muted">فهرست گیرنده‌ها هنگام شروع ثابت می‌شود. بستن این صفحه، ارسال را متوقف نمی‌کند. توقف یا لغو، پیام ارسال‌شده را پس نمی‌گیرد و درخواست در حال ارسال ممکن است تمام شود.</p></section></div></div>
+<script>
+const $=id=>document.getElementById(id),slot='telbattle-broadcast-action-v1';
+let token='',catalog=null,current=null,mediaIds=[],dirty=false,busy=false,pending=null,urls=[];
+const states={draft:'پیش‌نویس',running:'در حال ارسال',paused:'متوقف موقت',completed:'تمام‌شده',cancelled:'لغوشده',pending:'در صف',sending:'در حال ارسال',retry:'در انتظار تلاش دوباره',sent:'ارسال شد',failed:'ناموفق',blocked:'غیرقابل دسترس'};
+const fmt=value=>Number(value||0).toLocaleString('fa-IR');
+function say(text,error=false){$('status').textContent=text;$('status').className=error?'error':'success';}
+function lock(){
+ for(const el of document.querySelectorAll('button,input,textarea,select'))el.disabled=busy;
+ $('token').disabled=busy||Boolean(token);$('retry').hidden=!pending;
+ for(const id of ['create','campaigns','title','body','files','save','testUser','test','start','pause','resume','cancel'])$(id).disabled=busy||Boolean(pending);
+ if(current){
+  for(const id of ['title','body','files','testUser','save','test'])$(id).disabled=busy||Boolean(pending)||current.state!=='draft';
+  $('save').disabled||=!dirty;
+  $('test').disabled||=dirty||!$('testUser').value.trim()||['pending','sending','retry'].includes(current.test?.state);
+  $('start').disabled=busy||Boolean(pending)||dirty||current.state!=='draft'||current.tested_revision!==current.revision||!current.current_audience;
+  $('pause').hidden=current.state!=='running';$('resume').hidden=current.state!=='paused';$('start').hidden=current.state!=='draft';$('cancel').hidden=!['draft','running','paused'].includes(current.state);
+ }
+ for(const button of document.querySelectorAll('[data-remove]'))button.disabled=busy||Boolean(pending)||current?.state!=='draft';
+}
+function setBusy(value){busy=value;lock();}
+async function api(path,options={},session=token){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+ try{const response=await fetch('api/broadcasts'+path,{...options,signal:controller.signal,cache:'no-store',headers:{'X-Admin-Token':session,...options.headers}});let data;try{data=await response.json();}catch{throw Error('پاسخ معتبر دریافت نشد؛ همان درخواست را پیگیری کن.');}if(!response.ok){const error=Error(data.error||'درخواست انجام نشد.');error.status=response.status;throw error;}return data;}
+ finally{clearTimeout(timer);}
+}
+function remember(value){try{if(value)sessionStorage.setItem(slot,JSON.stringify(value));else sessionStorage.removeItem(slot);}catch{throw Error('ذخیرهٔ شناسهٔ درخواست ممکن نیست؛ تنظیمات مرورگر را بررسی کن.');}pending=value;}
+function mediaSignal(){const controller=new AbortController();setTimeout(()=>controller.abort(),30000);return controller.signal;}
+function clearImages(){for(const url of urls)URL.revokeObjectURL(url);urls=[];}
+async function renderImages(){clearImages();$('photos').replaceChildren();const ids=[...mediaIds];for(const [index,id] of ids.entries()){
+ const article=document.createElement('article'),img=document.createElement('img'),remove=document.createElement('button');img.alt='عکس '+(index+1);remove.textContent='حذف عکس '+(index+1);remove.dataset.remove=id;remove.onclick=()=>{if(busy||pending||current.state!=='draft')return;mediaIds=mediaIds.filter(key=>key!==id);dirty=true;void renderImages();lock();};article.append(img,remove);$('photos').append(article);
+ try{const response=await fetch('api/learning/media/'+id,{signal:mediaSignal(),headers:{'X-Admin-Token':token},cache:'no-store'});if(!response.ok)throw Error();const blob=await response.blob();if(!mediaIds.includes(id)||!article.isConnected)continue;const url=URL.createObjectURL(blob);urls.push(url);img.src=url;}catch{img.alt='دریافت عکس ممکن نشد';}
+ }lock();}
+function report(){if(!current)return;const c=current.counts||{},done=(c.sent||0)+(c.blocked||0)+(c.failed||0)+(c.cancelled||0);$('progress').textContent=`وضعیت: ${states[current.state]}\nمخاطبان: ${fmt(current.state==='draft'?current.current_audience:current.total)}\nارسال‌شده: ${fmt(c.sent)} · غیرقابل دسترس: ${fmt(c.blocked)} · ناموفق: ${fmt(c.failed)}\nباقی‌مانده: ${fmt(current.remaining)} · لغوشده: ${fmt(c.cancelled)}${current.error?'\n'+current.error:''}`;$('bar').max=Math.max(1,current.total);$('bar').value=done;
+ const test=current.test;$('testState').textContent=test?`حساب ${test.user_id} · ${states[test.state]||test.state}${test.revision!==current.revision?' · مربوط به نسخهٔ قبلی':''}${test.error?'\n'+test.error:''}`:'هنوز آزمایشی ارسال نشده است.';lock();}
+function edit(){if(!current){$('campaign').hidden=true;return;}$('campaign').hidden=false;$('title').value=current.title;$('body').value=current.body;mediaIds=[...current.media_ids];dirty=false;$('preview').textContent=current.body||'بدون متن';void renderImages();report();}
+async function loadList(session=token){const result=await api('',{},session);catalog=result;$('audience').textContent='کاربران فعلی ثبت‌شده: '+fmt(result.audience);$('campaigns').replaceChildren(...result.campaigns.map(c=>new Option(c.title+' · '+states[c.state],c.id)));if(current&&result.campaigns.some(c=>c.id===current.id))$('campaigns').value=current.id;return result;}
+let polling=false;
+async function refresh(manual=false){if(!current||polling)return;polling=true;const id=current.id;try{const result=await api('/'+id);if(!current||current.id!==id||dirty||pending||(!manual&&busy))return;current=result;report();}finally{polling=false;}}
+async function execute(){
+ const result=await api(pending.path,{method:pending.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(pending.body)});
+ remember(null);current=result.campaign;await loadList();$('campaigns').value=current.id;edit();say('درخواست ثبت شد.');
+}
+async function action(path,data={},method='POST'){
+ if(busy||pending)return;setBusy(true);
+ try{remember({path,method,body:{request_key:crypto.randomUUID(),data}});await execute();}
+ catch(e){if(e.status===400){try{remember(null);}catch{}}say(e.name==='AbortError'?'پاسخ به‌موقع نرسید؛ دکمهٔ پیگیری را بزن.':e.message,true);}
+ finally{setBusy(false);}
+}
+$('connect').onclick=async()=>{if(busy)return;const candidate=$('token').value.trim();if(!candidate)return say('توکن را وارد کن.',true);setBusy(true);try{const result=await loadList(candidate);token=candidate;$('token').value='';pending=JSON.parse(sessionStorage.getItem(slot)||'null');current=result.campaigns[0]||null;$('workspace').hidden=false;$('logout').hidden=false;edit();say(pending?'درخواست قبلی هنوز پاسخ قطعی ندارد؛ آن را پیگیری کن.':'پنل آماده است.');}catch(e){token='';say(e.message,true);}finally{setBusy(false);}};
+$('logout').onclick=()=>{if(busy||dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;token='';current=null;dirty=false;clearImages();$('workspace').hidden=true;$('logout').hidden=true;lock();say('از پنل خارج شدی.');};
+$('campaigns').onchange=async()=>{if(dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟')){$('campaigns').value=current.id;return;}setBusy(true);try{current=await api('/'+$('campaigns').value);edit();}catch(e){say(e.message,true);}finally{setBusy(false);}};
+$('create').onclick=()=>{if(dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;void action('');};
+$('title').oninput=$('body').oninput=()=>{dirty=true;$('preview').textContent=$('body').value||'بدون متن';lock();};$('testUser').oninput=lock;
+$('save').onclick=()=>void action('/'+current.id,{revision:current.revision,title:$('title').value,body:$('body').value,media_ids:mediaIds},'PUT');
+$('test').onclick=()=>{const value=Number($('testUser').value.trim().replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776));if(!Number.isSafeInteger(value)||value<=0)return say('شناسهٔ عددی معتبر حساب خودت را وارد کن.',true);void action('/'+current.id+'/test',{revision:current.revision,user_id:value});};
+$('start').onclick=()=>{if(!confirm(`این نسخه برای ${fmt(current.current_audience)} کاربر فعلی ارسال شود؟`))return;void action('/'+current.id+'/start',{revision:current.revision,review_confirmed:true,expected_count:current.current_audience});};
+$('pause').onclick=()=>void action('/'+current.id+'/pause',{revision:current.revision});$('resume').onclick=()=>void action('/'+current.id+'/resume',{revision:current.revision});
+$('cancel').onclick=()=>{if(confirm('ادامهٔ ارسال لغو شود؟ پیام‌های ارسال‌شده باقی می‌مانند.'))void action('/'+current.id+'/cancel',{revision:current.revision,review_confirmed:true});};
+$('retry').onclick=async()=>{if(busy||!pending)return;setBusy(true);try{await execute();}catch(e){if(e.status===400){try{remember(null);}catch{}}say(e.message,true);}finally{setBusy(false);}};
+$('refresh').onclick=async()=>{if(busy)return;setBusy(true);try{await loadList();await refresh(true);say('وضعیت تازه شد.');}catch(e){say(e.message,true);}finally{setBusy(false);}};
+$('files').onchange=async()=>{if(busy||pending)return;const files=[...$('files').files];if(mediaIds.length+files.length>10){$('files').value='';return say('حداکثر ۱۰ عکس انتخاب کن.',true);}setBusy(true);try{for(const file of files){const body=new FormData();body.append('file',file);body.append('kind','photo');const response=await fetch('api/learning/media',{method:'POST',signal:mediaSignal(),headers:{'X-Admin-Token':token},body});const data=await response.json();if(!response.ok)throw Error(data.error||'آپلود انجام نشد.');mediaIds.push(data.id);dirty=true;}say('عکس‌ها آماده‌اند؛ پیش‌نویس را ذخیره کن.');}catch(e){say(e.message,true);}finally{$('files').value='';void renderImages();setBusy(false);}};
+setInterval(()=>{if(!token||!current||busy||pending||dirty)return;void refresh().catch(()=>{});},5000);
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});lock();
+</script></main></body></html>

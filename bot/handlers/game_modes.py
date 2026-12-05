@@ -28,6 +28,7 @@ from bot.utils import get_victory_dialog, get_self_invite_message, handle_active
 from core.models import FightStatus
 from systems.deck_system import DeckSystem, DECK_SELECTION_TTL_SECONDS
 from systems.shared_foundation import eligible_cards
+from systems import mode_settings
 from systems.game_mode_system import (
     EASY_CHOICE_TTL_SECONDS,
     EASY_LOBBY_TTL_SECONDS,
@@ -53,6 +54,10 @@ STAT_LABELS = {
 
 class GameModeHandlersMixin:
     """Handlers backed by :class:`systems.game_mode_system.GameModeSystem`."""
+
+    def _mode_option(self,key,mode,field):
+        from systems.mode_settings import value_for
+        return value_for(getattr(self,'db',None),key,mode,field)
 
     async def fight_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Show the mode selector in both private chats and groups."""
@@ -136,7 +141,7 @@ class GameModeHandlersMixin:
                 return
             keyboard = [
                 [InlineKeyboardButton(f"{rounds} راند", callback_data=f"gm_erounds_{rounds}")]
-                for rounds in (1, 3, 5, 10)
+                for rounds in mode_settings.read(self.db,mode='easy')['rounds']
             ]
             await query.edit_message_text(
                 "🎉 Easy Mode\n\nتعداد راندها را انتخاب کن:",
@@ -196,21 +201,21 @@ class GameModeHandlersMixin:
             if mode == "quick" and variant in ("normal", "random"):
                 text = (
                     f"⚔️ کی حاضره نبرد {bidi_isolate(f'Quick-{variant_title}')} با {bidi_isolate(query.from_user.first_name)} رو بپذیره\n"
-                    f"⏳ مهلت پذیرش: {QUICK_GROUP_TTL_SECONDS} ثانیه"
+                    f"⏳ مهلت پذیرش: {self._mode_option(request['request_id'],request['mode'],'invite_group_seconds')} ثانیه"
                 )
             elif mode == 'deck':
                 text = (
                     f"⚔️ کی حاضره نبرد Deck-{variant_title} با {bidi_isolate(query.from_user.first_name)} رو بپذیره؟\n"
-                    f"⏳ مهلت پذیرش: {QUICK_GROUP_TTL_SECONDS} ثانیه"
+                    f"⏳ مهلت پذیرش: {self._mode_option(request['request_id'],request['mode'],'invite_group_seconds')} ثانیه"
                 )
             else:
                 text = (
                     f"⚔️ {query.from_user.first_name} یک چالش {mode_title} / {variant_title} ساخته!\n\n"
                     "اولین بازیکنی که قبول کند وارد بازی می‌شود.\n"
-                    f"⏳ مهلت پذیرش: {QUICK_GROUP_TTL_SECONDS} ثانیه"
+                    f"⏳ مهلت پذیرش: {self._mode_option(request['request_id'],request['mode'],'invite_group_seconds')} ثانیه"
                 )
             if invitation:
-                text = f"⚔️ دعوت {bidi_isolate(invitation['name'])} به {mode_title}-{variant_title}\nفقط همین بازیکن می‌تواند قبول کند.\n⏳ ۶۰ ثانیه"
+                text = f"⚔️ دعوت {bidi_isolate(invitation['name'])} به {mode_title}-{variant_title}\nفقط همین بازیکن می‌تواند قبول کند.\n⏳ {self._mode_option(request['request_id'],mode,'invite_group_seconds')} ثانیه"
             await query.edit_message_text(
                 text,
                 reply_markup=InlineKeyboardMarkup(
@@ -223,7 +228,7 @@ class GameModeHandlersMixin:
             self._schedule_mode_job(
                 context,
                 self.game_request_expire_job,
-                QUICK_GROUP_TTL_SECONDS,
+                self._mode_option(request['request_id'],request['mode'],'invite_group_seconds'),
                 {"request_id": request["request_id"]},
                 f"gm-expire-{request['request_id']}",
             )
@@ -322,7 +327,10 @@ class GameModeHandlersMixin:
                 continue
             if mode == "deck" and variant == "random" and len(self.db.get_player_cards(user_id)) < 3:
                 continue
-            request = self.modes.create_inline_private_challenge(user_id, mode, variant)
+            try:
+                request = self.modes.create_inline_private_challenge(user_id, mode, variant)
+            except mode_settings.ModeUnavailableError:
+                continue
             mode_title = "Quick" if mode == "quick" else "Deck"
             variant_title = "دوستانه (بدون پاداش؛ باخت یک قلب)" if variant.startswith("friendly") else "Normal" if variant == "normal" else "Random"
             emoji = "⚡" if mode == "quick" else "🃏"
@@ -330,7 +338,7 @@ class GameModeHandlersMixin:
                 f"{emoji} دعوت {mode_title} / {variant_title}\n\n"
                 f"{creator_name} منتظر یک حریف است.\n"
                 "دوستش می‌تواند با دکمه‌ی پایین وارد بازی شود.\n"
-                f"⏳ اعتبار دعوت: {QUICK_GROUP_TTL_SECONDS} ثانیه"
+                f"⏳ اعتبار دعوت: {self._mode_option(request['request_id'],mode,'invite_group_seconds')} ثانیه"
             )
             if mode == "quick":
                 text = f"🎮 بیا یه دست بازی کنیم\nQuick mode ({variant_title})"
@@ -375,7 +383,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.game_request_expire_job,
-            QUICK_GROUP_TTL_SECONDS,
+            self._mode_option(request['request_id'],request['mode'],'invite_group_seconds'),
             {"request_id": request_id},
             f"gm-inline-expire-{request_id}",
         )
@@ -449,7 +457,7 @@ class GameModeHandlersMixin:
                 self._schedule_mode_job(
                     context,
                     self.game_request_expire_job,
-                    QUICK_INVITE_TTL_SECONDS,
+                    self._mode_option(request['request_id'],request['mode'],'invite_private_seconds'),
                     {"request_id": request["request_id"]},
                     f"gm-expire-{request['request_id']}",
                 )
@@ -465,7 +473,7 @@ class GameModeHandlersMixin:
         share_url = f"https://t.me/share/url?url={quote(deep_link, safe='')}&text={quote('بیا با هم TelBattle بازی کنیم!', safe='')}"
         await query.edit_message_text(
             "🔗 لینک دعوت آماده شد.\n\n"
-            "این لینک یک‌بارمصرف است و فقط ۵ دقیقه اعتبار دارد.",
+            f"این لینک یک‌بارمصرف است و فقط {mode_settings.duration(self._mode_option(request['request_id'],mode,'invite_private_seconds'))} اعتبار دارد.",
             reply_markup=InlineKeyboardMarkup(
                 [
                     [InlineKeyboardButton("📨 ارسال لینک برای دوست", url=share_url)],
@@ -479,7 +487,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.game_request_expire_job,
-            QUICK_INVITE_TTL_SECONDS,
+            self._mode_option(request['request_id'],request['mode'],'invite_private_seconds'),
             {"request_id": request["request_id"]},
             f"gm-expire-{request['request_id']}",
         )
@@ -621,7 +629,7 @@ class GameModeHandlersMixin:
             self._schedule_mode_job(
                 context,
                 self.quick_phase_timeout_job,
-                QUICK_CHOICE_TTL_SECONDS,
+                self._mode_option(request['request_id'],'quick','card_seconds'),
                 {"request_id": request["request_id"], "phase": "card_selection"},
                 f"gm-quick-card-{request['request_id']}",
             )
@@ -629,37 +637,25 @@ class GameModeHandlersMixin:
             await self._send_quick_ability_panels(context, request["request_id"], state)
 
     async def _send_quick_card_page(self, context, request_id: str, user_id: int, page: int, query=None):
-        cards = eligible_cards(self.db,self.db.get_player_cards(user_id),"quick",request_id)
-        per_page = 8
-        total_pages = max(1, (len(cards) + per_page - 1) // per_page)
-        page = max(0, min(page, total_pages - 1))
-        selected = cards[page * per_page : (page + 1) * per_page]
-        keyboard = [
-            [InlineKeyboardButton(card_label(card), callback_data=f"gm_qcard_{request_id}_{card.card_id}")]
-            for card in selected
-        ]
-        navigation = []
-        if page > 0:
-            navigation.append(InlineKeyboardButton("«", callback_data=f"gm_qpage_{request_id}_{page - 1}"))
-        navigation.append(InlineKeyboardButton(f"{page + 1}/{total_pages}", callback_data="noop"))
-        if page + 1 < total_pages:
-            navigation.append(InlineKeyboardButton("»", callback_data=f"gm_qpage_{request_id}_{page + 1}"))
-        keyboard.append(navigation)
-        text = "مبارزت رو انتخاب کن\n⏳ ۶۰ ثانیه وقت داری!"
-        markup = InlineKeyboardMarkup(keyboard)
-        try:
-            if query:
-                await query.edit_message_text(text, reply_markup=markup)
-            else:
-                await context.bot.send_message(chat_id=user_id, text=text, reply_markup=markup)
-        except Exception as exc:
-            logger.warning("Could not send Quick card picker to %s: %s", user_id, exc)
+        from bot.quick_card_picker import page as show_page
+        return await show_page(self,context,request_id,user_id,page,query=query)
 
     async def quick_card_page_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         await query.answer()
-        _, _, request_id, page = query.data.split("_", 3)
-        await self._send_quick_card_page(context, request_id, query.from_user.id, int(page), query=query)
+        _, _, request_id, raw = query.data.split("_", 3)
+        page,_,kind=raw.partition('_')
+        from bot.quick_card_picker import page as show_page
+        try:await show_page(self,context,request_id,query.from_user.id,int(page),query=query,kind=kind or 'auto')
+        except ValueError:return
+
+    async def quick_inline_query_handler(self,update,context):
+        from bot.quick_card_picker import inline
+        return await inline(self,update,context)
+
+    async def quick_inline_choice_handler(self,update,context):
+        from bot.quick_card_picker import choose
+        return await choose(self,update,context)
 
     async def quick_card_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
@@ -754,7 +750,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.quick_phase_timeout_job,
-            30,
+            self._mode_option(request_id,'quick','ability_seconds'),
             {"request_id": request_id, "phase": "ability_selection"},
             f"gm-quick-ability-{request_id}",
         )
@@ -808,7 +804,8 @@ class GameModeHandlersMixin:
                 ]
                 for stat in allowed
             ]
-            text = "یه ویژگی انتخاب کن، ۶۰ ثانیه ⏳ وقت داری\n(عددهای زیر با اثر زمین، Passive و Ability محاسبه شدن)"
+            seconds=str(self._mode_option(request_id,'quick','stat_seconds')).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
+            text = f"یه ویژگی انتخاب کن، {seconds} ثانیه ⏳ وقت داری\n(عددهای زیر با اثر زمین، Passive و Ability محاسبه شدن)"
             try:
                 await context.bot.send_message(chat_id=user_id, text=text, reply_markup=InlineKeyboardMarkup(keyboard))
             except Exception as exc:
@@ -816,7 +813,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.quick_phase_timeout_job,
-            QUICK_CHOICE_TTL_SECONDS,
+            self._mode_option(request_id,'quick','stat_seconds'),
             {"request_id": request_id, "phase": "stat_selection"},
             f"gm-quick-stat-{request_id}",
         )
@@ -1022,19 +1019,19 @@ class GameModeHandlersMixin:
                     context,
                     request,
                     "🃏 هر دو بازیکن دک خود را در گفت‌وگوی خصوصی با ربات انتخاب کنند.\n"
-                    "⏳ مهلت انتخاب: ۱ دقیقه",
+                    f"⏳ مهلت انتخاب: {mode_settings.duration(self._mode_option('fight:'+fight_id,'deck','selection_seconds'))}",
                 )
             self.db.update_fight(
                 fight_id,
                 expires_at=(
-                    datetime.now() + timedelta(seconds=DECK_SELECTION_TTL_SECONDS)
+                    datetime.now() + timedelta(seconds=self._mode_option('fight:'+fight_id,'deck','selection_seconds'))
                 ).isoformat(),
             )
             await self._send_deck_selection_panels(context, fight_id, ch_id, op_id)
             self._schedule_mode_job(
                 context,
                 self.deck_selection_timeout_job,
-                DECK_SELECTION_TTL_SECONDS,
+                self._mode_option('fight:'+fight_id,'deck','selection_seconds'),
                 {
                     "fight_id": fight_id,
                     "request_id": request["request_id"],
@@ -1175,7 +1172,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.easy_lobby_timeout_job,
-            EASY_LOBBY_TTL_SECONDS,
+            self._mode_option(request['request_id'],'easy','lobby_seconds'),
             {"request_id": request["request_id"]},
             f"gm-easy-lobby-{request['request_id']}",
         )
@@ -1189,7 +1186,7 @@ class GameModeHandlersMixin:
             + ("، ".join(names) + "\n\n" if names else "")
             + ("کارت‌های سفارشی هم می‌تونن بازی کنن.\n" if state.get('allow_custom_cards') else "")
             +
-            "برای ورود Ready رو بزن؛ بازی بعد از ۳ دقیقه خودکار شروع میشه."
+            f"برای ورود Ready رو بزن؛ بازی بعد از {mode_settings.duration(self._mode_option(request_id,'easy','lobby_seconds'))} خودکار شروع میشه."
         )
 
     @staticmethod
@@ -1322,7 +1319,7 @@ class GameModeHandlersMixin:
         send_kwargs = {
             "chat_id": request["origin_chat_id"],
             "text": (f"🎯 راند {state['current_round']}\n{state['question']['text']}"
-                     "\n\n⏳ ۳۰ ثانیه وقت داری؛ کارتت رو انتخاب کن!"),
+                     f"\n\n⏳ {mode_settings.duration(self._mode_option(request_id,'easy','choice_seconds'))} وقت داری؛ کارتت رو انتخاب کن!"),
             "reply_markup": markup,
         }
         if request.get("origin_message_id"):
@@ -1339,7 +1336,7 @@ class GameModeHandlersMixin:
         self._schedule_mode_job(
             context,
             self.easy_round_timeout_job,
-            EASY_CHOICE_TTL_SECONDS,
+            self._mode_option(request_id,'easy','choice_seconds'),
             {"request_id": request_id, "round": state["current_round"]},
             f"gm-easy-round-{request_id}-{state['current_round']}",
         )
@@ -1356,7 +1353,8 @@ class GameModeHandlersMixin:
             offset = max(0, int(getattr(inline_query, 'offset', '') or 0))
         except (ValueError, TypeError):
             offset = 0
-        page_options = options[offset:offset + 50]
+        page_size=self._mode_option(request_id,'easy','visual_page_size')
+        page_options = options[offset:offset + page_size]
         results = []
         for card in page_options:
             result_id = f"ez|{request_id}|{user_id}|{card.card_id}"
@@ -1403,7 +1401,7 @@ class GameModeHandlersMixin:
                 )
             )
         await inline_query.answer(results, cache_time=0, is_personal=True,
-                                  next_offset=str(offset + 50) if offset + 50 < len(options) else '')
+                                  next_offset=str(offset + page_size) if offset + page_size < len(options) else '')
 
     async def easy_chosen_inline_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         chosen = update.chosen_inline_result

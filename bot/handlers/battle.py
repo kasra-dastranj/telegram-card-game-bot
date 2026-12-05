@@ -24,6 +24,7 @@ from telegram.ext import Application, ContextTypes
 
 from game_core import DatabaseManager, GameLogic, CardManager, StatType, Card, CardRarity, Player, PvPFight, FightStatus
 from systems.fusion_system import FusionSystem
+from systems.mode_settings import value_for as mode_value
 from systems.phase2_systems import LevelSystem, TierSystem, format_xp_bar, format_tier_badge
 from systems.economy_system import EconomySystem
 from systems.tier_decay_system import TierDecaySystem
@@ -1802,9 +1803,13 @@ class BattleHandlersMixin:
                 InlineKeyboardMarkup(keyboard),
             )
             if context.job_queue:
+                turn_seconds=mode_value(self.db,'fight:'+fight_id,'deck','turn_seconds')
+                if turn_seconds>DECK_TURN_TIMEOUT_SECONDS:
+                    # Longer configured turns must outlive the legacy 15-minute fight lease.
+                    self.db.update_fight(fight_id,expires_at=(datetime.now()+timedelta(seconds=max(900,turn_seconds+120))).isoformat())
                 context.job_queue.run_once(
                     self.deck_turn_timeout_job,
-                    DECK_TURN_TIMEOUT_SECONDS,
+                    turn_seconds,
                     data={
                         "fight_id": fight_id,
                         "round": round_num,
@@ -1816,7 +1821,7 @@ class BattleHandlersMixin:
             logger.error(f"Failed to send shared round card selection for {fight_id}: {e}")
 
     async def deck_turn_timeout_job(self, context):
-        """A missed 60-second Deck turn forfeits the entire match."""
+        """A missed configured Deck turn forfeits the entire match."""
         import sqlite3 as _sq
 
         data = context.job.data

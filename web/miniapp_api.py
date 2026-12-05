@@ -933,6 +933,7 @@ def rare_selection():
         card=db.get_card_by_id_for_player(body['card_id'],g.user_id)
         return jsonify(card=card_to_dict(card),profile=_player_hub().get_overview(g.user_id))
     except ValueError as error:
+        if str(error)=='collection_full':return jsonify(error='کلکسیون کمیاب حداکثر ۱۰ کارت جا دارد؛ اول یکی را بردار.',error_code='collection_full'),409
         return jsonify(error='نسخه در دسترس نیست یا در حال بازی هستی.',error_code=str(error)),409
 
 
@@ -947,8 +948,14 @@ def rare_verify(code):
 @app.route('/api/v1/rare/showcase/clear',methods=['POST'])
 @require_auth
 def rare_showcase_clear():
-    from systems.rare_instances import clear_showcase
-    clear_showcase(db,g.user_id)
+    from systems.rare_instances import clear_showcase,verify
+    body=request.get_json(silent=True) or {}
+    if not isinstance(body,dict):return jsonify(error='درخواست نامعتبر است.'),400
+    if body.get('proof_code'):
+        try:value=verify(db,body['proof_code'])
+        except ValueError:return jsonify(error='نسخه پیدا نشد.'),404
+        clear_showcase(db,g.user_id,value['card_id'],value['serial'])
+    else:clear_showcase(db,g.user_id)
     return jsonify(profile=_player_hub().get_overview(g.user_id))
 
 
