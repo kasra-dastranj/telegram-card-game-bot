@@ -97,6 +97,7 @@ async def home(bot, update, context):
             [Button('👤 پروفایل من', callback_data='easy_profile'), Button('📖 راهنما', callback_data='bn_help')]]
     if update.effective_chat.type == 'private':
         rows.append([Button('🎭 ظاهر و برد', callback_data='style_menu')])
+        rows.append([Button('🎁 دعوت دوستان', callback_data='referral_menu')])
     if active_location(bot.db, update.effective_user.id):
         rows.insert(0, [Button('▶️ ادامهٔ بازی فعال', callback_data='bn_resume')])
     if update.callback_query:

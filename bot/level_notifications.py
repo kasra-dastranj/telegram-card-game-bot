@@ -11,6 +11,9 @@ MODES={'easy':'Easy Mode','deck':'Deck Mode','risk':'Risk Mode'}
 
 def text(notice):
     lines=['🎉 لولت رفت بالا!','✨ '+isolate('Level '+str(notice['level']))]
+    if 'bundle' in notice['rewards']:
+        from systems.mission_board import rewards_text
+        lines+=['',rewards_text(notice['rewards']['bundle'])]
     prizes=[REWARDS[key]+': '+isolate(amount) for key,amount in notice['rewards'].items()
             if key in REWARDS and amount>0]
     if prizes:lines+=['','این‌ها به حسابت اضافه شدن:']+prizes

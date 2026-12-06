@@ -58,6 +58,8 @@ async def handle(bot, update, context):
         return True
     if not result['matched']:
         return False
+    from systems.player_analytics import activity
+    activity(bot.db,user.id)
     if result.get('event_id'):
         event = eggs.claim_delivery(bot.db, result['event_id'])
         if event:

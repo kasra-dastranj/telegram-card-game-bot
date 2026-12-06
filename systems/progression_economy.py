@@ -373,6 +373,11 @@ class ProgressionEconomy:
             reserve=config['hearts']['reserve_future_level_bonus']
             if reserve is None:raise ValueError('heart_policy_unset')
             pending=max(0,sum(rule['hearts'] for rule in config['level_rewards'].values())-capacity['level_hearts']) if reserve and not capacity['legacy'] else 0
+            from systems.level_program import active_in as level_program_in
+            program=level_program_in(conn)
+            if reserve and program and not capacity['legacy']:
+                level=conn.execute('SELECT level FROM player_progression WHERE user_id=?',(user,)).fetchone()[0]
+                pending=sum(r['amount'] for row in program['levels'] if row['level']>level for r in row['rewards'] if r['kind']=='max_hearts')
             if capacity['max_hearts']+pending>=config['hearts']['cap']:raise ValueError('heart_cap')
         stock=config['shop'][item]['stock']
         if stock is not None:

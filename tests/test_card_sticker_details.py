@@ -87,8 +87,8 @@ def test_telegram_limits_bidi_and_rare_form(scene):
     assert button(card) is None
 
 
-@pytest.mark.parametrize('kind', ['group', 'other_user', 'revoked', 'suspended', 'wrong_form'])
-def test_custom_details_recheck_private_grant_and_do_not_reveal_hidden_stats(custom, kind):
+@pytest.mark.parametrize('kind', ['suspended', 'wrong_form'])
+def test_custom_details_reject_inactive_definition_or_wrong_form(custom, kind):
     card_id = post(custom, 'fulfill', form(users=[1])).get_json()['card_id']
     db = custom[0]
     card = db.get_card_by_id(card_id)
@@ -100,6 +100,25 @@ def test_custom_details_recheck_private_grant_and_do_not_reveal_hidden_stats(cus
     asyncio.run(handle(SimpleNamespace(db=db), update, SimpleNamespace()))
     text = transport.answer_callback_query.await_args.kwargs['text']
     assert 'در دسترس نیست' in text and 'شخصیت MH' not in text
+
+
+@pytest.mark.parametrize('kind', ['group', 'other_user', 'revoked', 'inline'])
+def test_custom_public_details_open_same_popup_including_inline_without_message(custom, kind):
+    card_id = post(custom, 'fulfill', form(users=[1])).get_json()['card_id']
+    data = button(custom[0].get_card_by_id(card_id)).inline_keyboard[0][0].callback_data
+    if kind == 'revoked':post(custom, 'revoke', {'card_id':card_id,'users':[1]})
+    update, transport = event(data,user_id=2 if kind == 'other_user' else 1,chat_id=-100123 if kind == 'group' else None)
+    if kind == 'inline':
+        original=update.callback_query
+        query=CallbackQuery('inline-click',original.from_user,'chat',inline_message_id='inline-message',data=data)
+        query.set_bot(transport);update=Update(31,callback_query=query)
+    with sqlite3.connect(custom[0].db_path) as c:before=list(c.iterdump())
+    asyncio.run(handle(SimpleNamespace(db=custom[0]),update,SimpleNamespace()))
+    response=transport.answer_callback_query.await_args.kwargs
+    assert response['show_alert'] and 'شخصیت MH' in response['text'] and '51' in response['text'] and '84' in response['text']
+    assert 'survival' not in response['text'] and 'مدیریت' not in response['text']
+    transport.send_message.assert_not_awaited();transport.edit_message_text.assert_not_awaited()
+    with sqlite3.connect(custom[0].db_path) as c:assert list(c.iterdump())==before
 
 
 def test_custom_owner_sees_public_stats_with_gameplay_flags_off(custom):

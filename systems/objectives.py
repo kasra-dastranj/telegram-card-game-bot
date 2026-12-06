@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 
-EVENTS={'match','round','attack','daily_claim','silver_claim','official_upgrade','official_sell'}
+EVENTS={'match','round','attack','daily_claim','silver_claim','official_upgrade','official_sell','referral'}
 FILTERS={'mode','source','variant','selection_variant','result','card_id','rarity','card_type','opponent_card_id','chat_id','location','ability_used','trait','collection'}
 
 
@@ -114,6 +114,7 @@ def validate(definition):
     if end and end<=start:raise ValueError('invalid_objective_time')
     if not isinstance(value['goals'],list) or not 1<=len(value['goals'])<=30:raise ValueError('invalid_objective_goals')
     for goal in value['goals']:
+        if isinstance(goal,dict) and goal.get('event')=='referral' and (goal.get('count')!='total' or goal.get('filters')):raise ValueError('دعوت معتبر فقط با تعداد کل و بدون فیلتر بازی تعریف می‌شود.')
         if not isinstance(goal,dict) or set(goal)!={'event','target','filters','count','allow_friendly'}:raise ValueError('invalid_objective_goal')
         if goal['event'] not in EVENTS or type(goal['target']) is not int or not 1<=goal['target']<=1000000:raise ValueError('invalid_objective_target')
         if goal['count'] not in ('total','streak','opponents','characters') or type(goal['allow_friendly']) is not bool:raise ValueError('invalid_objective_count')
@@ -150,7 +151,11 @@ def status_in(conn,user,key,version,now=None):
     rows=conn.execute('SELECT kind,payload_json FROM objective_events WHERE user_id=? AND created_at>=? AND created_at<=? ORDER BY seq',(user,start.isoformat(),min(now,end).isoformat() if end else now.isoformat())).fetchall()
     for goal in definition['goals']:
         count=best=0;seen=set()
-        for kind,encoded in rows:
+        goal_rows=rows
+        if definition['kind']=='achievement' and goal['event']=='referral':
+            # True observed lifetime referrals, including those before this badge was published.
+            goal_rows=conn.execute("SELECT kind,payload_json FROM objective_events WHERE user_id=? AND kind='referral' AND created_at<=? ORDER BY seq",(user,min(now,end).isoformat() if end else now.isoformat())).fetchall()
+        for kind,encoded in goal_rows:
             data=json.loads(encoded)
             if kind!=goal['event'] or not data.get('eligible',True) or data.get('variant')=='friendly' and not goal['allow_friendly']:continue
             filters=goal['filters']

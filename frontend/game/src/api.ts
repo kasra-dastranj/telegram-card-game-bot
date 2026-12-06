@@ -465,6 +465,7 @@ export interface ShopCatalog {
 }
 
 export const api = {
+  async activity(): Promise<void> { await request('POST','/activity'); },
   async shopCatalog(): Promise<ShopCatalog> {return request('GET','/shop/catalog');},
   async rareSelection(cardId:string,serial:number,showcase=false):Promise<{card:CardData;profile:ProfileData}> {
     return request('POST','/rare/selection',{card_id:cardId,serial,showcase});
