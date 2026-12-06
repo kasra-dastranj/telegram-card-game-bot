@@ -1,11 +1,11 @@
-"""Private creation, review and export of test periods."""
+"""Private daily dashboard and export for gameplay analytics."""
 
 import json
 from pathlib import Path
 
 from flask import Response, jsonify, request, send_from_directory
 
-from systems.playtest_analytics import PlaytestAnalytics
+from systems.playtest_analytics import CONTINUOUS, PlaytestAnalytics
 
 
 ERRORS = {
@@ -16,6 +16,7 @@ ERRORS = {
     "unregistered_tester": "دست‌کم یک شناسه در بازی ثبت نشده است.",
     "invalid_date": "محدودهٔ تاریخ را بررسی کنید.",
     "period_not_found": "دوره پیدا نشد.",
+    "continuous_period": "ثبت خودکار از این پنل متوقف نمی‌شود.",
     "rate_limit_exceeded": "تعداد درخواست‌ها زیاد است. کمی بعد دوباره امتحان کنید.",
 }
 
@@ -35,17 +36,21 @@ def register_playtest_admin(api):
         return send_from_directory(Path(__file__).parent, "playtests.html")
 
     @api.app.route("/api/playtests", methods=["GET", "POST"])
+    @api.app.route("/api/playtests/overview", methods=["GET"], defaults={"overview": True})
     @api.app.route("/api/playtests/<period>/stop", methods=["POST"])
     @api.app.route("/api/playtests/<period>/export", methods=["GET"])
-    def playtests_action(period=None):
+    def playtests_action(period=None, overview=False):
         try:
             scope = "read" if request.method == "GET" else "write"
             api._arena_admin_actor(scope)
             api._arena_rate_limit("playtests_" + scope, 30)
             if request.method == "GET":
+                first, last = request.args.get("from"), request.args.get("to")
+                if overview:
+                    return jsonify(service.export(CONTINUOUS, first, last, summary_only=True))
                 if period is None:
                     return jsonify(periods=service.list())
-                data = service.export(period, request.args.get("from"), request.args.get("to"))
+                data = service.export(period, first, last)
                 return Response(
                     json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
                     content_type="application/json; charset=utf-8",

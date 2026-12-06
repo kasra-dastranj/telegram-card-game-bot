@@ -1,4 +1,4 @@
-"""Cohort-scoped telemetry. SQLite captures committed gameplay with its original transaction."""
+"""Continuous telemetry and historical cohorts, captured in the gameplay transaction."""
 
 import hashlib
 import hmac
@@ -17,6 +17,8 @@ from systems.progression_config import config_in, enabled_in
 
 
 LOG = logging.getLogger(__name__)
+CONTINUOUS = "all-players"
+OPEN_END = "9999-12-31T23:59:59.999Z"
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 SQL_CONFIG = "(SELECT CAST(value AS INTEGER) FROM economy_state WHERE key='config_version')"
 SQL_V2 = """COALESCE((SELECT json_extract(value_json,'$') FROM foundation_settings
@@ -64,9 +66,24 @@ def ensure_schema(conn):
             mode_revision INTEGER NOT NULL,match_ref TEXT,payload TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS playtest_member_user ON playtest_members(user_id,period_id)",
         "CREATE INDEX IF NOT EXISTS playtest_event_time ON playtest_events(period_id,at,id)",
+        """CREATE INDEX IF NOT EXISTS playtest_event_latest
+           ON playtest_events(period_id,tester,kind,at,id)""",
+        """CREATE INDEX IF NOT EXISTS playtest_event_deck_link ON playtest_events(period_id)
+           WHERE kind='match_stage' AND json_extract(payload,'$._linked_ref') IS NOT NULL""",
+        """CREATE VIEW IF NOT EXISTS playtest_player_baseline AS
+            SELECT p.user_id,json_object(
+                'stats',json_object('coins',COALESCE(p.coins,0),'score',COALESCE(p.total_score,0),
+                    'hearts',p.hearts,'max_hearts',p.max_hearts,'level',COALESCE(g.level,1),
+                    'xp',COALESCE(g.total_xp,0),'tier_points',COALESCE(g.tier_points,0),'tier',g.current_tier),
+                'cards',json((SELECT json_group_array(json_object('card',card_id,'form',rarity,'quantity',quantity))
+                    FROM (SELECT card_id,rarity,quantity FROM player_card_stacks
+                          WHERE user_id=p.user_id ORDER BY card_id,rarity))),
+                'decks',(SELECT COUNT(*) FROM player_decks WHERE player_id=p.user_id)) AS snapshot
+            FROM players p LEFT JOIN player_progression g USING(user_id)""",
     )
     for sql in statements:
         conn.execute(sql)
+    _ensure_continuous(conn)
     ensure_economy_triggers(conn)
     _trigger(conn, "balance", "players", "UPDATE OF coins,total_score,hearts,max_hearts",
              "NEW.user_id", "balance",
@@ -99,6 +116,29 @@ def ensure_schema(conn):
                      'role',CASE WHEN m.user_id={row}.challenger_id THEN 'creator' ELSE 'participant' END)""",
                  condition="NEW.status IS NOT OLD.status" if action.startswith("UPDATE") else "1",
                  ref=f"'fight:'||{row}.fight_id")
+
+
+def _ensure_continuous(conn):
+    """Take a one-time baseline. Database inserts enroll future accounts automatically."""
+    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS playtest_enroll_player AFTER INSERT ON players
+        WHEN NEW.user_id>0 AND EXISTS(SELECT 1 FROM playtest_periods WHERE id='{CONTINUOUS}')
+        BEGIN
+            INSERT INTO playtest_members(period_id,user_id,alias,cohort,baseline)
+            SELECT '{CONTINUOUS}',user_id,printf('P%012d',COALESCE((
+                SELECT CAST(substr(MAX(alias),2) AS INTEGER) FROM playtest_members
+                WHERE period_id='{CONTINUOUS}'),0)+1),'automatic',snapshot
+            FROM playtest_player_baseline WHERE user_id=NEW.user_id
+            ON CONFLICT(period_id,user_id) DO NOTHING;
+        END""")
+    if conn.execute("SELECT 1 FROM playtest_periods WHERE id=?", (CONTINUOUS,)).fetchone():
+        return
+    conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key)
+                    VALUES(?,?,?,?,?,?)""",
+                 (CONTINUOUS, "Continuous analytics", _stamp(datetime.now(timezone.utc)), OPEN_END,
+                  json.dumps(_settings(conn)), uuid.uuid4().hex))
+    conn.execute("""INSERT INTO playtest_members(period_id,user_id,alias,cohort,baseline)
+        SELECT ?,user_id,printf('P%012d',row_number() OVER (ORDER BY random())),'automatic',snapshot
+        FROM playtest_player_baseline WHERE user_id>0""", (CONTINUOUS,))
 
 
 def ensure_economy_triggers(conn):
@@ -200,17 +240,10 @@ def _stamp(value):
 
 
 def _baseline(conn, user):
-    player = conn.execute("""SELECT COALESCE(p.coins,0) coins, COALESCE(p.total_score,0) score,
-        p.hearts,p.max_hearts,COALESCE(g.level,1) level,COALESCE(g.total_xp,0) xp,
-        COALESCE(g.tier_points,0) tier_points,g.current_tier tier
-        FROM players p LEFT JOIN player_progression g USING(user_id) WHERE p.user_id=?""", (user,)).fetchone()
-    if player is None:
+    row = conn.execute("SELECT snapshot FROM playtest_player_baseline WHERE user_id=?", (user,)).fetchone()
+    if row is None:
         raise ValueError("unregistered_tester")
-    cards = [dict(row) for row in conn.execute(
-        "SELECT card_id AS card,rarity AS form,quantity FROM player_card_stacks WHERE user_id=? ORDER BY card,form",
-        (user,))]
-    decks = conn.execute("SELECT COUNT(*) FROM player_decks WHERE player_id=?", (user,)).fetchone()[0]
-    return {"stats": dict(player), "cards": cards, "decks": decks}
+    return row[0]
 
 
 def _settings(conn):
@@ -260,7 +293,7 @@ class PlaytestAnalytics:
             for index, member in enumerate(testers, 1):
                 user = member["user_id"]
                 conn.execute("INSERT INTO playtest_members VALUES(?,?,?,?,?)",
-                             (period, user, f"T{index:02}", member["cohort"], json.dumps(_baseline(conn, user))))
+                             (period, user, f"T{index:02}", member["cohort"], _baseline(conn, user)))
         return period
 
     def list(self):
@@ -269,10 +302,12 @@ class PlaytestAnalytics:
                 CASE WHEN stopped_at IS NULL AND {NOW} < ends_at THEN 'active' ELSE 'closed' END status,
                 (SELECT COUNT(*) FROM playtest_members WHERE period_id=p.id) testers,
                 (SELECT COUNT(*) FROM playtest_events WHERE period_id=p.id) events
-                FROM playtest_periods p ORDER BY started_at DESC,id""")
+                FROM playtest_periods p WHERE id!=? ORDER BY started_at DESC,id""", (CONTINUOUS,))
             return [dict(row) for row in rows]
 
     def stop(self, period):
+        if period == CONTINUOUS:
+            raise ValueError("continuous_period")
         with closing(self._connect()) as conn, conn:
             updated = conn.execute(f"""UPDATE playtest_periods
                 SET stopped_at=COALESCE(stopped_at,MIN(
@@ -280,7 +315,7 @@ class PlaytestAnalytics:
             if not updated.rowcount:
                 raise LookupError("period_not_found")
 
-    def export(self, period, first_day=None, last_day=None):
+    def export(self, period, first_day=None, last_day=None, *, summary_only=False):
         zone = ZoneInfo("Asia/Tehran")
         for value in (first_day, last_day):
             if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
@@ -294,11 +329,11 @@ class PlaytestAnalytics:
             row = conn.execute("SELECT * FROM playtest_periods WHERE id=?", (period,)).fetchone()
             if not row:
                 raise LookupError("period_not_found")
-            members = {member["alias"]: {"tester": member["alias"], "cohort": member["cohort"],
-                                         "initial": json.loads(member["baseline"])}
-                       for member in conn.execute("""SELECT alias,cohort,baseline FROM playtest_members
-                                                    WHERE period_id=? ORDER BY alias""", (period,))}
+            continuous = period == CONTINUOUS
             now = datetime.now(timezone.utc) + timedelta(milliseconds=1)
+            today = now.astimezone(zone).date()
+            if continuous and not first and not last:
+                first = today - timedelta(days=29)
             end = min(row["stopped_at"] or row["ends_at"], _stamp(now))
             start = row["started_at"]
             if first:
@@ -306,19 +341,47 @@ class PlaytestAnalytics:
             if last:
                 midnight = datetime.combine(last, time.max, zone).astimezone(timezone.utc)
                 end = min(end, _stamp(midnight + timedelta(microseconds=1)))
-            opening = {alias: {**member["initial"]["stats"], "decks": member["initial"]["decks"]}
-                       for alias, member in members.items()}
-            for event in conn.execute("""SELECT tester,kind,payload FROM playtest_events
-                   WHERE period_id=? AND at<? AND at<? AND kind IN ('balance','progress','deck') ORDER BY at,id""",
-                   (period, start, end)):
-                _apply_state(opening[event["tester"]], event["kind"], json.loads(event["payload"]))
+            window = {"start_inclusive": start, "end_exclusive": end}
             links = dict(conn.execute("""SELECT DISTINCT json_extract(payload,'$._linked_ref'),match_ref
                 FROM playtest_events WHERE period_id=? AND kind='match_stage'
                 AND json_extract(payload,'$._linked_ref') IS NOT NULL""", (period,)))
             export_key = bytes.fromhex(row["export_key"])
-            data = [self._export_event(event, export_key, zone, links) for event in conn.execute(
+            events = (self._export_event(event, export_key, zone, links) for event in conn.execute(
                 """SELECT id,tester,at,kind,config_version,economy_v2,mode_revision,match_ref,payload FROM playtest_events
-                   WHERE period_id=? AND at>=? AND at<? ORDER BY at,id""", (period, start, end))]
+                   WHERE period_id=? AND at>=? AND at<? ORDER BY at,id""", (period, start, end)))
+            if summary_only:
+                summary = _summarize(events)
+                start_day = _local_day(row["started_at"], zone)
+                days = {item["day"]: item for item in summary["by_day"]}
+                daily = []
+                day = max(date.fromisoformat(start_day), first or date.fromisoformat(start_day))
+                until = min(today, last or today)
+                while day <= until:
+                    name = day.isoformat()
+                    daily.append(days.get(name, {"day": name, "active_players": 0, "finished_matches": 0,
+                                                 "coins_in": 0, "coins_out": 0, "events": 0}))
+                    day += timedelta(days=1)
+                return {"scope": "all_players", "started_at": row["started_at"], "started_day": start_day,
+                        "today": today.isoformat(),
+                        "suggested_from": (today - timedelta(days=29)).isoformat(), "window": window,
+                        "event_count": summary["event_count"], "active_players": summary["active_players"],
+                        "finished_matches": summary["finished_matches"], "by_day": daily}
+            data = list(events)
+            seen = {event["tester"] for event in data}
+            members = {member["alias"]: {"tester": member["alias"], "cohort": member["cohort"],
+                                         "initial": json.loads(member["baseline"])}
+                       for member in conn.execute("""SELECT alias,cohort,baseline FROM playtest_members
+                                                    WHERE period_id=? ORDER BY alias""", (period,))
+                       if not continuous or member["alias"] in seen}
+            opening = {alias: {**member["initial"]["stats"], "decks": member["initial"]["decks"]}
+                       for alias, member in members.items()}
+            for alias, values in opening.items():
+                for kind in ("balance", "progress", "deck"):
+                    prior = conn.execute("""SELECT payload FROM playtest_events
+                        WHERE period_id=? AND tester=? AND kind=? AND at<?
+                        ORDER BY at DESC,id DESC LIMIT 1""", (period, alias, kind, min(start,end))).fetchone()
+                    if prior:
+                        _apply_state(values, kind, json.loads(prior[0]))
             settings = json.loads(row["settings"])
             versions = {settings["economy_version"]}
             versions.update(event["settings_version"] for event in data)
@@ -326,9 +389,10 @@ class PlaytestAnalytics:
             configurations = {version: _economy_rules(config_in(conn, version)[1])
                               for version in sorted(v for v in versions if v is not None)}
         return {"schema_version": 1, "period_id": period, "timezone": "Asia/Tehran",
-                "period_start_utc": row["started_at"], "scheduled_end_utc": row["ends_at"],
+                "scope": "all_players" if continuous else "test_period",
+                "period_start_utc": row["started_at"], "scheduled_end_utc": None if continuous else row["ends_at"],
                 "closed_at_utc": row["stopped_at"],
-                "window": {"start_inclusive": start, "end_exclusive": end},
+                "window": window,
                 "initial_settings": settings, "economy_versions": configurations,
                 "testers": list(members.values()), "summary": _summarize(data, opening), "events": data}
 
@@ -343,7 +407,7 @@ class PlaytestAnalytics:
                 details["round"] = int(number)
                 ref = parent
         event = {"id": row["id"], "tester": row["tester"], "at_utc": row["at"],
-                 "day_tehran": datetime.fromisoformat(row["at"].replace("Z", "+00:00")).astimezone(zone).date().isoformat(),
+                 "day_tehran": _local_day(row["at"], zone),
                  "kind": row["kind"], "settings_version": row["config_version"],
                  "economy_v2": bool(row["economy_v2"]), "mode_revision": row["mode_revision"],
                  "data": {key: value for key, value in details.items() if value is not None}}
@@ -360,6 +424,10 @@ def _economy_rules(config):
             "ability_shop", "upgrade", "sell", "leaderboard") if key in config}
 
 
+def _local_day(stamp, zone):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(zone).date().isoformat()
+
+
 def _apply_state(state, kind, data):
     if kind == "balance":
         state.update((key, value) for key, value in data.items() if key != "coin_delta")
@@ -369,16 +437,20 @@ def _apply_state(state, kind, data):
         state["decks"] = data["count"]
 
 
-def _summarize(events, opening):
+def _summarize(events, opening=None):
     days, money = defaultdict(Counter), defaultdict(Counter)
     kinds, funnel, outcomes, blocked = Counter(), set(), set(), Counter()
-    active = {alias: set() for alias in opening}
-    latest = {alias: state.copy() for alias, state in opening.items()}
+    active = defaultdict(set, {alias: set() for alias in (opening or {})})
+    latest = {alias: state.copy() for alias, state in (opening or {}).items()}
+    daily_players, daily_finishes = defaultdict(set), defaultdict(set)
+    finished_matches = set()
     for event in events:
         kind, data, who, day = event["kind"], event["data"], event["tester"], event["day_tehran"]
         kinds[kind] += 1
+        days[day]["events"] += 1
         days[day][kind] += 1
-        _apply_state(latest[who], kind, data)
+        if who in latest:
+            _apply_state(latest[who], kind, data)
         if (kind in {"gameplay", "deck", "blocked_action", "shop_quote"}
                 or kind == "match_status" and (data["status"] == "waiting"
                     or data["status"] == "accepted" and data["role"] == "participant")
@@ -386,10 +458,17 @@ def _summarize(events, opening):
                 or kind == "reward" and data["source"] not in MANUAL_SOURCES
                 and data["type"] not in {"daily_refill", "level_up", "leaderboard_settlement"}):
             active[who].add(day)
+            daily_players[day].add(who)
+        if event.get("match") and (kind == "match_result"
+                or kind == "gameplay" and data.get("type") == "match"
+                or kind in {"match_status", "fight_stage"} and data.get("status") == "completed"):
+            finished_matches.add(event["match"])
+            daily_finishes[day].add(event["match"])
         if kind == "reward":
             total = money[(data["source"], data["type"])]
-            total.update({"events": 1, "coins_in": max(0, data["coins"]),
-                          "coins_out": max(0, -data["coins"]), "xp": data["xp"]})
+            coins_in, coins_out = max(0, data["coins"]), max(0, -data["coins"])
+            total.update({"events": 1, "coins_in": coins_in, "coins_out": coins_out, "xp": data["xp"]})
+            days[day].update({"coins_in": coins_in, "coins_out": coins_out})
         if kind == "match_status":
             funnel.add((data["mode"], data["status"], event["match"]))
         if kind == "match_result" and data.get("forfeit"):
@@ -398,11 +477,14 @@ def _summarize(events, opening):
             blocked[(data["surface"], data["action"], data["reason"])] += 1
     stages = Counter((mode, stage) for mode, stage, _ in funnel)
     forfeits = Counter(mode for mode, _ in outcomes)
-    return {"event_count": len(events), "by_kind": dict(kinds),
+    return {"event_count": sum(kinds.values()), "by_kind": dict(kinds),
+            "active_players": sum(bool(value) for value in active.values()), "finished_matches": len(finished_matches),
             "active_days": {alias: sorted(days) for alias, days in active.items()},
             "tester_states": [{"tester": alias, "opening": opening[alias], "latest": latest[alias]}
-                              for alias in opening],
-            "by_day": [{"day": day, **counts} for day, counts in sorted(days.items())],
+                              for alias in (opening or {})],
+            "by_day": [{"day": day, "coins_in": counts["coins_in"], "coins_out": counts["coins_out"],
+                        "active_players": len(daily_players[day]), "finished_matches": len(daily_finishes[day]),
+                        **counts} for day, counts in sorted(days.items())],
             "unique_requests_by_status": [{"mode": mode, "status": stage, "requests": count}
                                           for (mode, stage), count in sorted(stages.items())],
             "forfeits_by_mode": dict(forfeits),

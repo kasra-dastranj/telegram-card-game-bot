@@ -11,7 +11,7 @@ from migrations.migrate_playtest_analytics import apply_migration
 from systems.card_inventory_system import CardInventorySystem
 from systems.game_mode_system import GameModeSystem
 from systems.objectives import emit_in
-from systems.playtest_analytics import PlaytestAnalytics, note_failure
+from systems.playtest_analytics import CONTINUOUS, PlaytestAnalytics, note_failure
 from systems.reward_ledger import record_in
 from web.web_api import WebAPI
 
@@ -189,3 +189,51 @@ def test_admin_panel_privacy_and_atomic_validation(scene, monkeypatch):
     assert client.get(f"/api/playtests/{key}/export?from=2026-99-99", headers=headers).status_code == 400
     assert client.post(f"/api/playtests/{key}/stop", headers=headers).status_code == 200
     assert analytics.list()[0]["status"] == "closed"
+
+
+def test_continuous_dashboard_and_export_include_players_without_manual_enrollment(scene, monkeypatch):
+    db, modes, analytics = scene
+    newcomer = 456789301
+    db.get_or_create_player(newcomer, username="new-account-must-stay-private")
+    with closing(modes._connect()) as conn, conn:
+        emit_in(conn, "shared-match", 123456701, "match", {"mode": "quick", "result": "win"})
+        emit_in(conn, "shared-match", newcomer, "match", {"mode": "quick", "result": "loss"})
+        record_in(conn, "match:shared-match", 123456701, "quick", "match", {}, {}, 1, coins=25)
+        conn.execute("UPDATE players SET coins=25 WHERE user_id=?", (123456701,))
+    monkeypatch.setenv("ARENA_ADMIN_TOKEN", "playtest-test-token")
+    headers = {"X-Admin-Token": "playtest-test-token"}
+    client = WebAPI(db).app.test_client()
+    assert client.get("/api/playtests/overview").status_code == 403
+    overview = client.get("/api/playtests/overview", headers=headers).json
+    assert overview["scope"] == "all_players"
+    assert overview["active_players"] == 2 and overview["finished_matches"] == 1
+    assert len(overview["by_day"]) == 1
+    day = overview["by_day"][0]
+    assert day["active_players"] == 2 and day["finished_matches"] == 1 and day["coins_in"] == 25
+    export = client.get(f"/api/playtests/{CONTINUOUS}/export?from={day['day']}", headers=headers)
+    assert export.status_code == 200
+    payload = export.json
+    assert payload["scope"] == "all_players" and payload["scheduled_end_utc"] is None
+    played = {e["tester"] for e in payload["events"] if e["kind"] == "gameplay"}
+    assert len(played) == 2 and all(alias.startswith("P") for alias in played)
+    assert "456789301" not in export.get_data(as_text=True)
+    assert "new-account-must-stay-private" not in export.get_data(as_text=True)
+    assert client.post(f"/api/playtests/{CONTINUOUS}/stop", headers=headers).status_code == 400
+    assert analytics.list() == []
+
+
+def test_continuous_migration_enrolls_existing_positive_accounts_once(scene):
+    db, _, analytics = scene
+    with closing(sqlite3.connect(db.db_path)) as conn, conn:
+        conn.execute("DELETE FROM playtest_events WHERE period_id=?", (CONTINUOUS,))
+        conn.execute("DELETE FROM playtest_members WHERE period_id=?", (CONTINUOUS,))
+        conn.execute("DELETE FROM playtest_periods WHERE id=?", (CONTINUOUS,))
+        conn.execute("UPDATE players SET coins=125 WHERE user_id=123456701")
+        conn.execute("INSERT INTO players(user_id,created_at) VALUES(-1,'fixture')")
+    apply_migration(db.db_path)
+    apply_migration(db.db_path)
+    with closing(sqlite3.connect(db.db_path)) as conn, conn:
+        assert conn.execute("SELECT COUNT(*) FROM playtest_periods WHERE id=?", (CONTINUOUS,)).fetchone() == (1,)
+        assert conn.execute("SELECT COUNT(*) FROM playtest_members WHERE period_id=?", (CONTINUOUS,)).fetchone() == (3,)
+        emit_in(conn, "first-observed-match", 123456701, "match", {"result": "win"})
+    assert analytics.export(CONTINUOUS)["testers"][0]["initial"]["stats"]["coins"] == 125
