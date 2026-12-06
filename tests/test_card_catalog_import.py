@@ -293,6 +293,7 @@ def test_historical_101_identity_preview(tmp_path):
 
 def test_mission_history_survives_replacement_without_rewriting_ledger(game, tmp_path):
     from datetime import datetime, timedelta, timezone
+    from systems.objectives import captured_card_in, freeze_card_in
     from systems.progression_missions import save_mission_in, ProgressionMissions
     from systems.reward_ledger import record_in
     mission = dict(mission_id='keep-progress', title='Old mission', description='Old mission',
@@ -300,6 +301,9 @@ def test_mission_history_survives_replacement_without_rewriting_ledger(game, tmp
                    filters={'card_id': 'removed', 'trait': 'mage'}, eligibility={},
                    xp_reward=1, coin_reward=1, repeat_policy='once')
     with closing(connect(game)) as conn, conn:
+        freeze_card_in(conn, 'old-match', 1, 'removed')
+        captured = captured_card_in(conn, 'old-match', 1, 'removed')
+        assert captured['rarity'] == 'normal'
         save_mission_in(conn, mission, 'owner')
         version, config = config_in(conn)
         record_in(conn, 'old-match', 1, 'match', 'match',
@@ -309,6 +313,8 @@ def test_mission_history_survives_replacement_without_rewriting_ledger(game, tmp
         assert ProgressionMissions.progress_in(conn, 1, mission, config)['current_progress'] == 1
     install(game, tmp_path)
     with closing(connect(game)) as conn, conn:
+        assert conn.execute("SELECT 1 FROM cards WHERE card_id='removed'").fetchone() is None
+        assert captured_card_in(conn, 'old-match', 1, 'removed') == captured
         mission = json.loads(conn.execute("SELECT definition_json FROM economy_missions WHERE mission_id='keep-progress'").fetchone()[0])
         version, config = config_in(conn)
         assert ProgressionMissions.progress_in(conn, 1, mission, config)['current_progress'] == 1
