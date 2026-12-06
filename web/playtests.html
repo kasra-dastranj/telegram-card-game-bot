@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دوره‌های تست TelBattle</title>
+<style>
+  :root { color-scheme: dark; --page:#111722; --surface:#182231; --line:#40506a;
+          --ink:#f4f6fb; --muted:#b8c5d9; --accent:#b4d2ff; --danger:#ffd1ca; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:1rem/1.65 system-ui,Tahoma,sans-serif; }
+  main { width:min(100% - 2rem,58rem); margin:1.75rem auto; }
+  a { color:var(--accent); }
+  h1 { margin:.4rem 0 1.2rem; font-size:clamp(1.55rem,4vw,2.1rem); }
+  h2 { margin:0 0 .75rem; font-size:1.25rem; }
+  section { border:1px solid var(--line); background:var(--surface); border-radius:.8rem; padding:1rem; margin-block:1rem; }
+  form, .fields, .actions { display:flex; flex-wrap:wrap; gap:.75rem; align-items:end; }
+  .field { display:grid; gap:.3rem; flex:1 1 13rem; min-width:0; }
+  label { font-weight:650; }
+  input, textarea, button { font:inherit; border:1px solid var(--line); border-radius:.5rem;
+      padding:.5rem .75rem; min-height:44px; }
+  input, textarea { width:100%; background:var(--page); color:var(--ink); }
+  textarea { resize:vertical; }
+  button { background:var(--accent); color:#101b2c; font-weight:700; cursor:pointer; }
+  button.secondary { background:var(--surface); color:var(--accent); }
+  button.stop { background:var(--surface); color:var(--danger); }
+  button:disabled { opacity:.62; cursor:wait; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+  .muted, time { color:var(--muted); }
+  .period { border-block-start:1px solid var(--line); padding-block:.85rem; }
+  .period h3 { margin:0 0 .2rem; overflow-wrap:anywhere; }
+  .period p { margin:.2rem 0 .65rem; }
+  #status { min-height:1.65rem; }
+  #status[data-error="true"] { color:var(--danger); }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">مدیریت بازی</a>
+  <h1>دوره‌های تست بازی</h1>
+  <section aria-label="ورود مدیریت">
+    <form id="connect">
+      <div class="field"><label for="token">توکن مدیریت</label>
+        <input id="token" type="password" dir="ltr" autocomplete="off" required></div>
+      <button>اتصال به پنل</button>
+    </form>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="workspace" hidden>
+    <section>
+      <h2>شروع دوره</h2>
+      <p class="muted" id="member-hint">شناسهٔ عددی حساب‌های ثبت‌شده در بازی را وارد کنید. هر شناسه را در یک خط بگذارید.</p>
+      <form id="start">
+        <div class="field"><label for="title">نام دوره</label><input id="title" maxlength="100" required></div>
+        <div class="field"><label for="days">مدت ثبت به روز</label>
+          <input id="days" type="number" min="1" max="366" value="30" required></div>
+        <div class="field"><label for="fresh">حساب‌های تازه</label>
+          <textarea id="fresh" rows="3" dir="ltr" inputmode="numeric" aria-describedby="member-hint"></textarea></div>
+        <div class="field"><label for="prepared">حساب‌های آماده</label>
+          <textarea id="prepared" rows="3" dir="ltr" inputmode="numeric" aria-describedby="member-hint"></textarea></div>
+        <button>شروع ثبت داده</button>
+      </form>
+    </section>
+    <section>
+      <h2>دوره‌ها و خروجی تحلیل</h2>
+      <form id="dates">
+        <div class="field"><label for="from">از تاریخ میلادی</label><input id="from" type="date" dir="ltr"></div>
+        <div class="field"><label for="to">تا تاریخ میلادی</label><input id="to" type="date" dir="ltr"></div>
+        <button type="submit" class="secondary">به‌روزرسانی فهرست</button>
+      </form>
+      <p class="muted">محدودهٔ خالی یعنی کل دوره. روزها به وقت تهران حساب می‌شوند.</p>
+      <div id="periods"></div>
+    </section>
+  </div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const numbers = new Intl.NumberFormat('fa-IR');
+  const dates = new Intl.DateTimeFormat('fa-IR', {dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Tehran'});
+  const base = 'api/playtests';
+  let token = '';
+
+  function status(message, error = false) {
+    byId('status').textContent = message;
+    byId('status').dataset.error = error;
+  }
+  async function send(path, options = {}) {
+    const response = await fetch(path, {...options, cache:'no-store',
+      headers:{'X-Admin-Token':token, ...options.headers}});
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || 'درخواست انجام نشد.');
+    }
+    return response;
+  }
+  async function run(button, action) {
+    button.disabled = true;
+    status('در حال انجام…');
+    try { await action(); }
+    catch (error) { status(error.message, true); }
+    finally { button.disabled = false; }
+  }
+  function button(label, type, action) {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = type;
+    node.textContent = label;
+    node.addEventListener('click', () => run(node, action));
+    return node;
+  }
+  async function download(period) {
+    if (!byId('dates').reportValidity()) return;
+    const query = new URLSearchParams();
+    for (const key of ['from', 'to']) {
+      const value = byId(key).value;
+      if (value) query.set(key, value);
+    }
+    const response = await send(base + '/' + period.id + '/export?' + query);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = 'telbattle-playtest-' + period.id + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+    status('فایل JSON آماده شد.');
+  }
+  async function reload() {
+    const {periods} = await (await send(base)).json();
+    const list = byId('periods');
+    list.replaceChildren();
+    if (!periods.length) list.textContent = 'هنوز دوره‌ای شروع نشده است.';
+    for (const period of periods) {
+      const item = document.createElement('article');
+      item.className = 'period';
+      const name = document.createElement('h3');
+      name.textContent = period.title;
+      const state = document.createElement('p');
+      state.textContent = (period.status === 'active' ? 'در حال ثبت' : 'پایان‌یافته') + ' · ' +
+        numbers.format(period.testers) + ' تستر · ' + numbers.format(period.events) + ' رویداد';
+      const range = document.createElement('p');
+      range.className = 'muted';
+      range.textContent = dates.format(new Date(period.started_at)) + ' تا ' +
+        dates.format(new Date(period.stopped_at || period.ends_at));
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      actions.append(button('دانلود JSON', 'secondary', () => download(period)));
+      if (period.status === 'active') {
+        actions.append(button('پایان ثبت', 'stop', async () => {
+          if (!window.confirm('ثبت فعالیت‌های تازه برای این دوره پایان یابد؟')) { status(''); return; }
+          await send(base + '/' + period.id + '/stop', {method:'POST'});
+          await reload();
+          status('ثبت رویدادهای تازه برای این دوره پایان یافت.');
+        }));
+      }
+      item.append(name,state,range,actions);
+      list.append(item);
+    }
+    byId('workspace').hidden = false;
+  }
+  function testers() {
+    return ['fresh', 'prepared'].flatMap(cohort => byId(cohort).value.trim().split(/[\s,،]+/u)
+      .filter(Boolean).map(value => {
+        const ascii = value.replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
+          .replace(/[٠-٩]/g, digit => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
+        if (!/^[0-9]+$/.test(ascii) || !Number.isSafeInteger(Number(ascii)) || Number(ascii) < 1) {
+          throw new Error('شناسهٔ تستر باید عددی باشد.');
+        }
+        return {user_id:Number(ascii), cohort};
+      }));
+  }
+  byId('connect').addEventListener('submit', event => {
+    event.preventDefault();
+    token = byId('token').value.trim();
+    byId('token').value = '';
+    byId('workspace').hidden = true;
+    run(event.submitter, async () => { await reload(); status(''); });
+  });
+  byId('dates').addEventListener('submit', event => {
+    event.preventDefault();
+    run(event.submitter, async () => { await reload(); status('فهرست به‌روز شد.'); });
+  });
+  byId('start').addEventListener('submit', event => {
+    event.preventDefault();
+    run(event.submitter, async () => {
+      const data = {title:byId('title').value, days:Number(byId('days').value), testers:testers()};
+      await send(base, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+      for (const id of ['title','fresh','prepared']) byId(id).value = '';
+      await reload();
+      status('ثبت داده برای دوره شروع شد.');
+    });
+  });
+</script>
+</body>
+</html>

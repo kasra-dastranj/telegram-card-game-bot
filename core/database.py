@@ -503,6 +503,8 @@ class DatabaseManager:
         ensure_broadcast_schema(conn)
         from systems.avatar_cosmetics import ensure_in as ensure_avatar_cosmetics
         ensure_avatar_cosmetics(conn)
+        from systems.playtest_analytics import ensure_schema as ensure_playtest_schema
+        ensure_playtest_schema(conn)
         conn.commit()
         conn.close()
         logger.info("Database initialized successfully")
