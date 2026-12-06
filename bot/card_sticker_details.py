@@ -55,11 +55,12 @@ async def handle(bot, update, context):
     if base and base.origin == 'official':
         card = bot.db.get_card_by_id_for_rarity(card_id, rarity)
     elif base and base.origin == 'custom':
-        # A forwarded/private custom sticker does not grant access to its record.
-        message = getattr(query, 'message', None)
-        if message and message.chat_id == query.from_user.id:
-            from systems.card_collection import custom_owned_card
-            owned = custom_owned_card(bot.db, query.from_user.id, card_id)
-            if owned and owned.rarity.value == rarity:
-                card = owned
+        # Like official cards, a shown custom card's four base stats are public.
+        # Inline callbacks have inline_message_id rather than query.message.
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(bot.db.db_path)) as conn:
+            active = conn.execute("SELECT 1 FROM custom_definitions WHERE card_id=? AND status='active'", (card_id,)).fetchone()
+        if active and base.rarity.value == rarity:
+            card = base
     await query.answer(details(card) if card else unavailable, show_alert=True)

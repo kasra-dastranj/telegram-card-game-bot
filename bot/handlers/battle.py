@@ -309,6 +309,13 @@ class BattleHandlersMixin:
 
     async def _get_inline_card_photo_file_id(self, context, user_id: int, card) -> Optional[str]:
         """Get or lazily upload/cache a Telegram photo file_id for inline results."""
+        if getattr(card, 'origin', 'official') == 'custom':
+            from bot.inline_card_media import file_id
+            try:
+                return await file_id(self, context, user_id, card, 'photo')
+            except Exception:
+                logger.warning('Failed to cache private inline card photo')
+                return None
         rarity = str(getattr(getattr(card, "rarity", None), "value", getattr(card, "rarity", "normal")))
         cached = self.db.get_card_variant_media_file_id(card.card_id, rarity, "photo")
         if cached:
@@ -345,38 +352,10 @@ class BattleHandlersMixin:
             return None
 
     async def _get_inline_card_sticker_file_id(self, context, user_id: int, card) -> Optional[str]:
-        """Get or lazily upload/cache a Telegram sticker file_id for inline results."""
-        if getattr(card, 'origin', 'official') == 'custom':
-            return None
-        rarity = str(getattr(getattr(card, "rarity", None), "value", getattr(card, "rarity", "normal")))
-        cached = self.db.get_card_variant_media_file_id(card.card_id, rarity, "sticker")
-        if cached:
-            return cached
-
-        sticker_path = self._resolve_card_sticker_path(card)
-        if not sticker_path:
-            return None
-
+        """Use the same exact-form sticker renderer as direct card delivery."""
+        from bot.inline_card_media import file_id
         try:
-            cache_chat_id = (
-                self.config.get('image_settings', {}).get('inline_cache_chat_id')
-                or (self.admin_ids[0] if getattr(self, 'admin_ids', None) else user_id)
-                or user_id
-            )
-            with open(sticker_path, 'rb') as sticker:
-                msg = await context.bot.send_sticker(
-                    chat_id=cache_chat_id,
-                    sticker=sticker,
-                    disable_notification=True,
-                )
-            file_id = msg.sticker.file_id if msg.sticker else None
-            if file_id:
-                self.db.set_card_variant_media_file_id(card.card_id, rarity, file_id, "sticker")
-            try:
-                await context.bot.delete_message(chat_id=cache_chat_id, message_id=msg.message_id)
-            except Exception:
-                pass
-            return file_id
+            return await file_id(self, context, user_id, card)
         except Exception as e:
             logger.warning(f"Failed to cache inline sticker for {card.name}: {e}")
             return None
