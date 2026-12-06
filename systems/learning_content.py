@@ -53,6 +53,11 @@ def read(db):
     for item in result['entries']:
         if item['id'] == 'deck':
             item['text'] = item['text'].replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT)
+            from systems.deck_scoring import read as scoring_read,defaults as scoring_defaults,summary
+            rules=scoring_read(db)
+            if rules!=scoring_defaults():
+                item['text']=item['text'].replace(DECK_BONUS_TEXT,summary(rules)).replace('تعداد برد راند × ۵',f"تعداد برد راند × {rules['round_win']}")
+                if summary(rules) not in item['text']:item['text']+='\n\n'+summary(rules)
     return result
 
 

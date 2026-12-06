@@ -270,11 +270,21 @@ class BasicHandlersMixin:
         # Level & XP
         level = prog['level']
         total_xp = prog['total_xp']
+        from systems.level_program import active_in as level_program_in
+        import sqlite3
+        with sqlite3.connect(self.db.db_path) as level_conn:
+            program=level_program_in(level_conn)
+            if program:
+                from systems.progression_config import config_in
+                _,level_rules=config_in(level_conn)
         tier = prog['current_tier']
         tp = prog['tier_points']
 
         if level < 30:
             cur_lv, xp_in, xp_needed = LevelSystem.get_xp_progress(total_xp)
+            if program:
+                xp_in=max(0,total_xp-level_rules['level_thresholds'][level-1])
+                xp_needed=level_rules['level_thresholds'][level]-min(total_xp,level_rules['level_thresholds'][level-1])
             xp_bar = format_xp_bar(xp_in, xp_needed)
             xp_text = f"{xp_bar} ({ratio(xp_in, xp_needed)})"
         else:

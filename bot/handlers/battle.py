@@ -1421,15 +1421,17 @@ class BattleHandlersMixin:
 
         game_over = current_round >= 3
         if game_over:
+            from systems.deck_scoring import frozen_in as deck_scoring_in
+            scoring=deck_scoring_in(conn,"fight:"+fight_id);round_points=scoring["round_win"]
             deck_state = self.db.get_battle_deck_state(fight_id)
             ch_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("challenger_deck_cards", []), user_id=ch_id
+                deck_state.get("challenger_deck_cards", []), user_id=ch_id,rules=scoring
             )
             op_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("opponent_deck_cards", []), user_id=op_id
+                deck_state.get("opponent_deck_cards", []), user_id=op_id,rules=scoring
             )
-            ch_points = ch_rounds_won * 5 + ch_synergy["score"]
-            op_points = op_rounds_won * 5 + op_synergy["score"]
+            ch_points = ch_rounds_won * round_points + ch_synergy["score"]
+            op_points = op_rounds_won * round_points + op_synergy["score"]
             cursor.execute(
                 """UPDATE battle_states SET status='settling',
                           challenger_rounds_won=?, opponent_rounds_won=?,
@@ -1447,9 +1449,9 @@ class BattleHandlersMixin:
             op_bonus = "، ".join(op_synergy["reasons"]) or "بدون بونس"
             score_text = (
                 f"\n\n🧩 امتیاز ساخت دک\n"
-                f"{ch_name}: {ch_rounds_won * 5} + {ch_synergy['score']} = {ch_points}\n"
+                f"{ch_name}: {ch_rounds_won * round_points} + {ch_synergy['score']} = {ch_points}\n"
                 f"   {ch_bonus}\n"
-                f"{op_name}: {op_rounds_won * 5} + {op_synergy['score']} = {op_points}\n"
+                f"{op_name}: {op_rounds_won * round_points} + {op_synergy['score']} = {op_points}\n"
                 f"   {op_bonus}"
             )
             fight = self.db.get_fight_by_id(fight_id)
@@ -1471,9 +1473,9 @@ class BattleHandlersMixin:
                     + score_text
                 ),
                 deck_totals={
-                    str(ch_id): {'base': ch_rounds_won * 5, 'bonus': ch_synergy['score'],
+                    str(ch_id): {'base': ch_rounds_won * round_points, 'bonus': ch_synergy['score'],
                                  'total': ch_points, 'reasons': ch_synergy['reasons']},
-                    str(op_id): {'base': op_rounds_won * 5, 'bonus': op_synergy['score'],
+                    str(op_id): {'base': op_rounds_won * round_points, 'bonus': op_synergy['score'],
                                  'total': op_points, 'reasons': op_synergy['reasons']},
                 },
             )
@@ -1876,12 +1878,14 @@ class BattleHandlersMixin:
             return
 
         loser_name = self._battle_player_name(loser_id, "Player")
-        ch_points = ch_wins * 5
-        op_points = op_wins * 5
+        from systems.deck_scoring import read as deck_scoring_read
+        round_points=deck_scoring_read(self.db,"fight:"+fight_id)["round_win"]
+        ch_points = ch_wins * round_points
+        op_points = op_wins * round_points
         if expected_role == "challenger":
-            op_points = max(op_points, ch_points + 5)
+            op_points = max(op_points, ch_points + max(1,round_points))
         else:
-            ch_points = max(ch_points, op_points + 5)
+            ch_points = max(ch_points, op_points + max(1,round_points))
         await self._finalize_3round_battle(
             context, fight_id, fight, ch_card, op_card,
             winner_id, loser_id, result_type,
