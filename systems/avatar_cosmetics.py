@@ -23,6 +23,8 @@ _cache, _lock = OrderedDict(), Lock()
 
 
 def ensure_in(conn):
+    from systems.cosmetic_access import ensure_in as ensure_access
+    ensure_access(conn)
     faces.ensure_in(conn)
     conn.execute('''CREATE TABLE IF NOT EXISTS avatar_face_metadata (
         card_id TEXT NOT NULL,rarity TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'legacy',
@@ -147,6 +149,8 @@ def save_item(db, actor, data):
     if not isinstance(data, dict):
         raise ValueError('فرم معتبر نیست.')
     key = data.get('item_id')
+    if 'access_mode' in data:
+        data=dict(data,free=data['access_mode']=='free',for_sale=data['access_mode'] in ('shop','both'),price=data.get('price',0) if data['access_mode'] in ('shop','both') else 0)
     if not isinstance(key, str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', key):
         raise ValueError('شناسه را با حروف کوچک انگلیسی، عدد و خط تیره بنویس.')
     with closing(sqlite3.connect(db.db_path)) as conn, conn:
@@ -195,6 +199,9 @@ def save_item(db, actor, data):
             free=excluded.free,enabled=excluded.enabled,for_sale=excluded.for_sale,
             sort_order=excluded.sort_order,filename=excluded.filename,mask_filename=excluded.mask_filename,
             geometry=excluded.geometry,color=excluded.color,revision=excluded.revision''', new)
+        if 'access_mode' in data:
+            from systems.cosmetic_access import save_in as save_access
+            save_access(conn,key,data['access_mode'],new['price'])
         if new['free']:
             conn.execute('''INSERT OR IGNORE INTO player_avatar_items(user_id,item_id,source)
                 SELECT user_id,?,'free' FROM players''', (key,))
@@ -207,6 +214,8 @@ def set_defaults(db, actor, data):
         conn.row_factory = sqlite3.Row
         conn.execute('BEGIN IMMEDIATE')
         if 'face' in data:
+            from systems.cosmetic_access import policy_in
+            if policy_in(conn,'face:'+str(data['face']))['mode']!='free':raise ValueError('چهرهٔ پیش‌فرض باید رایگان باشد.')
             face=free_face_in(conn,data['face'])
             if not face or not face['enabled'] or not free_face_ready(db,face):
                 raise ValueError('چهرهٔ پیش‌فرض باید فعال و دارای تصویر باشد.')
@@ -259,6 +268,13 @@ def save_free_face(db, actor, data):
         default=conn.execute("SELECT value FROM avatar_settings WHERE key='face'").fetchone()[0]
         if key == default and not data['enabled']:
             raise ValueError('اول یک چهرهٔ دیگر را پیش‌فرض کن، سپس این چهره را غیرفعال کن.')
+        if 'access_mode' in data:
+            if key==default and data['access_mode']!='free':raise ValueError('چهرهٔ پیش‌فرض باید رایگان بماند.')
+            from systems.cosmetic_access import policy_in
+            if old and policy_in(conn,'face:'+key)['mode']=='free' and data['access_mode']!='free':
+                conn.execute("INSERT OR IGNORE INTO player_avatar_items(user_id,item_id,source) SELECT user_id,?,'legacy-free' FROM players",('face:'+key,))
+            from systems.cosmetic_access import save_in as save_access
+            save_access(conn,'face:'+key,data['access_mode'],data.get('price',0))
         value=dict(face_id=key,title=title.strip(),filename=data['filename'],enabled=int(data['enabled']),
                    sort_order=order,**placement,revision=old['revision']+1 if old else 1)
         conn.execute('''INSERT INTO avatar_free_faces VALUES(:face_id,:title,:filename,:enabled,:sort_order,
@@ -267,7 +283,9 @@ def save_free_face(db, actor, data):
             sort_order=excluded.sort_order,scale=excluded.scale,offset_x=excluded.offset_x,
             offset_y=excluded.offset_y,revision=excluded.revision''',value)
         audit_in(conn,actor,{'action':'free_face','before':old,'after':value})
-        return value
+        from systems.cosmetic_access import policy_in
+        policy=policy_in(conn,'face:'+key)
+        return {**value,'access_mode':policy['mode'],'price':policy['price']}
 
 
 def free_face_value(face):
@@ -279,11 +297,19 @@ def free_face_value(face):
 def default_face(db,conn):
     row=conn.execute("SELECT value FROM avatar_settings WHERE key='face'").fetchone()
     face=free_face_in(conn,row[0] if row else 'generic')
+    from systems.cosmetic_access import policy_in
+    if face and policy_in(conn,'face:'+face['face_id'])['mode']!='free':face=free_face_in(conn,'generic')
     if not face or not face['enabled'] or not free_face_ready(db,face):face=free_face_in(conn,'generic')
     return {**free_face_value(face), 'uses_default': True, 'name': 'پیش‌فرض بازی'}
 
 
 def validate_purchase_in(db, conn, user, key):
+    if key.startswith('face:'):
+        from systems.cosmetic_access import policy_in,owned_in
+        face=free_face_in(conn,key[5:]);policy=policy_in(conn,key)
+        if not face or not face['enabled'] or not free_face_ready(db,face) or policy['mode'] not in ('shop','both'):raise ValueError('item_unavailable')
+        if owned_in(conn,user,key):raise ValueError('already_owned')
+        return {**face,'item_id':key,'price':policy['price']}
     item = item_in(conn, key)
     if not item or not item['enabled'] or not item['for_sale'] or item['free'] or not ready(db, item):
         raise ValueError('item_unavailable')
@@ -370,7 +396,8 @@ def _face(db, conn, user, slot):
     chosen=conn.execute('SELECT face_id FROM player_avatar_free_choices WHERE user_id=? AND slot=?',(user,slot)).fetchone()
     if chosen:
         face=free_face_in(conn,chosen[0])
-        if face and face['enabled'] and free_face_ready(db,face):return free_face_value(face)
+        from systems.cosmetic_access import owned_in
+        if face and face['enabled'] and free_face_ready(db,face) and owned_in(conn,user,'face:'+chosen[0]):return free_face_value(face)
     return default_face(db,conn)
 
 
@@ -464,8 +491,10 @@ def face_payload(face):
 
 
 def item_payload(db,item,owned=False):
+    from systems.cosmetic_access import policy_in
+    with closing(sqlite3.connect(db.db_path)) as access_conn:access_mode=policy_in(access_conn,item['item_id'])['mode']
     return {**item,'image_url':asset_url(item),'mask':{'image_url':asset_url(item,True)} if item['kind']=='frame' else None,
-            'owned':bool(owned or item['free']),'ready':ready(db,item)}
+            'access_mode':access_mode,'owned':bool(owned or item['free']),'ready':ready(db,item)}
 
 
 def appearance_payload(db,value):
@@ -478,16 +507,19 @@ def catalog(db,user):
         conn.row_factory=sqlite3.Row
         owned={r[0] for r in conn.execute('SELECT item_id FROM player_avatar_items WHERE user_id=?',(user,))}
         items=[item_payload(db,dict(row),row['item_id'] in owned) for row in conn.execute('SELECT * FROM avatar_cosmetics WHERE enabled=1 ORDER BY sort_order,item_id')]
-        portraits = [face_payload(dict(default_face(db, conn), owned=True))]
+        portraits = [face_payload(dict(default_face(db, conn), owned=True))];offers=[]
         for row in conn.execute("SELECT * FROM avatar_free_faces WHERE enabled=1 AND face_id!='generic' ORDER BY sort_order,face_id"):
             face = dict(row)
             if free_face_ready(db, face):
-                portraits.append(face_payload(dict(free_face_value(face), owned=True)))
+                from systems.cosmetic_access import owned_in,policy_in
+                owned_face=owned_in(conn,user,'face:'+face['face_id']);policy=policy_in(conn,'face:'+face['face_id'])
+                if owned_face:portraits.append(face_payload(dict(free_face_value(face), owned=True)))
+                elif policy['mode'] in ('shop','both'):offers.append({**face_payload(free_face_value(face)),'item_id':'face:'+face['face_id'],'price':policy['price']})
         for entry in faces.choices(db,user):
             meta=face_meta_in(conn,entry['card_id'],entry['rarity'])
             if meta['enabled']:
                 portraits.append(face_payload(dict(entry,**meta,filename=faces.path_for(db,entry['card_id'],entry['rarity']).name,owned=True)))
-        return dict(ok=True,items=items,faces=portraits,selections={slot:appearance_payload(db,appearance_in(db,conn,user,slot)) for slot in faces.SLOTS})
+        return dict(ok=True,items=items,faces=portraits,face_offers=offers,selections={slot:appearance_payload(db,appearance_in(db,conn,user,slot)) for slot in faces.SLOTS})
 
 
 def save_style(db,user,data):
@@ -516,6 +548,8 @@ def save_style(db,user,data):
         card,rarity=data.get('card_id'),data.get('rarity')
         if free:
             face=free_face_in(conn,free)
+            from systems.cosmetic_access import owned_in
+            if not owned_in(conn,user,'face:'+free):raise ValueError('این چهره را در اختیار نداری.')
             if not face or not face['enabled'] or not free_face_ready(db,face):raise ValueError('این چهرهٔ رایگان فعال یا آماده نیست.')
             conn.execute('''INSERT INTO player_avatar_free_choices VALUES(?,?,?) ON CONFLICT(user_id,slot)
                 DO UPDATE SET face_id=excluded.face_id''',(user,slot,free))

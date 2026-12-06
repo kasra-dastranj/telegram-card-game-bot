@@ -146,6 +146,9 @@ def register_avatar_admin(api):
                     SELECT a.card_id,a.rarity,c.name FROM card_avatars a JOIN cards c USING(card_id) ORDER BY c.name''')]
                 defaults=dict(conn.execute('SELECT key,value FROM avatar_settings'))
                 free_faces=[dict(row,ready=cosmetics.free_face_ready(api.db,dict(row))) for row in conn.execute('SELECT * FROM avatar_free_faces ORDER BY sort_order,face_id')]
+                from systems.cosmetic_access import policy_in
+                for item in items:item['access_mode']=policy_in(conn,item['item_id'])['mode']
+                for face in free_faces:face.update(access_mode=policy_in(conn,'face:'+face['face_id'])['mode'],price=policy_in(conn,'face:'+face['face_id'])['price'])
             return jsonify(items=items,faces=portraits,free_faces=free_faces,defaults=defaults)
         except PermissionError:
             return jsonify(error='توکن مدیریت معتبر لازم است.'),403

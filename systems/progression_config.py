@@ -135,6 +135,8 @@ def validate_config(value):
 
 
 def ensure_progression_schema(conn):
+    from systems.objectives import ensure_in
+    ensure_in(conn)
     statements = [
         "CREATE TABLE IF NOT EXISTS economy_config_versions(version INTEGER PRIMARY KEY AUTOINCREMENT,config_json TEXT NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS economy_state(key TEXT PRIMARY KEY,value TEXT NOT NULL)",

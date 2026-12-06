@@ -60,7 +60,7 @@ export interface MissionData {
   mission_id: string; card_id: string; card_name: string; name: string; description: string;
   target: number; current_progress: number; progress_percent: number; completed: boolean;
   reward_claimed: boolean; rarity: string; can_claim: boolean;
-  xp_reward?: number; coin_reward?: number;
+  xp_reward?: number; coin_reward?: number; reward_text?: string; expires_at?: string; goals?: {current:number;target:number;event:string;label?:string}[];
 }
 export interface SkinData {
   skin_id: string; card_id: string; name: string; skin_type: string; image_url: string;
@@ -74,6 +74,7 @@ export interface AvatarFace {
   kind: 'portrait' | 'legacy'; scale: number; offset_x: number; offset_y: number;
 }
 export interface AvatarItem {
+  access_mode?:'free'|'shop'|'reward'|'both';
   item_id: string; kind: 'frame' | 'background'; title: string; price: number;
   free: boolean; enabled: boolean; for_sale: boolean; owned: boolean; ready: boolean;
   image_url: string; mask?: {image_url: string}; color?: string;
@@ -82,8 +83,12 @@ export interface AvatarAppearance {
   slot: 'profile' | 'easy' | 'deck'; inherit_profile: boolean;
   face: AvatarFace; frame: AvatarItem; background: AvatarItem;
 }
+export interface MedalData { id:string; title:string; emoji:string; image_url?:string|null; }
+export interface AchievementData extends MedalData { description:string; owned:boolean; completed:boolean; can_claim:boolean; reward_text:string; goals:{current:number;target:number;label:string}[]; }
+export interface AchievementBoard { achievements:AchievementData[]; selected:MedalData|null; message?:string; }
 export interface AvatarCatalog {
   items: AvatarItem[]; faces: AvatarFace[];
+  face_offers?: (AvatarFace & {item_id:string;price:number})[];
   selections: Record<AvatarAppearance['slot'], AvatarAppearance>;
 }
 export interface FusionPreview {
@@ -92,6 +97,7 @@ export interface FusionPreview {
 }
 
 export interface ProfileData {
+  selected_medal?: MedalData | null;
   rare_showcase?: {card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}|null;
   rare_collection?: Array<{card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}>;
   avatar?: { image_url: string };
@@ -467,6 +473,9 @@ export const api = {
   async rareVerify(code:string):Promise<{name:string;serial:number;owner_name:string;supply:number|null;issued:number|null;first_edition:boolean}> {
     return request('GET','/rare/verify/'+encodeURIComponent(code));
   },
+  async achievements(imagesChanged?: () => void):Promise<AchievementBoard> {return request('GET','/achievements',undefined,imagesChanged);},
+  async claimAchievement(id:string):Promise<AchievementBoard> {return request('POST','/achievements/'+encodeURIComponent(id)+'/claim');},
+  async selectMedal(id:string|null):Promise<AchievementBoard> {return request('PUT','/achievements/selection',{id});},
   async avatars(imagesChanged?: () => void): Promise<AvatarCatalog> { return request('GET', '/avatar', undefined, imagesChanged); },
   async saveAvatar(value: AvatarAppearance): Promise<AvatarCatalog> {
     return request('PUT', '/avatar', {slot:value.slot,inherit_profile:value.inherit_profile,
@@ -617,7 +626,7 @@ export const api = {
     ];
     return (await request<{ missions: MissionData[] }>("GET", "/missions")).missions;
   },
-  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null } }> {
+  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null; mission?: {rewards?: {kind:string;amount:number}[]} } }> {
     if (demoMode) return { message: "پاداش مأموریت دریافت شد", data: { card: { ...demoCards[1], rarity: "legend" } } };
     return request("POST", `/missions/${encodeURIComponent(missionId)}/claim`);
   },

@@ -146,6 +146,8 @@ class GroupAttacks:
             if slot['status'] in ('open','playing'):slot.update(status='cancelled',reason='team_'+outcome)
         for user in event['participants']:
             event['receipts'][user]=settle_user_in(conn,event,int(user),outcome,killed)
+            from systems.objectives import emit_in
+            emit_in(conn,event['id'],int(user),'attack',{'result':outcome,'chat_id':event['chat_id'],'location':'group','attack_id':event['attack']['id'],'eligible':outcome!='void'},now)
             lock=read(conn,'player:'+user)
             if lock and lock['event']==event['id']:remove(conn,'player:'+user)
         remove(conn,'reserve:'+event['id'])

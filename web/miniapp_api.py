@@ -825,7 +825,51 @@ def claim_mission_reward(mission_id):
     if not result.get("ok"):
         return jsonify(result), 409
     card = db.get_card_by_id_for_player(result["card_id"], g.user_id) if result.get("card_id") else None
-    return jsonify({"ok": True, "message": "پاداش مأموریت دریافت شد", "data": {"mission": result, "card": card_to_dict(card) if card else None}, "profile": _player_hub().get_overview(g.user_id)})
+    if result.get('reward_rarity') and result.get('card_id'):card=db.get_card_by_id_for_rarity(result['card_id'],result['reward_rarity'])
+    from systems.mission_board import receipt_text
+    message='پاداش مأموریت دریافت شد'+('\n'+receipt_text(result) if result.get('rewards') else '')
+    return jsonify({"ok": True, "message": message, "data": {"mission": result, "card": card_to_dict(card) if card else None}, "profile": _player_hub().get_overview(g.user_id)})
+
+
+@app.route('/api/v1/missions/reward-art/<kind>')
+def mission_reward_art(kind):
+    from bot.silver_sticker_assets import SILVER_STICKERS
+    from flask import Response
+    name={'silver_ticket':'silver-ticket.webp','free_silver_claim':'silver-claim.webp'}.get(kind)
+    if not name:return jsonify(error='not_found'),404
+    return Response(SILVER_STICKERS[name],mimetype='image/webp',headers={'Cache-Control':'public, max-age=86400'})
+
+
+@app.route('/api/v1/achievements',methods=['GET'])
+@app.route('/api/v1/achievements/<key>/claim',methods=['POST'])
+@app.route('/api/v1/achievements/selection',methods=['PUT'])
+@require_auth
+def achievement_action(key=None):
+    from systems.achievements import Achievements
+    from systems.mission_board import receipt_text
+    service=Achievements(db)
+    try:
+        receipt=None
+        if request.method=='POST':receipt=service.claim(g.user_id,key)
+        elif request.method=='PUT':
+            body=request.get_json(silent=True)
+            if not isinstance(body,dict) or 'id' not in body:raise ValueError('invalid_selection')
+            service.select(g.user_id,body['id'])
+        value=service.list(g.user_id)
+        if receipt:value.update(receipt=receipt,message='اچیومنت دریافت شد؛ مدال به مجموعه‌ات اضافه شد.\n'+receipt_text(receipt))
+        response=jsonify(value);response.headers['Cache-Control']='private, no-store';return response
+    except ValueError:return jsonify(error='دریافت یا انتخاب ممکن نیست؛ شرط، موجودی و وضعیت مبارزه را بررسی کن.'),409
+
+
+@app.route('/api/v1/achievements/art/<key>')
+def achievement_art(key):
+    from systems.achievements import Achievements
+    from systems.avatar_cosmetics import file_image
+    from web.avatar_api import png,image_response
+    badge=Achievements(db).catalog().get('badges',{}).get(key)
+    if not badge or not badge.get('filename'):return jsonify(error='not_found'),404
+    try:return image_response(png(file_image(db,badge['filename'])))
+    except (ValueError,OSError):return jsonify(error='not_found'),404
 
 
 @app.route("/api/v1/cards/<card_id>/skins", methods=["GET"])

@@ -4,12 +4,12 @@ import "./tabletop.css";
 import "./citadel.css";
 import './avatars.css';
 import { avatarLayers } from './avatarView';
-import type { AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
+import type { AchievementBoard, AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
 import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type DeckData, type Difficulty, type FightData, type FusionPreview, type MissionData, type ProfileData, type QuickState, type RoundData, type SkinCollection, type StatKey, type ThreeRoundAbilityState, type ThreeRoundState, type UpgradePreview } from "./api";
 import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
 
-type Screen = "splash" | "onboarding" | "lobby" | "profileHub" | "collection" | "decks" | "progress" | "shop" | "avatars" | "quickMenu" | "quickWait" | "threeMenu" | "threeWait" | "threeMatch" | "threeResult" | "cards" | "quickMatch" | "quickResult" | "battle" | "result";
+type Screen = "achievements" | "splash" | "onboarding" | "lobby" | "profileHub" | "collection" | "decks" | "progress" | "shop" | "avatars" | "quickMenu" | "quickWait" | "threeMenu" | "threeWait" | "threeMatch" | "threeResult" | "cards" | "quickMatch" | "quickResult" | "battle" | "result";
 
 const state: {
   screen: Screen;
@@ -59,10 +59,14 @@ const state: {
   deleteDeckId?: string;
   claimStatus?: ClaimStatus;
   missions: MissionData[];
+  missionReward?: string;
+  missionRewardArt?: string;
   rewardCard?: CardData;
   rewardTicket?: boolean;
   rewardAbility?: { key: string; title: string };
   skinPanel?: { cardId: string; data: SkinCollection };
+  achievements?: AchievementBoard;
+  achievementReceipt?:string;
   avatars?: AvatarCatalog;
   avatarDraft?: AvatarAppearance;
   avatarTab: 'face' | 'frame' | 'background';
@@ -216,6 +220,7 @@ function render(): void {
   if (state.screen === "profileHub") ui.innerHTML = profileHubTemplate();
   if (state.screen === "collection") ui.innerHTML = collectionTemplate();
   if (state.screen === "decks") ui.innerHTML = decksTemplate();
+  if (state.screen === "achievements") ui.innerHTML = achievementsTemplate();
   if (state.screen === "progress") ui.innerHTML = progressTemplate();
   if (state.screen === "shop") ui.innerHTML = shopTemplate();
   if (state.screen === 'shop') ui.querySelector('.hub-scroll')?.insertAdjacentHTML('afterbegin', avatarShopLinks());
@@ -428,6 +433,34 @@ function rareCollectionTemplate(profile?:ProfileData):string {
   return `<section class="rare-collection glass-panel"><h3>🌟 کلکسیون کمیاب <small>${cards.length.toLocaleString('fa-IR')} / ۱۰</small></h3>${cards.map(card=>`<article class="rare-instance"><b dir="auto">${escapeHtml(card.name)} <bdi>#${card.serial.toLocaleString('fa-IR')}</bdi></b>${rareEditionBadge(card.serial)}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.proof_code)}">استعلام مالکیت</button><button class="secondary-button" data-action="rare-unpin" data-value="${escapeHtml(card.proof_code)}">برداشتن از کلکسیون کمیاب</button></article>`).join('')}</section>`;
 }
 
+function medalTemplate(profile?:ProfileData):string {
+  const medal=profile?.selected_medal;
+  return medal ? `<article class="profile-medal glass-panel" aria-label="مدال پروفایل">${medal.image_url?`<img src="${escapeHtml(medal.image_url)}" alt="${escapeHtml(medal.title)}" style="width:72px;height:72px;object-fit:contain">`:''}<h3>${escapeHtml(medal.emoji)} ${escapeHtml(medal.title)}</h3></article>` : '';
+}
+
+function achievementsTemplate():string {
+  const data=state.achievements;
+  return `<section class="screen hub-screen progress-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><h1>🏅 اچیومنت‌ها</h1></header><p>هر اچیومنت مستقل است. بعد از کامل‌کردن شرط، دریافت را بزن؛ مدال‌های دریافت‌شده را می‌توانی روی پروفایلت بگذاری.</p>${state.achievementReceipt?`<article class="mission-card glass-panel" role="status"><p style="white-space:pre-wrap">${escapeHtml(state.achievementReceipt)}</p></article>`:''}${data?.selected?`<button class="secondary-button" data-action="select-medal" ${state.loading?'disabled':''}>برداشتن مدال پروفایل</button>`:''}${!data?'<p>در حال دریافت…</p>':data.achievements.map(a=>`<article class="mission-card glass-panel"><header><h2>${escapeHtml(a.emoji)} ${escapeHtml(a.title)}</h2>${a.image_url?`<img src="${escapeHtml(a.image_url)}" alt="مدال" style="width:72px;height:72px;object-fit:contain">`:''}</header><p>${escapeHtml(a.description)}</p>${a.goals.map(g=>`<p>${escapeHtml(g.label)}: <bdi>${g.current} / ${g.target}</bdi></p>`).join('')}<p>🎁 ${escapeHtml(a.reward_text)}</p>${a.owned?`<button data-action="select-medal" data-id="${escapeHtml(a.id)}" ${state.loading||data.selected?.id===a.id?'disabled':''}>${data.selected?.id===a.id?'روی پروفایل':'نمایش روی پروفایل'}</button>`:a.can_claim?`<button data-action="claim-achievement" data-id="${escapeHtml(a.id)}" ${state.loading?'disabled':''}>دریافت جایزه و مدال</button>`:'<p>در حال انجام</p>'}</article>`).join('')||'<p class="empty-state">هنوز اچیومنتی منتشر نشده است.</p>'}<button class="secondary-button" data-action="hub-progress">بازگشت به پیشرفت</button></div>${bottomNav('progress')}</section>`;
+}
+
+async function openAchievements():Promise<void>{
+  if(state.loading)return;state.loading=true;state.screen='achievements';render();
+  try{state.achievements=await api.achievements(()=>{if(state.screen==='achievements')render();});}
+  catch(error){showToast(error instanceof Error?error.message:'دریافت اچیومنت‌ها انجام نشد');}
+  finally{state.loading=false;render();}
+}
+
+async function achievementAction(kind:'claim'|'select',id:string|null):Promise<void>{
+  if(state.loading)return;state.loading=true;render();
+  try{state.achievements=kind==='claim'?await api.claimAchievement(id!):await api.selectMedal(id);state.achievementReceipt=state.achievements.message;await refreshProfile();haptic('success');}
+  catch(error){showToast(error instanceof Error?error.message:'انجام نشد');}
+  finally{state.loading=false;render();}
+}
+
+function faceOfferTemplate(face:NonNullable<AvatarCatalog['face_offers']>[number],preview:AvatarAppearance):string{
+ return `<article class="avatar-option">${avatarLayers({...preview,face})}<h3>${escapeHtml(face.name)}</h3><p>${face.price.toLocaleString('fa-IR')} سکه</p><button data-action="v2-quote" data-value="avatar:${escapeHtml(face.item_id)}" ${state.loading||!state.profile?.progression_v2_enabled?'disabled':''}>خرید چهره</button></article>`;
+}
+
 function profileHubTemplate(): string {
   const p = state.profile;
   const stats = p?.stats || {};
@@ -446,6 +479,7 @@ function profileHubTemplate(): string {
           <strong>${(p?.total_score ?? 0).toLocaleString("fa-IR")}<small>امتیاز</small></strong>
         </article>
         ${rareCollectionTemplate(p)}
+        ${medalTemplate(p)}
         <div class="profile-metrics">
           <article><small>نبردها</small><strong>${fights.toLocaleString("fa-IR")}</strong></article>
           <article><small>برد</small><strong class="positive">${wins.toLocaleString("fa-IR")}</strong></article>
@@ -590,14 +624,18 @@ function progressTemplate(): string {
   const missions = state.missions.map((mission) => `<article class="mission-card glass-panel ${mission.completed ? "is-complete" : ""}">
     <header><div><small dir="auto">${escapeHtml(mission.card_name)}</small><h2>${escapeHtml(mission.name)}</h2></div><strong>${mission.progress_percent}%</strong></header>
     <p>${escapeHtml(mission.description)}</p><i><b style="width:${mission.progress_percent}%"></b></i>
-    ${state.profile?.progression_v2_enabled ? `<p>پاداش: ${mission.xp_reward ?? 0} XP · ${mission.coin_reward ?? 0} سکه</p>` : ""}
+    ${mission.reward_text ? `<p>🎁 ${escapeHtml(mission.reward_text)}</p>` : state.profile?.progression_v2_enabled ? `<p>پاداش: ${mission.xp_reward ?? 0} XP · ${mission.coin_reward ?? 0} سکه</p>` : ""}
+    ${mission.expires_at ? `<p>⏳ پایان: ${escapeHtml(new Date(mission.expires_at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'}))}</p>` : ""}
+    ${mission.goals?.length ? `<p>${mission.goals.map((g,i)=>`هدف ${i+1}: ${g.current} / ${g.target} ${escapeHtml(g.label || "")}`).join(' · ')}</p>` : ""}
     <footer><span dir="ltr">${mission.current_progress} / ${mission.target}</span>${mission.reward_claimed ? '<em>دریافت شده</em>' : mission.can_claim ? `<button data-action="claim-mission" data-id="${escapeHtml(mission.mission_id)}">${state.profile?.progression_v2_enabled ? "دریافت پاداش" : "دریافت Legend"}</button>` : '<em>در حال انجام</em>'}</footer>
   </article>`).join("");
   return `<section class="screen hub-screen progress-screen">
     ${resourceHud()}<div class="hub-scroll"><header class="hub-title"><div><p class="eyebrow">PROGRESS</p><h1>پیشرفت و پاداش</h1></div></header>
     ${playerProgress(state.profile)}
+    <button class="secondary-button" data-action="open-achievements">🏅 اچیومنت‌ها و مدال‌ها</button>
     <article class="daily-claim glass-panel"><div><small>${v2 ? "DAILY REWARD" : "DAILY CARD"}</small><h2>${claim?.pool_exhausted ? "کارت Normal موجود نیست" : claim?.can_claim ? `${claimTitle} آماده است` : "پاداش امروز دریافت شده"}</h2><p>${claim?.pool_exhausted ? "فعلاً کاتالوگ کارت Normal ندارد؛ نوبت Claim مصرف نشده است." : claim?.can_claim ? claimDescription : `دریافت بعدی: ${formatDuration(claim?.remaining_seconds)}`}</p></div><button data-action="claim-daily" ${!claim?.can_claim || state.loading ? "disabled" : ""}>${state.loading ? "…" : v2 ? "دریافت پاداش" : "دریافت کارت"}</button></article>
     ${rewardReveal(state.rewardCard, state.rewardAbility)}
+    ${state.missionReward ? `<article class="mission-card glass-panel" role="status">${state.missionRewardArt ? `<img src="/api/v1/missions/reward-art/${escapeHtml(state.missionRewardArt)}" alt="جایزهٔ ذخیره‌شده" style="width:140px;max-width:100%">` : ''}<p style="white-space:pre-wrap">${escapeHtml(state.missionReward)}</p></article>` : ''}
     ${state.rewardTicket ? `<article class="mission-card glass-panel"><h2>🎟 یک Silver Ticket دریافت شد</h2><p>ابیلیتی مصرفی: ${escapeHtml(state.rewardAbility?.title)} ×۱</p></article>` : ""}
     <header class="subsection-title"><h2>${state.profile?.progression_v2_enabled ? "مأموریت‌ها" : "مأموریت‌های کارت"}</h2><span>${state.missions.length}</span></header><div class="mission-list">${state.loading ? skeletons() : missions || '<p class="empty-state">برای کارت‌های فعلی مأموریتی ثبت نشده است.</p>'}</div></div>${bottomNav("progress")}
   </section>`;
@@ -627,7 +665,7 @@ function avatarsTemplate(): string {
   const option = (item: AvatarItem) => {
     const combination = {...preview,[item.kind]:item};
     const selected = preview[item.kind].item_id === item.item_id;
-    return `<article class="avatar-option ${selected ? 'is-active' : ''}">${item.ready ? avatarLayers(combination) : '<p>تصویر در حال آماده‌سازی</p>'}<h3>${escapeHtml(item.title)}</h3><p>${item.owned ? item.free ? 'رایگان' : 'در اختیار داری' : `${item.price.toLocaleString('fa-IR')} سکه`}</p><button data-action="avatar-try" data-id="${escapeHtml(item.item_id)}" ${!item.ready || inherited ? 'disabled' : ''}>${item.owned ? 'انتخاب' : 'امتحان روی آواتار من'}</button>${!item.owned && item.for_sale && item.ready ? `<button data-action="v2-quote" data-value="avatar:${escapeHtml(item.item_id)}" ${state.loading || !state.profile?.progression_v2_enabled ? 'disabled' : ''}>خرید</button>` : ''}</article>`;
+    return `<article class="avatar-option ${selected ? 'is-active' : ''}">${item.ready ? avatarLayers(combination) : '<p>تصویر در حال آماده‌سازی</p>'}<h3>${escapeHtml(item.title)}</h3><p>${item.owned ? item.free ? 'رایگان' : 'در اختیار داری' : item.access_mode==='reward' ? 'ویژهٔ مأموریت و اچیومنت' : `${item.price.toLocaleString('fa-IR')} سکه`}</p><button data-action="avatar-try" data-id="${escapeHtml(item.item_id)}" ${!item.ready || inherited ? 'disabled' : ''}>${item.owned ? 'انتخاب' : 'امتحان روی آواتار من'}</button>${!item.owned && item.for_sale && item.ready ? `<button data-action="v2-quote" data-value="avatar:${escapeHtml(item.item_id)}" ${state.loading || !state.profile?.progression_v2_enabled ? 'disabled' : ''}>خرید</button>` : ''}</article>`;
   };
   const options = state.avatarTab === 'face'
     ? catalog.faces.map((face, index) => {
@@ -639,9 +677,9 @@ function avatarsTemplate(): string {
         ${avatarLayers({...preview, face})}<h3>${escapeHtml(face.name)}</h3>
         <button data-action="avatar-face" data-index="${index}" ${inherited ? 'disabled' : ''}>انتخاب</button>
       </article>`;
-    }).join('')
+    }).join('') + (catalog.face_offers || []).map(face=>faceOfferTemplate(face,preview)).join('')
     : catalog.items.filter(item => item.kind === state.avatarTab).map(option).join('');
-  const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید خرید آیتم آواتار"><strong>${escapeHtml(catalog.items.find(item => 'avatar:'+item.item_id === state.shopQuoteItem)?.title || 'آیتم انتخابی')}: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>خرید دائمی است؛ ظاهر انتخاب‌شده با دکمهٔ ذخیره فعال می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel">انصراف</button></div>` : '';
+  const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید خرید آیتم آواتار"><strong>${escapeHtml(catalog.items.find(item => 'avatar:'+item.item_id === state.shopQuoteItem)?.title || catalog.face_offers?.find(face => 'avatar:'+face.item_id===state.shopQuoteItem)?.name || 'آیتم انتخابی')}: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>خرید دائمی است؛ ظاهر انتخاب‌شده با دکمهٔ ذخیره فعال می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel">انصراف</button></div>` : '';
   return `<section class="screen hub-screen avatar-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><h1>${state.avatarShop ? 'فروشگاه آواتار' : 'ظاهر آواتار'}</h1></header><div class="avatar-toolbar"><label>نمایش در <select id="avatar-slot">${(['profile','easy','deck'] as const).map(slot => `<option value="${slot}" ${slot === draft.slot ? 'selected' : ''}>${{profile:'پروفایل',easy:'برد ایزی',deck:'برد دک'}[slot]}</option>`).join('')}</select></label><span>${(state.profile?.coins || 0).toLocaleString('fa-IR')} سکه</span></div>${draft.slot !== 'profile' ? `<label class="avatar-inherit"><input id="avatar-inherit" type="checkbox" ${draft.inherit_profile ? 'checked' : ''}>استفاده از آواتار پروفایل</label>` : ''}<div class="avatar-preview">${avatarLayers(preview)}</div><p class="avatar-note">${preview.face.kind === 'legacy' ? 'این تصویر قدیمی قاب دارد؛ پس از جایگزینی با سر شفاف، قاب و پس‌زمینهٔ انتخابی روی آن نمایش داده می‌شوند.' : 'چهره‌های رایگان برای همه‌اند؛ چهرهٔ شخصیت با داشتن Legend یا Rare آزاد می‌شود.'}</p>${quote}<div class="avatar-tabs">${(['face','frame','background'] as const).map(tab => `<button class="secondary-button ${state.avatarTab === tab ? 'is-active' : ''}" data-action="avatar-tab" data-value="${tab}">${{face:'چهره',frame:'قاب',background:'پس‌زمینه'}[tab]}</button>`).join('')}</div><div class="avatar-options">${options}</div><button class="avatar-save" data-action="avatar-save" ${state.loading || (!inherited && !available) ? 'disabled' : ''}>${!inherited && !available ? 'برای ذخیره، آیتم آزمایشی را بخر یا عوض کن' : 'ذخیرهٔ آواتار'}</button><p class="avatar-note">شعار برد ایزی و دک از همان تنظیمات قبلی خودت خوانده می‌شود.</p></div>${bottomNav(state.avatarShop ? 'shop' : undefined)}</section>`;
 }
 
@@ -1459,7 +1497,7 @@ async function claimDaily(): Promise<void> {
 
 async function claimMission(missionId: string): Promise<void> {
   if (state.loading) return; state.loading = true; render();
-  try { const result = await api.claimMission(missionId); state.rewardCard = result.data.card || undefined; state.rewardTicket = false; state.rewardAbility = undefined; state.missions = await api.missions(); await refreshProfile(); haptic("success"); showEffect("reward"); showToast(result.message, "success"); }
+  try { const result = await api.claimMission(missionId); state.missionReward=result.message; state.missionRewardArt=result.data.mission?.rewards?.find(r=>r.amount>0 && ["free_silver_claim","silver_ticket"].includes(r.kind))?.kind; state.rewardCard = result.data.card || undefined; state.rewardTicket = false; state.rewardAbility = undefined; state.missions = await api.missions(); await refreshProfile(); haptic("success"); showEffect("reward"); showToast(result.message, "success"); }
   catch (error) { showToast(error instanceof Error ? error.message : "دریافت پاداش انجام نشد"); }
   finally { state.loading = false; render(); }
 }
@@ -2043,6 +2081,9 @@ ui.addEventListener("click", (event) => {
   if (action === "ask-delete-deck") { state.deleteDeckId = button.dataset.id; render(); }
   if (action === "cancel-delete-deck") { state.deleteDeckId = undefined; render(); }
   if (action === "confirm-delete-deck") void confirmDeleteDeck();
+  if (action === "open-achievements") void openAchievements();
+  if (action === "claim-achievement") void achievementAction('claim',button.dataset.id || '');
+  if (action === "select-medal") void achievementAction('select',button.dataset.id || null);
   if (action === "hub-progress") void openProgress();
   if (action === "claim-daily") void claimDaily();
   if (action === "claim-mission") void claimMission(button.dataset.id || "");

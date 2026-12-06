@@ -449,7 +449,9 @@ class Replacement:
                  'player_card_missions', 'skins', 'active_skins', 'economy_character_rules', 'claim_receipts',
                  'custom_orders', 'custom_definitions', 'custom_grants', 'custom_match_cards',
                  'rare_card_instances', 'rare_cards_info', 'rare_cards_log', 'card_avatars',
-                 'player_avatar_choices', 'avatar_face_metadata', 'retired_card_catalog'}
+                 'player_avatar_choices', 'avatar_face_metadata', 'retired_card_catalog',
+                 # Match snapshots retain the original card identity and metadata.
+                 'objective_cards'}
         # Older installations can still have these unused tables. Leave their
         # schema intact and require a separate review if either contains data.
         for table in ('ability_cooldowns', 'card_wins'):
