@@ -490,6 +490,10 @@ class TelegramCardBot(
         app.add_handler(ChatMemberHandler(group_welcome, ChatMemberHandler.MY_CHAT_MEMBER))
         # دستورات اصلی
         app.add_handler(CommandHandler("start", self.start_command))
+        async def referral_menu(update,context):
+            from bot.referrals import menu
+            await menu(self,update,context)
+        app.add_handler(CallbackQueryHandler(referral_menu,pattern='^referral_menu$'))
         from bot.group_attacks import chat_id_command
         app.add_handler(CommandHandler("chatid", chat_id_command))
         app.add_handler(CommandHandler("help", self.help_command))
@@ -795,6 +799,8 @@ class TelegramCardBot(
         await deliver(self,context)
 
     async def custom_card_notifications_task(self, context: ContextTypes.DEFAULT_TYPE):
+        from systems.referrals import settle_pending
+        settle_pending(self.db)
         from bot.custom_card_notifications import deliver
         await deliver(self,context)
 

@@ -507,6 +507,8 @@ class DatabaseManager:
         from systems.server_telemetry import ensure_in as ensure_telemetry
         ensure_analytics(conn)
         ensure_telemetry(conn)
+        from systems.referrals import ensure_in as ensure_referrals
+        ensure_referrals(conn)
         conn.commit()
         conn.close()
         logger.info("Database initialized successfully")

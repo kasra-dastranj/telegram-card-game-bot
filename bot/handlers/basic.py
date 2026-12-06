@@ -47,6 +47,8 @@ class BasicHandlersMixin:
 
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """دستور شروع بازی - یکبار اجرا می‌شود"""
+        from bot.referrals import capture
+        capture(self,update,context)
         args=getattr(context,'args',None) or []
         if args and args[0].startswith('rare_'):
             from bot.rare_instances import proof_text
@@ -147,6 +149,7 @@ class BasicHandlersMixin:
                 [InlineKeyboardButton('👤 پروفایل من', callback_data='easy_profile'),
                  InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
                 [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
+                [InlineKeyboardButton('🎁 دعوت دوستان', callback_data='referral_menu')],
             ]
             from bot.shop_orders import main_link
             keyboard[-1:-1] = main_link(self.db)

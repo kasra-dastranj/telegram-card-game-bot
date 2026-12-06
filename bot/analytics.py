@@ -31,6 +31,9 @@ async def before(bot,update,context):
     context._analytics_started=time.perf_counter()
     start=interaction(update,context)
     if start is None:return
+    if start:
+        from bot.referrals import capture
+        capture(bot,update,context)
     activity(bot.db,update.effective_user.id,start=start)
 
 

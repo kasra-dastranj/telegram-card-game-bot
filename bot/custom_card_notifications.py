@@ -63,6 +63,20 @@ def current(bot, key, notice):
 
 
 async def send_one(bot, context, key, notice):
+    if notice.get('kind')=='referral_reward':
+        if not checkpoint(bot.db,key,notice):return
+        if not notice['photo_done']:
+            from bot.silver_sticker_assets import SILVER_STICKERS
+            with BytesIO(SILVER_STICKERS['silver-claim.webp']) as sticker:
+                sticker.name='silver-claim.webp'
+                await asyncio.wait_for(context.bot.send_sticker(chat_id=notice['user_id'],sticker=sticker),timeout=30)
+            if not checkpoint(bot.db,key,notice,photo_done=True):return
+        if not notice['text_next']:
+            await asyncio.wait_for(context.bot.send_message(chat_id=notice['user_id'],
+                text='🎁 جایزه دعوت رفیقت به بازیو گرفتی!\nیک سیلور کلیم به موجودیت اضافه شد.',parse_mode=None),timeout=30)
+            if not checkpoint(bot.db,key,notice,text_next=1):return
+        checkpoint(bot.db,key,notice,state='sent')
+        return
     if notice.get('kind') == 'coin_credit':
         if not checkpoint(bot.db, key, notice):
             return

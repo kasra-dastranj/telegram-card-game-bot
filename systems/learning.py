@@ -63,6 +63,8 @@ def move(db, user, token, phase, target, patch=None, status='active'):
         data = dict(old['data']);data.update(patch or {});data['page']=0
         if status=='completed':
             conn.execute('INSERT OR IGNORE INTO learning_completions VALUES(?,?)',(user,datetime.now(timezone.utc).isoformat()))
+            from systems.referrals import confirm_in
+            confirm_in(conn,user)
         return write_in(conn,user,target,data,status)
 
 

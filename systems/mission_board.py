@@ -13,6 +13,9 @@ EVENT_NAMES={'match':'بازی کامل','round':'راند','attack':'حمله',
 VALUES={'win':'برد','loss':'باخت','tie':'مساوی','quick':'کوییک','deck':'دک','easy':'ایزی','group':'گروه','private':'پیوی','normal':'نورمال','epic':'اپیک','legend':'لجند','rare':'ریر','random_queue':'حریف تصادفی','invite_link':'دعوت با لینک','group_challenge':'دعوت گروه','inline_private':'دعوت پیوی دوست','random':'کارت رندوم','POWER_TYPE':'قدرتی','SPEED_TYPE':'سرعتی','IQ_TYPE':'هوشی','POPULARITY_TYPE':'محبوبیتی'}
 
 
+EVENT_NAMES['referral']='دعوت معتبر دوستان پس از تکمیل آموزش'
+
+
 def goal_text(conn,goal):
     parts=[EVENT_NAMES.get(goal['event'],goal['event'])]
     for key,values in goal['filters'].items():
