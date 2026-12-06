@@ -471,10 +471,19 @@ class TelegramCardBot(
     def setup_handlers(self, app: Application):
         """تنظیم هندلرهای ربات"""
         from telegram.ext import TypeHandler
+        from bot.analytics import before as analytics_before,after as analytics_after
+        async def activity_after(update,context):
+            await analytics_after(self,update,context)
         async def learning_guard(update, context):
+            await analytics_before(self,update,context)
             from bot.learning import guard
-            await guard(self, update, context)
+            from telegram.ext import ApplicationHandlerStop
+            try:await guard(self, update, context)
+            except ApplicationHandlerStop:
+                await analytics_after(self,update,context)
+                raise
         app.add_handler(TypeHandler(Update, learning_guard), group=-1)
+        app.add_handler(TypeHandler(Update,activity_after),group=99)
         async def group_welcome(update, context):
             from bot.group_welcome import handle
             await handle(self, update, context)
@@ -683,6 +692,8 @@ class TelegramCardBot(
 
     async def error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE):
         """هندلر خطاها"""
+        from bot.analytics import after
+        await after(self,update,context,error=True)
         logger.error(f"Exception while handling an update: {context.error}", exc_info=context.error)
 
     async def _deck_name_message_router(self, update: Update, context: ContextTypes.DEFAULT_TYPE):

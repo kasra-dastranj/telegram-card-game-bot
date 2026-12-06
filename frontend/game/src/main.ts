@@ -9,6 +9,17 @@ import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type Dec
 import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
 
+// Opening the app and genuine input count as activity; polling and rendering do not.
+let lastActivityAt = 0;
+function observeActivity(): void {
+  if (document.visibilityState === 'hidden' || Date.now() - lastActivityAt < 60_000) return;
+  lastActivityAt = Date.now();
+  void api.activity().catch(() => { lastActivityAt = 0; });
+}
+for (const name of ['pointerdown', 'keydown'] as const) {
+  document.addEventListener(name, event => { if (event.isTrusted) observeActivity(); }, {passive:true});
+}
+
 type Screen = "achievements" | "splash" | "onboarding" | "lobby" | "profileHub" | "collection" | "decks" | "progress" | "shop" | "avatars" | "quickMenu" | "quickWait" | "threeMenu" | "threeWait" | "threeMatch" | "threeResult" | "cards" | "quickMatch" | "quickResult" | "battle" | "result";
 
 const state: {
@@ -2200,6 +2211,7 @@ async function boot(): Promise<void> {
   render();
   try {
     await refreshProfile();
+    observeActivity();
   } catch {
     // The lobby remains usable and renders a visible retryable auth error.
   }
