@@ -102,14 +102,16 @@ async def inline(bot,update,context):
     for card in cards[offset:offset+limit]:
         rarity=str(getattr(card.rarity,'value',card.rarity))
         sticker=bot.db.get_card_variant_media_file_id(card.card_id,rarity,'sticker') if card.origin!='custom' else None
-        photo=bot.db.get_card_variant_media_file_id(card.card_id,rarity,'photo') if card.origin!='custom' else None
+        photo=None
         # Bound cold-cache work so a long collection cannot consume the whole turn.
         remaining=end-asyncio.get_running_loop().time()
-        if not sticker and not photo and remaining>0.1:
+        if not sticker and remaining>0.1:
             try:sticker=await asyncio.wait_for(bot._get_inline_card_sticker_file_id(context,q.from_user.id,card),timeout=min(2,remaining))
             except Exception:sticker=None
+        if not sticker:
+            photo=bot.db.get_card_variant_media_file_id(card.card_id,rarity,'photo') if card.origin!='custom' else None
             remaining=end-asyncio.get_running_loop().time()
-            if not sticker and remaining>0.1:
+            if not photo and remaining>0.1:
                 try:photo=await asyncio.wait_for(bot._get_inline_card_photo_file_id(context,q.from_user.id,card),timeout=min(2,remaining))
                 except Exception:photo=None
         code=token(bot.db,key,q.from_user.id,card.card_id,media=bool(sticker or photo))

@@ -503,6 +503,14 @@ class DatabaseManager:
         ensure_broadcast_schema(conn)
         from systems.avatar_cosmetics import ensure_in as ensure_avatar_cosmetics
         ensure_avatar_cosmetics(conn)
+        from systems.player_analytics import ensure_in as ensure_analytics
+        from systems.server_telemetry import ensure_in as ensure_telemetry
+        ensure_analytics(conn)
+        ensure_telemetry(conn)
+        from systems.referrals import ensure_in as ensure_referrals
+        ensure_referrals(conn)
+        from systems.playtest_analytics import ensure_schema as ensure_playtest_schema
+        ensure_playtest_schema(conn)
         conn.commit()
         conn.close()
         logger.info("Database initialized successfully")
@@ -1038,13 +1046,17 @@ class DatabaseManager:
                 player.hearts = player.max_hearts = economy_config['hearts']['base']
             from systems.avatar_cosmetics import grant_free_in as grant_avatar_defaults
             grant_avatar_defaults(conn, user_id)
-            conn.commit()
             
             # ایجاد رکورد progression برای بازیکن جدید
             cursor.execute('''
                 INSERT OR IGNORE INTO player_progression (user_id, level, total_xp, tier_points, current_tier, last_played_at)
                 VALUES (?, 1, 0, 0, 'Bronze', ?)
             ''', (user_id, datetime.now().isoformat()))
+            from systems.level_program import active_in as level_program_in,advance_in
+            program=level_program_in(conn)
+            if program:
+                advance_in(conn,user_id,1,0,0,program,initial=True)
+                player.coins,player.hearts,player.max_hearts=conn.execute('SELECT coins,hearts,max_hearts FROM players WHERE user_id=?',(user_id,)).fetchone()
             conn.commit()
         
         conn.close()
@@ -1526,6 +1538,8 @@ class DatabaseManager:
             if mode=='deck' and request_id:
                 from systems.mode_settings import copy_in
                 copy_in(conn,request_id,'fight:'+fight_id,'deck')
+                from systems.deck_scoring import freeze_in as freeze_scoring
+                freeze_scoring(conn,'fight:'+fight_id,request_id)
                 parent=conn.execute('SELECT config_version FROM match_economy_snapshots WHERE match_key=?',(request_id,)).fetchone()
                 if parent:conn.execute('UPDATE match_economy_snapshots SET config_version=? WHERE match_key=?',(parent[0],'fight:'+fight_id))
             if request_id:

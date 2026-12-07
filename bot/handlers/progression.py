@@ -71,6 +71,7 @@ async def show_menu(bot,update,context,section='shop',page=0):
 
 
 async def handle(bot,update,context):
+    from systems.playtest_analytics import note_failure
     if not await require_private(update):return
     query=update.callback_query
     await query.answer()
@@ -87,6 +88,7 @@ async def handle(bot,update,context):
         return await show_abilities(bot,update,context)
     if data.startswith('v2_quote_'):
         quote=economy.quote(user,data[9:])
+        note_failure(bot.db,user,'quote',quote,'telegram_private')
         if quote.get('ok'):
             from bot.shop_presentation import show_quote
             return await show_quote(bot,update,context,quote,back_callback='v2_abilities' if quote['item'].startswith('ability:') else 'v2_shop')
@@ -94,7 +96,9 @@ async def handle(bot,update,context):
         return await show_purchase(bot,update,context,quote)
     elif data.startswith('v2_buy_'):
         from bot.shop_presentation import show_purchase
-        return await show_purchase(bot,update,context,economy.purchase(user,data[7:]))
+        result=economy.purchase(user,data[7:])
+        note_failure(bot.db,user,'purchase',result,'telegram_private')
+        return await show_purchase(bot,update,context,result)
     elif data=='v2_silver_claim':
         from bot.handlers import silver_claim
         if not silver_claim.private_panel(update):return
@@ -140,6 +144,7 @@ async def handle(bot,update,context):
             await query.edit_message_text('ارتقا یا فروش رو انتخاب کن؛ نسخه‌های لازم از موجودیت کم میشن.\n\n'+'\n'.join(details),reply_markup=InlineKeyboardMarkup(keyboard));return
         if kind=='upgrade':
             result=economy.upgrade(user,card,action['target'],action['request_key'],action['config_version'])
+            note_failure(bot.db,user,'upgrade',result,'telegram_private')
             if result.get('ok'):
                 from bot.card_reward_presentation import send_upgrade_cards
                 target=result.get('target', action['target'])

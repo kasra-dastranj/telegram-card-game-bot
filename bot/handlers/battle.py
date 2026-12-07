@@ -309,6 +309,13 @@ class BattleHandlersMixin:
 
     async def _get_inline_card_photo_file_id(self, context, user_id: int, card) -> Optional[str]:
         """Get or lazily upload/cache a Telegram photo file_id for inline results."""
+        if getattr(card, 'origin', 'official') == 'custom':
+            from bot.inline_card_media import file_id
+            try:
+                return await file_id(self, context, user_id, card, 'photo')
+            except Exception:
+                logger.warning('Failed to cache private inline card photo')
+                return None
         rarity = str(getattr(getattr(card, "rarity", None), "value", getattr(card, "rarity", "normal")))
         cached = self.db.get_card_variant_media_file_id(card.card_id, rarity, "photo")
         if cached:
@@ -345,38 +352,10 @@ class BattleHandlersMixin:
             return None
 
     async def _get_inline_card_sticker_file_id(self, context, user_id: int, card) -> Optional[str]:
-        """Get or lazily upload/cache a Telegram sticker file_id for inline results."""
-        if getattr(card, 'origin', 'official') == 'custom':
-            return None
-        rarity = str(getattr(getattr(card, "rarity", None), "value", getattr(card, "rarity", "normal")))
-        cached = self.db.get_card_variant_media_file_id(card.card_id, rarity, "sticker")
-        if cached:
-            return cached
-
-        sticker_path = self._resolve_card_sticker_path(card)
-        if not sticker_path:
-            return None
-
+        """Use the same exact-form sticker renderer as direct card delivery."""
+        from bot.inline_card_media import file_id
         try:
-            cache_chat_id = (
-                self.config.get('image_settings', {}).get('inline_cache_chat_id')
-                or (self.admin_ids[0] if getattr(self, 'admin_ids', None) else user_id)
-                or user_id
-            )
-            with open(sticker_path, 'rb') as sticker:
-                msg = await context.bot.send_sticker(
-                    chat_id=cache_chat_id,
-                    sticker=sticker,
-                    disable_notification=True,
-                )
-            file_id = msg.sticker.file_id if msg.sticker else None
-            if file_id:
-                self.db.set_card_variant_media_file_id(card.card_id, rarity, file_id, "sticker")
-            try:
-                await context.bot.delete_message(chat_id=cache_chat_id, message_id=msg.message_id)
-            except Exception:
-                pass
-            return file_id
+            return await file_id(self, context, user_id, card)
         except Exception as e:
             logger.warning(f"Failed to cache inline sticker for {card.name}: {e}")
             return None
@@ -1421,15 +1400,17 @@ class BattleHandlersMixin:
 
         game_over = current_round >= 3
         if game_over:
+            from systems.deck_scoring import frozen_in as deck_scoring_in
+            scoring=deck_scoring_in(conn,"fight:"+fight_id);round_points=scoring["round_win"]
             deck_state = self.db.get_battle_deck_state(fight_id)
             ch_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("challenger_deck_cards", []), user_id=ch_id
+                deck_state.get("challenger_deck_cards", []), user_id=ch_id,rules=scoring
             )
             op_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("opponent_deck_cards", []), user_id=op_id
+                deck_state.get("opponent_deck_cards", []), user_id=op_id,rules=scoring
             )
-            ch_points = ch_rounds_won * 5 + ch_synergy["score"]
-            op_points = op_rounds_won * 5 + op_synergy["score"]
+            ch_points = ch_rounds_won * round_points + ch_synergy["score"]
+            op_points = op_rounds_won * round_points + op_synergy["score"]
             cursor.execute(
                 """UPDATE battle_states SET status='settling',
                           challenger_rounds_won=?, opponent_rounds_won=?,
@@ -1447,9 +1428,9 @@ class BattleHandlersMixin:
             op_bonus = "، ".join(op_synergy["reasons"]) or "بدون بونس"
             score_text = (
                 f"\n\n🧩 امتیاز ساخت دک\n"
-                f"{ch_name}: {ch_rounds_won * 5} + {ch_synergy['score']} = {ch_points}\n"
+                f"{ch_name}: {ch_rounds_won * round_points} + {ch_synergy['score']} = {ch_points}\n"
                 f"   {ch_bonus}\n"
-                f"{op_name}: {op_rounds_won * 5} + {op_synergy['score']} = {op_points}\n"
+                f"{op_name}: {op_rounds_won * round_points} + {op_synergy['score']} = {op_points}\n"
                 f"   {op_bonus}"
             )
             fight = self.db.get_fight_by_id(fight_id)
@@ -1471,9 +1452,9 @@ class BattleHandlersMixin:
                     + score_text
                 ),
                 deck_totals={
-                    str(ch_id): {'base': ch_rounds_won * 5, 'bonus': ch_synergy['score'],
+                    str(ch_id): {'base': ch_rounds_won * round_points, 'bonus': ch_synergy['score'],
                                  'total': ch_points, 'reasons': ch_synergy['reasons']},
-                    str(op_id): {'base': op_rounds_won * 5, 'bonus': op_synergy['score'],
+                    str(op_id): {'base': op_rounds_won * round_points, 'bonus': op_synergy['score'],
                                  'total': op_points, 'reasons': op_synergy['reasons']},
                 },
             )
@@ -1876,12 +1857,14 @@ class BattleHandlersMixin:
             return
 
         loser_name = self._battle_player_name(loser_id, "Player")
-        ch_points = ch_wins * 5
-        op_points = op_wins * 5
+        from systems.deck_scoring import read as deck_scoring_read
+        round_points=deck_scoring_read(self.db,"fight:"+fight_id)["round_win"]
+        ch_points = ch_wins * round_points
+        op_points = op_wins * round_points
         if expected_role == "challenger":
-            op_points = max(op_points, ch_points + 5)
+            op_points = max(op_points, ch_points + max(1,round_points))
         else:
-            ch_points = max(ch_points, op_points + 5)
+            ch_points = max(ch_points, op_points + max(1,round_points))
         await self._finalize_3round_battle(
             context, fight_id, fight, ch_card, op_card,
             winner_id, loser_id, result_type,

@@ -115,6 +115,9 @@ def bind_new_context(conn, match_key, mode, selection_variant="normal", *, varia
     from systems.progression_config import enabled_in, config_in
     from systems.mode_settings import freeze_in
     freeze_in(conn,match_key,mode)
+    if mode=='deck':
+        from systems.deck_scoring import freeze_in as freeze_scoring
+        freeze_scoring(conn,match_key)
     context = legacy_context(mode, selection_variant, settings_in(conn))
     flags=settings_in(conn)
     if variant=='friendly' and (mode!='quick' or not flags['quick_friendly_enabled'] or not enabled_in(conn)):

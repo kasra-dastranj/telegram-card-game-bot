@@ -162,6 +162,8 @@ def ensure_progression_schema(conn):
             (json.dumps(seed_config(),sort_keys=True),"seed",datetime.now(timezone.utc).isoformat()))
         conn.execute("INSERT OR IGNORE INTO economy_state VALUES('config_version',?)",(str(cursor.lastrowid),))
         conn.execute("INSERT OR IGNORE INTO economy_state VALUES('schema_created_at',?)",(datetime.now(timezone.utc).isoformat(),))
+    from systems.playtest_analytics import ensure_economy_triggers
+    ensure_economy_triggers(conn)
 
 
 def enabled_in(conn):

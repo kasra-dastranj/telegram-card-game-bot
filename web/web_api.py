@@ -44,6 +44,8 @@ class WebAPI:
         self._arena_rate_buckets = defaultdict(deque)
         
         self.db = db_manager
+        from systems.server_telemetry import flask_hooks
+        flask_hooks(self.app,lambda:self.db,'admin')
         self.card_manager = CardManager(db_manager)
         self.game_logic = GameLogic(db_manager)
         self.modes = GameModeSystem(db_manager)
@@ -73,12 +75,18 @@ class WebAPI:
         register_broadcast_admin(self)
         from web.mission_admin_api import register_mission_admin
         register_mission_admin(self)
+        from web.playtest_admin_api import register_playtest_admin
+        register_playtest_admin(self)
         from web.mode_settings_api import register_mode_settings
         register_mode_settings(self)
         from web.easter_admin_api import register_easter_admin
         register_easter_admin(self)
         from web.avatar_api import register_avatar_admin
         register_avatar_admin(self)
+        from web.analytics_admin_api import register_analytics_admin
+        register_analytics_admin(self)
+        from web.referral_admin_api import register_referral_admin
+        register_referral_admin(self)
 
     def _arena_admin_actor(self, scope='write'):
         """Fail-closed token auth with optional independent high-risk scopes."""

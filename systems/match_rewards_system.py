@@ -72,6 +72,9 @@ class MatchRewardsSystem:
         require_settlement_mode(context, mode)
         from systems.objectives import match_in
         match_in(conn,request_id,mode,awards,context)
+        if mode!='practice' and context.variant!='practice':
+            from systems.player_analytics import first_match_in
+            first_match_in(conn,[u for u,item in awards.items() if item.get('valid',True) is True])
         has_events = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_reward_events'").fetchone()
         previous_users = {row[0] for row in conn.execute('SELECT user_id FROM match_reward_events WHERE request_id=?', (request_id,))} if has_events else set()
         if context.policy_version == "future_v2":
@@ -133,14 +136,20 @@ class MatchRewardsSystem:
             total_xp = int(total_xp or 0) + xp
             tier_points = max(0, int(tier_points or 0) + tp_delta)
             tier = TierSystem.get_tier_from_tp(tier_points) if tp_delta else current_tier
-            new_level = LevelSystem.get_level_from_xp(total_xp)
+            from systems.level_program import active_in as level_program_in,advance_in
+            program=level_program_in(conn)
+            if program:
+                new_level,_,_=advance_in(conn,user_id,int(old_level or 1),total_xp,xp,program,datetime.now(timezone.utc))
+                total_xp=conn.execute('SELECT total_xp FROM player_progression WHERE user_id=?',(user_id,)).fetchone()[0]
+            else:
+                new_level = LevelSystem.get_level_from_xp(total_xp)
             conn.execute(
                 """UPDATE player_progression SET total_xp=?,level=?,tier_points=?,
                    current_tier=?,last_played_at=? WHERE user_id=?""",
                 (total_xp, new_level, tier_points,
                  tier, now, user_id),
             )
-            LevelRewardsSystem.grant_crossed_in(conn, user_id, int(old_level or 1), new_level)
+            if not program:LevelRewardsSystem.grant_crossed_in(conn, user_id, int(old_level or 1), new_level)
             conn.execute(
                 """INSERT INTO fight_history
                    (user_id,user_card_id,opponent_card_id,stat_used,result,score_gained,

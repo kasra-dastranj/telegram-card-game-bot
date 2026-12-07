@@ -104,7 +104,8 @@ def test_saved_guide_refreshes_only_obsolete_stock_rules(modes):
         assert json.loads(conn.execute('SELECT payload FROM learning_catalog').fetchone()[0])==value
 
 
-def test_actual_match_bonus_can_overturn_two_round_wins(modes):
+@pytest.mark.parametrize('round_points,winner', [(5,2),(9,1),(0,2)])
+def test_actual_match_bonus_can_overturn_two_round_wins(modes,round_points,winner):
     import asyncio
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock
@@ -121,7 +122,13 @@ def test_actual_match_bonus_can_overturn_two_round_wins(modes):
         cid=str(index)
         db.add_card(Card(cid,cid,CardRarity(rarity),5,5,iq,5,[],card_type=kind))
         db.add_card_to_player(1 if index<3 else 2,cid)
+    from systems import mode_settings
+    settings=mode_settings.read(db);settings['deck_scoring']['round_win']=round_points
+    mode_settings.save(db,'test',settings)
     key=db.create_fight(1,2,-100,mode='deck')
+    # Later edits must not change this game's rounds or its synergy.
+    settings=mode_settings.read(db);settings['deck_scoring'].update(round_win=1,normal=100)
+    mode_settings.save(db,'test',settings)
     with sqlite3.connect(db.db_path) as conn:
         conn.execute("""INSERT INTO battle_states
             (fight_id,challenger_id,opponent_id,challenger_card_id,opponent_card_id,
@@ -136,7 +143,8 @@ def test_actual_match_bonus_can_overturn_two_round_wins(modes):
     handler._send_next_round_card_selection=AsyncMock()
     context=SimpleNamespace(bot_data={f'deck_{key}_status_message':{'chat_id':-100,'message_id':7}},
                             bot=SimpleNamespace(edit_message_text=AsyncMock(),send_message=AsyncMock()))
-    preview=modes.calculate_deck_synergy([db.get_card_by_id_for_player(str(i),2) for i in (3,4,5)])
+    from systems.deck_scoring import read as scoring_read
+    preview=modes.calculate_deck_synergy([db.get_card_by_id_for_player(str(i),2) for i in (3,4,5)],rules=scoring_read(db,'fight:'+key))
     for number in (1,2,3):
         own=db.get_card_by_id_for_player(str(number-1),1)
         opponent=db.get_card_by_id_for_player(str(number+2),2)
@@ -145,7 +153,7 @@ def test_actual_match_bonus_can_overturn_two_round_wins(modes):
         report=load_in(conn,key)
         outcomes=dict(conn.execute('SELECT user_id,result FROM fight_history'))
     assert [item['winner_id'] for item in report['rounds']]==[1,1,2]
-    assert report['totals']['1']['total']==10
+    assert report['totals']['1']['total']==2*round_points
     assert report['totals']['2']['bonus']==preview['score']==6
-    assert report['totals']['2']['total']==11
-    assert outcomes=={1:'loss',2:'win'}
+    assert report['totals']['2']['total']==round_points+6
+    assert outcomes=={user:'win' if user==winner else 'loss' for user in (1,2)}

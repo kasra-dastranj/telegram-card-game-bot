@@ -32,7 +32,10 @@ def main():
     from core.database import DatabaseManager
     from web.web_api import WebAPI
     from web import miniapp_api
-    client = WebAPI(DatabaseManager(str(database))).app.test_client()
+    admin = WebAPI(DatabaseManager(str(database))).app
+    admin.testing = True
+    miniapp_api.app.testing = True
+    client = admin.test_client()
     for url in ("/", "/api/cards", "/api/card-editor/options"):
         response = client.get(url)
         assert response.status_code == 200

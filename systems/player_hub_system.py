@@ -82,9 +82,11 @@ class PlayerHubSystem:
             from systems.reward_ledger import level_from_xp
             with sqlite3.connect(self.db.db_path) as conn:
                 _, rules = config_in(conn)
-            level = level_from_xp(rules, total_xp)
-            current_xp = total_xp - rules['level_thresholds'][level - 1]
-            xp_to_next = (rules['level_thresholds'][level] - rules['level_thresholds'][level - 1]) if level < rules['max_level'] else 0
+            from systems.level_program import active_in as level_program_in
+            with sqlite3.connect(self.db.db_path) as conn:program=level_program_in(conn)
+            level = int(progression.get('level',1)) if program else level_from_xp(rules, total_xp)
+            current_xp = max(0,total_xp - rules['level_thresholds'][min(level,rules['max_level']) - 1])
+            xp_to_next = (rules['level_thresholds'][level] - min(total_xp,rules['level_thresholds'][level - 1])) if level < rules['max_level'] else 0
         return {
             'selected_medal':__import__('systems.achievements',fromlist=['selected']).selected(self.db,user_id),
             'avatar': {'image_url': '/api/v1/avatar/render?slot=profile'},

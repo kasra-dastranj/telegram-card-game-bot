@@ -98,6 +98,8 @@ def active_match_error(exc):
 # Respect its forwarded host/scheme so generated invite links stay HTTPS.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 db = DatabaseManager(DB_PATH)
+from systems.server_telemetry import flask_hooks
+flask_hooks(app,lambda:db,'miniapp')
 battle_system = BattleSystem3Rounds(db)
 quick_modes = GameModeSystem(db)
 from systems.initial_resources import grant as grant_initial_resources, grant_all as grant_all_initial_resources
@@ -228,11 +230,20 @@ def require_auth(f):
 
 
 def learning_api_gate(handler, *args, **kwargs):
+    if request.path=='/api/v1/activity':return handler(*args,**kwargs)
     from systems.learning import state, BLOCKED
     current = state(db, g.user_id)
     if current and current['status'] == 'active' and (request.method != 'GET' or request.path.startswith(('/api/v1/quick/', '/api/v1/solo/', '/api/v1/three-round/'))):
         return jsonify(error=BLOCKED, error_code='tutorial_active'), 409
     return handler(*args, **kwargs)
+
+
+@app.route('/api/v1/activity',methods=['POST'])
+@require_auth
+def player_activity():
+    from systems.player_analytics import activity
+    activity(db,g.user_id)
+    return jsonify(ok=True)
 
 
 def _grant_starter_cards(user_id: int):
@@ -957,6 +968,9 @@ def _v2_economy():
 def _economy_response(result):
     if result.get('ok'):
         result['profile'] = _player_hub().get_overview(g.user_id)
+    elif request.endpoint in {'economy_quote', 'economy_purchase', 'economy_upgrade'}:
+        from systems.playtest_analytics import note_failure
+        note_failure(db, g.user_id, request.endpoint.removeprefix('economy_'), result, 'miniapp')
     return jsonify(result), 200 if result.get('ok') else 409
 
 

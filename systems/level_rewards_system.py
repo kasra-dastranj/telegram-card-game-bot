@@ -71,6 +71,12 @@ class LevelRewardsSystem:
         """Atomic XP/level transition, used by legacy public XP helpers."""
         if type(amount) is not int or amount <= 0:
             raise ValueError("XP amount must be a positive integer")
+        from systems.level_program import active_in as level_program_in,advance_in
+        program=level_program_in(conn)
+        if program:
+            row=conn.execute('SELECT level,total_xp FROM player_progression WHERE user_id=?',(user_id,)).fetchone()
+            new_level,_,_=advance_in(conn,user_id,row[0],row[1]+amount,amount,program)
+            return row[0],new_level
         from systems.phase2_systems import LevelSystem
 
         row = conn.execute(
