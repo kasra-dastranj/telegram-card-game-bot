@@ -146,7 +146,7 @@ def flask_hooks(app,db_getter,service):
     from flask import g,request
     @app.before_request
     def telemetry_start():
-        if request.path.startswith('/api/'):g.telemetry_started=time.perf_counter()
+        if not app.testing and request.path.startswith('/api/'):g.telemetry_started=time.perf_counter()
     @app.after_request
     def telemetry_finish(response):
         started=getattr(g,'telemetry_started',None)

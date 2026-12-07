@@ -346,6 +346,9 @@ class GameModeSystem:
                 ),
             )
         seed_easy_core_stats_in(conn)
+        if cursor.execute("SELECT 1 FROM sqlite_master WHERE name='playtest_periods'").fetchone():
+            from systems.playtest_analytics import ensure_match_triggers
+            ensure_match_triggers(conn)
         conn.commit()
         conn.close()
 

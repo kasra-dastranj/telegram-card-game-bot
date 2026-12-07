@@ -16,7 +16,9 @@ def ensure_in(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS referral_starts(user_id INTEGER PRIMARY KEY,inviter_id INTEGER,
         status TEXT NOT NULL,started_at TEXT NOT NULL,confirmed_at TEXT,ordinal INTEGER,paid INTEGER NOT NULL DEFAULT 0)''')
     conn.execute('CREATE INDEX IF NOT EXISTS referral_inviter ON referral_starts(inviter_id,status)')
-    if conn.execute("INSERT OR IGNORE INTO foundation_settings VALUES('referral-baseline:v1','true')").rowcount:
+    seeded = conn.execute("INSERT OR IGNORE INTO analytics_meta VALUES('referral-baseline:v1','true')").rowcount
+    prior = conn.execute("SELECT 1 FROM foundation_settings WHERE key='referral-baseline:v1'").fetchone()
+    if seeded and not prior:
         now=datetime.now(timezone.utc).isoformat()
         conn.execute("INSERT OR IGNORE INTO referral_starts(user_id,status,started_at) SELECT user_id,'legacy',? FROM players WHERE user_id>0",(now,))
         conn.execute("INSERT OR IGNORE INTO referral_starts(user_id,status,started_at) SELECT user_id,'legacy',? FROM analytics_users WHERE first_start IS NOT NULL",(now,))

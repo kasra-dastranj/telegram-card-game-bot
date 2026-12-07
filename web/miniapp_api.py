@@ -968,6 +968,9 @@ def _v2_economy():
 def _economy_response(result):
     if result.get('ok'):
         result['profile'] = _player_hub().get_overview(g.user_id)
+    elif request.endpoint in {'economy_quote', 'economy_purchase', 'economy_upgrade'}:
+        from systems.playtest_analytics import note_failure
+        note_failure(db, g.user_id, request.endpoint.removeprefix('economy_'), result, 'miniapp')
     return jsonify(result), 200 if result.get('ok') else 409
 
 

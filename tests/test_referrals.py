@@ -63,7 +63,7 @@ def test_first_link_wins_only_new_users_and_skip_waits_for_completion(scene):
 def test_baseline_and_precompleted_users_never_become_new_referrals(scene):
     db,_=scene;code=link(db)
     with sqlite3.connect(db.db_path) as c:
-        c.execute("DELETE FROM foundation_settings WHERE key='referral-baseline:v1'");r.ensure_in(c)
+        c.execute("DELETE FROM analytics_meta WHERE key='referral-baseline:v1'");r.ensure_in(c)
     r.start(db,2,code);complete(db,2)
     assert r.overview(db,1)['confirmed']==0
     db.get_or_create_player(4);complete(db,4);r.start(db,4,code)

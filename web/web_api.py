@@ -75,6 +75,8 @@ class WebAPI:
         register_broadcast_admin(self)
         from web.mission_admin_api import register_mission_admin
         register_mission_admin(self)
+        from web.playtest_admin_api import register_playtest_admin
+        register_playtest_admin(self)
         from web.mode_settings_api import register_mode_settings
         register_mode_settings(self)
         from web.easter_admin_api import register_easter_admin
