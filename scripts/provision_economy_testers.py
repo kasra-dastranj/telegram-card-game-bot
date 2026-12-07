@@ -22,7 +22,7 @@ KIT = {'coins': 20000, 'forms': {'normal': 9, 'epic': 3, 'legend': 1},
        'abilities': 20, 'items': {'upgrade_card': 20, 'silver_ticket': 30, 'free_silver_claim': 3}}
 
 
-def unrelated_snapshot(conn, users):
+def unrelated_snapshot(conn, users, *, event_watermark=None):
     """Every unrelated record and every global content/config table must survive."""
     editable = {'players': 'user_id', 'player_progression': 'user_id',
         'progression_capacities': 'user_id', 'player_cards': 'user_id',
@@ -39,6 +39,16 @@ def unrelated_snapshot(conn, users):
         if name in editable:
             sql += ' WHERE ' + editable[name] + ' NOT IN (' + placeholders + ')'
             args = tuple(users)
+        elif name == 'playtest_events':
+            sql += """ WHERE NOT EXISTS (
+                SELECT 1 FROM playtest_members m
+                WHERE m.period_id=playtest_events.period_id AND m.alias=playtest_events.tester
+                AND m.user_id IN (""" + placeholders + '))'
+            args = tuple(users)
+            if event_watermark is not None:
+                # Only newly appended telemetry for the selected accounts may differ.
+                sql += ' OR id<=?'
+                args += (event_watermark,)
         columns = len(conn.execute('PRAGMA table_info(' + escaped + ')').fetchall())
         snapshot[name] = conn.execute(sql + ' ORDER BY ' + ','.join(str(i+1) for i in range(columns)), args).fetchall()
     return snapshot
@@ -81,7 +91,9 @@ def provision_in(conn, accounts, actor, batch):
             raise ValueError('tester_in_active_match:' + name)
         if not conn.execute('SELECT 1 FROM player_progression WHERE user_id=?', (user,)).fetchone():
             raise ValueError('tester_progression_missing:' + name)
-    before_unrelated = unrelated_snapshot(conn, accounts.values())
+    has_telemetry = conn.execute("SELECT 1 FROM sqlite_master WHERE name='playtest_events'").fetchone()
+    event_watermark = conn.execute("SELECT COALESCE(MAX(id),0) FROM playtest_events").fetchone()[0] if has_telemetry else None
+    before_unrelated = unrelated_snapshot(conn, accounts.values(), event_watermark=event_watermark)
     results = []
     for name, user in accounts.items():
         before = conn.execute('SELECT coins,hearts,max_hearts,total_score,last_claim FROM players WHERE user_id=?', (user,)).fetchone()
@@ -121,7 +133,7 @@ def provision_in(conn, accounts, actor, batch):
         record_in(conn, operation, user, 'admin', 'tester_provision', payload, result, version,
                   coins=after[0]-before[0], hearts=after[1]-before[1], inventory=inventory)
         results.append(result)
-    if unrelated_snapshot(conn, accounts.values()) != before_unrelated:
+    if unrelated_snapshot(conn, accounts.values(), event_watermark=event_watermark) != before_unrelated:
         raise ValueError('unrelated_data_changed')
     receipt = {'ok': True, 'replayed': False, 'batch': batch, 'accounts': results, 'unrelated_data_unchanged': True}
     conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,CURRENT_TIMESTAMP)',
