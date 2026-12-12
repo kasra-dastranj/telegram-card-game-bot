@@ -1,31 +1,17 @@
 """Read-only card-form details on sticker messages; no battle or inventory actions."""
-from unicodedata import east_asian_width
-
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.display_text import clean, isolate
 
 PREFIX = 'card_stats:'
 FORMS = {'normal': 'Normal', 'epic': 'Epic', 'legend': 'Legend', 'rare': 'Rare'}
+ALERT_FORMS = {'normal': 'نرمال', 'epic': 'اپیک', 'legend': 'لجند', 'rare': 'ریر'}
+PERSIAN_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
 
 def _short_name(value):
     name = ' '.join(clean(value).split())
     return name[:24] + '…' if len(name) > 24 else name
-
-
-def _alert_name(value):
-    # Reserve room for the form even when a custom name uses wide glyphs.
-    name = _short_name(value)
-    remaining = 15
-    for index, character in enumerate(name):
-        if east_asian_width(character) in ('W', 'F'):
-            remaining -= 3
-        else:
-            remaining -= 2 if character in 'WM' else 1
-        if remaining < 0:
-            return name[:index].rstrip() + '…'
-    return name
 
 
 def button(card):
@@ -45,12 +31,13 @@ def button(card):
 
 
 def details(card):
-    """Keep the form and all four base stats in three short mobile alert lines."""
+    """Keep the mixed-direction name on the button. Let Telegram wrap one RTL paragraph."""
+    # Nonbreaking spaces keep each number with its label on narrow screens.
     return (
-        f'{isolate(_alert_name(card.name))} · {FORMS[card.rarity.value]}\n'
-        f'قدرت: {card.power}  •  سرعت: {card.speed}\n'
-        f'هوش: {card.iq}  •  محبوبیت: {card.popularity}'
-    )
+        f'آمار پایهٔ کارت {ALERT_FORMS[card.rarity.value]} — '
+        f'قدرت\u00a0{card.power}، سرعت\u00a0{card.speed}، '
+        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}'
+    ).translate(PERSIAN_DIGITS)
 
 
 async def handle(bot, update, context):
