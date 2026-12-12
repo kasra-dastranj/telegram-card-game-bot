@@ -41,7 +41,7 @@ def scene(tmp_path):
     return SimpleNamespace(db=db), SimpleNamespace(bot_data={})
 
 
-@pytest.mark.parametrize('rarity,power,popularity', [('normal', 80, 50), ('legend', 100, 95)])
+@pytest.mark.parametrize('rarity,power,popularity', [('normal', '۸۰', '۵۰'), ('legend', '۱۰۰', '۹۵')])
 @pytest.mark.parametrize('chat_id', [None, -100123])
 def test_real_callback_shows_requested_form_without_editing_or_mutating_game(scene, rarity, power, popularity, chat_id):
     bot, context = scene
@@ -53,8 +53,10 @@ def test_real_callback_shows_requested_form_without_editing_or_mutating_game(sce
     for _ in range(2):
         asyncio.run(handle(bot, update, context))
         text = transport.answer_callback_query.await_args.kwargs['text']
-        assert f'قدرت: {power}' in text and f'محبوبیت: {popularity}' in text
-        assert rarity.title() in text and '<&> _*' in text
+        assert f'قدرت\u00a0{power}' in text and f'محبوبیت\u00a0{popularity}' in text
+        label = markup.inline_keyboard[0][0].text
+        assert rarity.title() in label and '<&> _*' in label
+        assert '<&>' not in text
         assert transport.answer_callback_query.await_args.kwargs['show_alert']
     with sqlite3.connect(bot.db.db_path) as conn:
         assert list(conn.iterdump()) == before
@@ -87,12 +89,21 @@ def test_telegram_limits_bidi_and_rare_form(scene):
     assert button(card) is None
 
 
-def test_mobile_alert_keeps_all_stats_on_two_short_rows():
-    card = Card('hero', 'شخصیت تست\nبا نام بسیار طولانی', CardRarity.LEGEND, 100, 98, 97, 100, [])
-    title, first, second = details(card).splitlines()
-    assert '…' in title and 'Legend' in title
-    assert first == 'قدرت: 100  •  سرعت: 98'
-    assert second == 'هوش: 97  •  محبوبیت: 100'
+@pytest.mark.parametrize('rarity,form', [
+    (CardRarity.NORMAL, 'نرمال'), (CardRarity.EPIC, 'اپیک'),
+    (CardRarity.LEGEND, 'لجند'), (CardRarity.RARE, 'ریر'),
+])
+def test_mobile_alert_is_one_persian_paragraph_regardless_of_name(rarity, form):
+    card = Card('cj', 'Cj', rarity, 5, 5, 4, 6, [])
+    assert button(card).inline_keyboard[0][0].callback_data == f'card_stats:{rarity.value}:cj'
+    assert details(card) == (
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۵، سرعت\u00a0۵، هوش\u00a0۴، محبوبیت\u00a0۶'
+    )
+    card.name = 'شخصیت\n\u2068MH\u2069' * 40
+    card.power, card.speed, card.iq, card.popularity = 100, 98, 97, 100
+    assert details(card) == (
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۱۰۰، سرعت\u00a0۹۸، هوش\u00a0۹۷، محبوبیت\u00a0۱۰۰'
+    )
 
 
 @pytest.mark.parametrize('kind', ['suspended', 'wrong_form'])
@@ -123,7 +134,8 @@ def test_custom_public_details_open_same_popup_including_inline_without_message(
     with sqlite3.connect(custom[0].db_path) as c:before=list(c.iterdump())
     asyncio.run(handle(SimpleNamespace(db=custom[0]),update,SimpleNamespace()))
     response=transport.answer_callback_query.await_args.kwargs
-    assert response['show_alert'] and 'شخصیت MH' in response['text'] and '51' in response['text'] and '84' in response['text']
+    assert response['show_alert'] and 'شخصیت MH' not in response['text']
+    assert '۵۱' in response['text'] and '۸۴' in response['text']
     assert 'survival' not in response['text'] and 'مدیریت' not in response['text']
     transport.send_message.assert_not_awaited();transport.edit_message_text.assert_not_awaited()
     with sqlite3.connect(custom[0].db_path) as c:assert list(c.iterdump())==before
@@ -135,7 +147,7 @@ def test_custom_owner_sees_public_stats_with_gameplay_flags_off(custom):
     update, transport = event(data, user_id=1)
     asyncio.run(handle(SimpleNamespace(db=custom[0]), update, SimpleNamespace()))
     text = transport.answer_callback_query.await_args.kwargs['text']
-    assert 'شخصیت MH' in text and '51' in text and '84' in text
+    assert 'شخصیت MH' not in text and '۵۱' in text and '۸۴' in text
     assert 'survival' not in text and 'مدیریت' not in text
 
 
