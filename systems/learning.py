@@ -50,6 +50,9 @@ def begin(db, user):
         conn.execute('BEGIN IMMEDIATE')
         current = state_in(conn,user)
         if current and current['status']=='active':return current
+        if current and current['data'].get('lesson_mode') in ('deck','easy') and current['status']=='completed' and current['phase']=='mode_complete':
+            from systems.reward_ledger import receipt_in
+            if not receipt_in(conn,'mode-tutorial:'+current['data']['lesson_mode']+':v1',user):raise ValueError('اول جایزهٔ آموزش قبلی را دریافت کن؛ با /start به همان صفحه برگرد.')
         from systems.match_activity import require_free_in
         require_free_in(conn,user)
         return write_in(conn,user,'claim')
@@ -86,7 +89,7 @@ def claim_reward(db, user, token):
         prior = receipt_in(conn,'tutorial_reward_v1',user)
         if prior:return prior
         current = state_in(conn,user)
-        if not current or current['status']!='completed' or current['token']!=token:raise ValueError('اول آموزش را کامل کن.')
+        if not current or current['status']!='completed' or current['token']!=token or current['data'].get('lesson_mode') in ('deck','easy'):raise ValueError('اول آموزش اصلی را کامل کن.')
         items_in(conn,user,'free_silver_claim',1)
         value = {'ok':True,'item':'free_silver_claim','quantity':1}
         record_in(conn,'tutorial_reward_v1',user,'tutorial','tutorial_completion',{},value,config_in(conn)[0],inventory={'free_silver_claim':1})

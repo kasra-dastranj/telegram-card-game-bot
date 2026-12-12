@@ -480,7 +480,10 @@ class TelegramCardBot(
             await analytics_before(self,update,context)
             from bot.learning import guard
             from telegram.ext import ApplicationHandlerStop
-            try:await guard(self, update, context)
+            try:
+                from bot.mode_learning import guard as mode_learning_guard
+                await mode_learning_guard(self,update,context)
+                await guard(self, update, context)
             except ApplicationHandlerStop:
                 await analytics_after(self,update,context)
                 raise

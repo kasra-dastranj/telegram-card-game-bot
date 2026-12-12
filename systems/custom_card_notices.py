@@ -9,6 +9,7 @@ from systems.admin_coins import NOTICE_PREFIX as COIN_PREFIX
 PREFIX = 'custom-card-notice:'
 RARE_PREFIX = 'rare-card-notice:'
 REFERRAL_PREFIX = 'referral-reward-notice:'
+MODE_LEARNING_PREFIX = 'mode-learning-reward:'
 from systems.account_safety import NOTICE as SAFETY_PREFIX
 LEASE_SECONDS = 180
 
@@ -33,10 +34,10 @@ def claim(db):
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
+            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
               AND json_extract(value_json,'$.next_attempt')<=?
               AND json_extract(value_json,'$.lease_until')<=?
-            ORDER BY CASE WHEN key LIKE 'account-safety-notice:%' THEN 0 ELSE 1 END,rowid LIMIT 1""", (PREFIX+'%', RARE_PREFIX+'%', COIN_PREFIX+'%', REFERRAL_PREFIX+'%', SAFETY_PREFIX+'%', time.time(), time.time())).fetchone()
+            ORDER BY CASE WHEN key LIKE 'account-safety-notice:%' THEN 0 ELSE 1 END,rowid LIMIT 1""", (PREFIX+'%', RARE_PREFIX+'%', COIN_PREFIX+'%', REFERRAL_PREFIX+'%', SAFETY_PREFIX+'%', MODE_LEARNING_PREFIX+'%', time.time(), time.time())).fetchone()
         if not row:
             return None
         value = json.loads(row[1])
@@ -69,8 +70,8 @@ def wake_user(db, user_id):
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         rows = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
-            (PREFIX+str(user_id)+':%', RARE_PREFIX+str(user_id)+':%', COIN_PREFIX+str(user_id)+':%', REFERRAL_PREFIX+str(user_id)+':%', SAFETY_PREFIX+str(user_id)+':%')).fetchall()
+            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
+            (PREFIX+str(user_id)+':%', RARE_PREFIX+str(user_id)+':%', COIN_PREFIX+str(user_id)+':%', REFERRAL_PREFIX+str(user_id)+':%', SAFETY_PREFIX+str(user_id)+':%', MODE_LEARNING_PREFIX+str(user_id)+':%')).fetchall()
         for key, raw in rows:
             value = json.loads(raw)
             value.update(state='retry', attempts=0, next_attempt=0, lease_until=0, lease=None)
@@ -110,3 +111,9 @@ def queue_referral_in(conn,user,invitee):
     value={'user_id':user,'kind':'referral_reward','generation':uuid.uuid4().hex,'state':'pending',
         'photo_done':False,'text_next':0,'attempts':0,'next_attempt':0,'lease_until':0,'lease':None}
     conn.execute('INSERT INTO foundation_settings VALUES(?,?)',(REFERRAL_PREFIX+str(user)+':'+str(invitee),json.dumps(value)))
+
+
+def queue_mode_learning_in(conn,user,mode):
+    value={'user_id':user,'kind':'mode_learning_reward','mode':mode,'generation':uuid.uuid4().hex,'state':'pending',
+        'photo_done':False,'text_next':0,'attempts':0,'next_attempt':0,'lease_until':0,'lease':None}
+    conn.execute('INSERT INTO foundation_settings VALUES(?,?)',(MODE_LEARNING_PREFIX+str(user)+':'+mode,json.dumps(value)))
