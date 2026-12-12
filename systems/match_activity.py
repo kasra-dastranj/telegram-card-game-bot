@@ -121,6 +121,8 @@ def active_in(conn: sqlite3.Connection, user_id: int, *, exclude_request=None, e
 
 
 def require_free_in(conn, *players, exclude_request=None, exclude_fight=None):
+    from systems.account_safety import require_in
+    require_in(conn, *players)
     for uid in set(players) - {None, 0}:
         from systems.learning import active_in as tutorial_active
         if tutorial_active(conn, uid):

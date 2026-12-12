@@ -63,7 +63,19 @@ def current(bot, key, notice):
 
 
 async def send_one(bot, context, key, notice):
-    if notice.get('kind')=='referral_reward':
+    if notice.get('kind')=='account_safety':
+        if not checkpoint(bot.db,key,notice):return
+        if notice.get('state_user'):
+            import sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(bot.db.db_path)) as c:
+                row=c.execute('SELECT version FROM account_restrictions WHERE user_id=?',(notice['state_user'],)).fetchone()
+            if not row or row[0]!=notice['state_version']:
+                checkpoint(bot.db,key,notice,state='cancelled');return
+        await asyncio.wait_for(context.bot.send_message(chat_id=notice['user_id'],text=notice['text'],parse_mode=None),timeout=30)
+        checkpoint(bot.db,key,notice,state='sent')
+        return
+    if notice.get('kind') in ('referral_reward','mode_learning_reward'):
         if not checkpoint(bot.db,key,notice):return
         if not notice['photo_done']:
             from bot.silver_sticker_assets import SILVER_STICKERS
@@ -72,8 +84,12 @@ async def send_one(bot, context, key, notice):
                 await asyncio.wait_for(context.bot.send_sticker(chat_id=notice['user_id'],sticker=sticker),timeout=30)
             if not checkpoint(bot.db,key,notice,photo_done=True):return
         if not notice['text_next']:
+            reward_text='🎁 جایزه دعوت رفیقت به بازیو گرفتی!\nیک سیلور کلیم به موجودیت اضافه شد.'
+            if notice.get('kind')=='mode_learning_reward':
+                from systems.mode_learning_content import TITLES
+                reward_text='🎁 جایزهٔ '+TITLES[notice['mode']]+' را گرفتی!\nیک سیلور کلیم به موجودیت اضافه شد.'
             await asyncio.wait_for(context.bot.send_message(chat_id=notice['user_id'],
-                text='🎁 جایزه دعوت رفیقت به بازیو گرفتی!\nیک سیلور کلیم به موجودیت اضافه شد.',parse_mode=None),timeout=30)
+                text=reward_text,parse_mode=None),timeout=30)
             if not checkpoint(bot.db,key,notice,text_next=1):return
         checkpoint(bot.db,key,notice,state='sent')
         return

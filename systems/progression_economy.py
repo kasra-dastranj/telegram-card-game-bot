@@ -29,6 +29,8 @@ class ProgressionEconomy:
                     version,config=config_in(conn)
                     return action(conn,version,config)
             except ValueError as error:
+                from systems.account_safety import RestrictedError
+                if isinstance(error,RestrictedError):return {'ok':False,'error_code':'account_restricted','error':str(error)}
                 code = str(error)
                 messages = {
                     'empty_pool':'کارت آماده‌ای در فهرست دریافت نیست؛ نوبت یا Ticket مصرف نشد.',
@@ -58,6 +60,8 @@ class ProgressionEconomy:
 
     @staticmethod
     def active_guard(conn,user):
+        from systems.account_safety import require_in
+        require_in(conn,user)
         from systems.card_upgrade_system import CardUpgradeSystem
         if CardUpgradeSystem._active_match(conn,user): raise ValueError('active_match')
 
@@ -77,6 +81,8 @@ class ProgressionEconomy:
 
     def inventory(self,user):
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             return {'ok':True,'config_version':version,'items':dict(conn.execute('SELECT item,quantity FROM player_economy_items WHERE user_id=?',(user,))),
                     'capacity':capacities_in(conn,user,config),
                     'shop':{key:rule for key,rule in config['shop'].items() if rule['enabled']},
@@ -85,6 +91,8 @@ class ProgressionEconomy:
 
     def ability_catalog(self, user):
         def action(conn, version, config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             row=conn.execute('SELECT coins FROM players WHERE user_id=?',(user,)).fetchone()
             if not row:raise ValueError('player_not_found')
             counts=dict(conn.execute('SELECT ability_key,quantity FROM player_ability_inventory WHERE user_id=?',(user,)))
@@ -101,6 +109,8 @@ class ProgressionEconomy:
         quote/purchase path remains authoritative when the player confirms.
         """
         def action(conn, version, config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             player = conn.execute('SELECT coins,hearts FROM players WHERE user_id=?', (user,)).fetchone()
             if not player:
                 raise ValueError('player_not_found')
@@ -164,6 +174,8 @@ class ProgressionEconomy:
         except ValueError:
             return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             payload={'kind':'silver_craft'}
             prior=receipt_in(conn,operation,user,payload)
             if prior: return prior
@@ -190,6 +202,8 @@ class ProgressionEconomy:
         except ValueError:
             return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             payload={'kind':kind}
             if stored_only: payload['stored_only']=True
             prior=receipt_in(conn,operation,user,payload)
@@ -239,6 +253,8 @@ class ProgressionEconomy:
 
     def preview_upgrade(self,user,card,target):
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             self.official(conn,card)
             source,rule=self.recipe(conn,config,card,target)
             if not conn.execute('SELECT 1 FROM card_variants WHERE card_id=? AND rarity=?',(card,target)).fetchone(): raise ValueError('variant_unavailable')
@@ -253,6 +269,8 @@ class ProgressionEconomy:
         try:request_key=self.operation_key('upgrade',request_key)
         except ValueError:return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             payload={'card_id':card,'target':target}
             prior=receipt_in(conn,request_key,user,payload)
             if prior:return prior
@@ -281,6 +299,8 @@ class ProgressionEconomy:
         try:request_key=self.operation_key('sell',request_key)
         except ValueError:return {'ok':False,'error_code':'invalid_request_key','error':'شناسهٔ درخواست نامعتبر است.'}
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             payload={'card_id':card,'rarity':rarity}
             prior=receipt_in(conn,request_key,user,payload)
             if prior:return prior
@@ -296,6 +316,8 @@ class ProgressionEconomy:
 
     def sell_preview(self,user,card,rarity):
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             self.official(conn,card)
             key=self.sale_key(conn,config,card,rarity)
             if key not in config['sell']:raise ValueError('rarity_not_sellable')
@@ -336,6 +358,8 @@ class ProgressionEconomy:
 
     def quote(self,user,item):
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             self.refresh_hearts_in(conn,user,config)
             price,count,window=self.price_in(conn,user,item,config)
             self.shop_eligible(conn,user,item,config)
@@ -387,6 +411,8 @@ class ProgressionEconomy:
     def purchase(self,user,quote_id):
         operation='shop:'+quote_id
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             prior=receipt_in(conn,operation,user)
             if prior:return prior
             row=conn.execute('SELECT item,price,config_version,counter,window_key,expires_at,used FROM shop_quotes WHERE quote_id=? AND user_id=?',(quote_id,user)).fetchone()

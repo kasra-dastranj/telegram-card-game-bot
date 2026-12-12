@@ -30,9 +30,11 @@ def ensure_schema(conn):
     conn.execute('CREATE TABLE IF NOT EXISTS learning_media(id TEXT PRIMARY KEY,filename TEXT NOT NULL,kind TEXT NOT NULL,size INTEGER NOT NULL)')
     conn.execute('CREATE TABLE IF NOT EXISTS learning_sessions(user_id INTEGER PRIMARY KEY,status TEXT NOT NULL,phase TEXT NOT NULL,token TEXT NOT NULL,data TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS learning_completions(user_id INTEGER PRIMARY KEY,completed_at TEXT NOT NULL)')
+    conn.execute('CREATE TABLE IF NOT EXISTS mode_learning_completions(user_id INTEGER NOT NULL,mode TEXT NOT NULL,completed_at TEXT NOT NULL,PRIMARY KEY(user_id,mode))')
 
 
 def defaults():
+    from systems.mode_learning_content import entries
     from bot.game_help import GUIDES, catalog
     from systems.game_mode_system import ABILITY_DEFINITIONS
     guides = [{'id': key, 'kind': 'guide', 'title': title, 'text': GUIDES[key], 'media': [], 'active': True}
@@ -41,13 +43,16 @@ def defaults():
     abilities+='\n\n'.join(item['title']+'\n'+item['description'] for item in ABILITY_DEFINITIONS.values())
     guides.append({'id':'abilities','kind':'guide','title':'🪄 راهنمای ابیلیتی کارت','text':abilities,'media':[],'active':True})
     return {'entries': [{'id':'help','kind':'root','title':'راهنمای اصلی','text':catalog(),'media':[],'active':True}]
-            + guides + [{'id':'step-'+key,'kind':'tutorial','title':title,'text':text,'media':[],'active':True} for key,(title,text) in STEPS.items()], 'training_arena': ''}
+            + guides + [{'id':'step-'+key,'kind':'tutorial','title':title,'text':text,'media':[],'active':True} for key,(title,text) in STEPS.items()] + entries(), 'training_arena': ''}
 
 
 def read(db):
     with closing(sqlite3.connect(db.db_path)) as conn:
         row = conn.execute('SELECT version,payload FROM learning_catalog WHERE id=1').fetchone()
     result = dict(json.loads(row[1]), version=row[0]) if row else dict(defaults(), version=0)
+    from systems.mode_learning_content import entries
+    present={item['id'] for item in result['entries']}
+    result['entries'] += [item for item in entries() if item['id'] not in present]
     # Refresh the exact obsolete stock paragraph, preserving authored text/media.
     from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT
     for item in result['entries']:
@@ -67,8 +72,11 @@ def entry(db, key):
 
 def save(db, value):
     if not isinstance(value, dict) or type(value.get('version')) is not int or not isinstance(value.get('entries'), list):raise ValueError('اطلاعات راهنما معتبر نیست.')
-    if not 1 <= len(value['entries']) <= 100:raise ValueError('تعداد بخش‌ها معتبر نیست.')
+    from systems.mode_learning_content import entries
+    fixed=entries()
+    if not 1 <= len(value['entries']) <= 100+len(fixed):raise ValueError('تعداد بخش‌ها معتبر نیست.')
     required = {'help': 'root', **{'step-'+key:'tutorial' for key in STEPS}}
+    required.update({item['id']:'tutorial' for item in fixed})
     seen, cleaned = set(), []
     arena = value.get('training_arena','')
     if not isinstance(arena,str) or len(arena)>100:raise ValueError('زمین معتبر انتخاب کن.')

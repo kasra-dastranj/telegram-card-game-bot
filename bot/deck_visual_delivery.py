@@ -44,7 +44,7 @@ async def send_deck(handler, context, user_id, deck_id, markup):
             raise ValueError('photo_unavailable')
         items = [{'name': card_label(card), 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
                   'serial':(getattr(card,'rare_instance',None) or {}).get('serial'),
-                  'image': await card_art(handler, context, card)} for card in cards]
+                  'image': await card_art(handler, context, card, preserve_alpha=True)} for card in cards]
         raw = await work(context, template)
         image = await work(context, visual.render_deck, items, raw)
         await context.bot.send_photo(chat_id=user_id, photo=BytesIO(image), caption=caption, reply_markup=markup)
