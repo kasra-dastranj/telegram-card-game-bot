@@ -158,8 +158,13 @@ def card_tile(image, card, art, box):
     panel(image, (x, y, x + width, y + height), color)
     if art:
         try:
-            bitmap = ImageOps.contain(safe_bitmap(art), (width - 16, height - 84), Image.Resampling.LANCZOS)
-            image.paste(bitmap, (int(x + (width - bitmap.width) / 2), int(y + 8 + (height - 84 - bitmap.height) / 2)))
+            bitmap = safe_bitmap(art, preserve_alpha=True)
+            bounds = bitmap.getchannel('A').getbbox()
+            if not bounds:raise ValueError('empty_card_art')
+            # Trim empty export padding, preserving the crown and every visible
+            # pixel. Dark artwork is never interpreted as an empty background.
+            bitmap = ImageOps.contain(bitmap.crop(bounds), (width - 16, height - 84), Image.Resampling.LANCZOS)
+            image.paste(bitmap, (int(x + (width - bitmap.width) / 2), int(y + 8 + (height - 84 - bitmap.height) / 2)), bitmap.getchannel('A'))
         except (OSError, ValueError):
             art = None
     if not art:
@@ -178,44 +183,50 @@ def render_result(model, raw):
     deck = model['mode'] == 'deck'
     height = 1080 if deck else 1020
     image = canvas(raw, (1200, height))
-    panel(image, (25, 25, 1175, 192))
-    label(image, model['mode'].replace('_', ' ').upper() + ' / TELBATTLE', (90, 40, 1020, 40), 25, '#b0c4de')
+    panel(image, (25, 25, 1175, 192) if deck else (25, 20, 1175, 155))
+    label(image, model['mode'].replace('_', ' ').upper() + ' / TELBATTLE',
+          (90, 40, 1020, 40) if deck else (90, 30, 1020, 32), 25 if deck else 22, '#b0c4de')
     winner = model.get('winner_name')
     title = ('برنده: ' + winner) if winner else 'این دست مساوی شد!'
     if model.get('forfeit'):
         title = ('برد با پایان مهلت: ' + winner) if winner else 'مهلت انتخاب تموم شد'
-    label(image, title, (75, 82, 1050, 65), 48, '#ffdd8b')
-    label(image, model.get('arena_name', 'زمین بازی'), (75, 145, 1050, 35), 27, '#c2d2e8')
+    label(image, title, (75, 82, 1050, 65) if deck else (75, 66, 1050, 54), 48 if deck else 44, '#ffdd8b')
+    label(image, model.get('arena_name', 'زمین بازی'),
+          (75, 145, 1050, 35) if deck else (75, 120, 1050, 30), 27 if deck else 25, '#c2d2e8')
     for side, player in enumerate(model['players']):
         start = 35 + side * 600
-        panel(image, (start, 203, start + 530, 263))
-        label(image, player['name'], (start, 205, 530, 53), 38, '#8cc9ff' if side == 0 else '#ffb28c')
+        panel(image, (start, 203, start + 530, 263) if deck else (start, 166, start + 530, 216))
+        label(image, player['name'], (start, 205, 530, 53) if deck else (start, 167, 530, 46),
+              38 if deck else 35, '#8cc9ff' if side == 0 else '#ffb28c')
         cards = player.get('cards') or [{'name': 'انتخاب نشد', 'rarity': ''}]
         if deck:
             for index, card in enumerate(cards[:3]):
                 card_tile(image, card, card.get('image'), (start + index * 181, 275, 169, 270))
         else:
             card = cards[0]
-            card_tile(image, card, card.get('image'), (start + 95, 275, 340, 405))
-        score_y = 564 if deck else 698
-        panel(image, (start, score_y, start + 530, score_y + (178 if player.get('equation') else 128)))
-        label(image, 'امتیاز نهایی', (start + 12, score_y + 5, 506, 38), 27, '#b8c8df')
+            card_tile(image, card, card.get('image'), (start + 55, 228, 420, 510))
+        score_y = 564 if deck else 752
+        score_height = (178 if player.get('equation') else 128) if deck else 126
+        panel(image, (start, score_y, start + 530, score_y + score_height))
+        label(image, 'امتیاز نهایی', (start + 12, score_y + 5, 506, 38) if deck else (start + 12, score_y + 3, 506, 29),
+              27 if deck else 24, '#b8c8df')
         score = str(player['score']) if player.get('score') is not None else '—'
-        label(image, score, (start + 12, score_y + 43, 506, 78), 63)
+        label(image, score, (start + 12, score_y + 43, 506, 78) if deck else (start + 12, score_y + 32, 506, 58), 63 if deck else 54)
         if player.get('equation'):
-            label(image, player['equation'], (start + 12, score_y + 130, 506, 43), 28)
+            label(image, player['equation'], (start + 12, score_y + 130, 506, 43) if deck else (start + 12, score_y + 94, 506, 30), 28 if deck else 25)
         reward = player.get('reward') or {}
         if reward:
-            reward_y = 903 if deck else 870
-            panel(image, (start, reward_y - 8, start + 530, reward_y + 87))
+            reward_y = 903 if deck else 888
+            panel(image, (start, reward_y - 8, start + 530, reward_y + (87 if deck else 70)))
             label(image, f"XP +{reward.get('xp', 0)}   |   Score +{reward.get('score', 0)}",
-                  (start, reward_y, 530, 44), 26, '#c5dfb8')
+                  (start, reward_y, 530, 44 if deck else 32), 26 if deck else 24, '#c5dfb8')
             if reward.get('hearts_lost'):
-                label(image, f"قلب از دست رفته: {reward['hearts_lost']}", (start, reward_y + 45, 530, 38), 27, '#ffb4b4')
+                label(image, f"قلب از دست رفته: {reward['hearts_lost']}", (start, reward_y + (45 if deck else 36), 530, 38 if deck else 30), 27 if deck else 24, '#ffb4b4')
     if deck:
         for index, line in enumerate(model.get('round_lines', [])[:3]):
             label(image, line, (100, 750 + index * 48, 1000, 45), 29)
-    label(image, 'حساب‌وکتاب کامل توی «مشاهده جزئیات»', (90, height - 64, 1020, 38), 25, '#b5c6dd')
+    label(image, 'حساب‌وکتاب کامل توی «مشاهده جزئیات»',
+          (90, height - 64, 1020, 38) if deck else (90, height - 46, 1020, 30), 25 if deck else 23, '#b5c6dd')
     return encode(image)
 
 

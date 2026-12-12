@@ -4,7 +4,7 @@ import sqlite3
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from PIL import Image
+from PIL import Image, ImageDraw
 import pytest
 from telegram.error import BadRequest
 
@@ -28,6 +28,62 @@ def png(color):
     stream = BytesIO()
     Image.new('RGB', (200, 300), color).save(stream, 'PNG')
     return stream.getvalue()
+
+
+def crowned_art(kind='PNG'):
+    art=Image.new('RGBA',(240,360),(0,0,0,0))
+    draw=ImageDraw.Draw(art)
+    draw.polygon([(120,0),(90,40),(150,40)],fill='#eed5a3')
+    draw.rectangle((0,40,239,359),fill='#eed5a3')
+    draw.rectangle((80,100,159,230),fill='black')  # Real dark artwork must survive.
+    stream=BytesIO();art.save(stream,kind,**({'lossless':True} if kind=='WEBP' else {}))
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize('kind',['PNG','WEBP'])
+def test_result_card_alpha_reveals_panel_beside_crown_and_keeps_dark_art(kind):
+    image=Image.new('RGB',(600,650),'#486c92');empty=image.copy()
+    card={'name':'Rare #4','rarity':'rare','serial':4}
+    visual.card_tile(empty,card,None,(50,50,420,510))
+    visual.card_tile(image,card,crowned_art(kind),(50,50,420,510))
+    # Art is 284x426, starts at (118,58): this point is inside its old
+    # rectangular image boundary and outside the crown's visible silhouette.
+    assert image.getpixel((122,64))==empty.getpixel((122,64))
+    assert image.getpixel((260,250))==(0,0,0)
+    assert image.getpixel((260,65))[0]>180  # Crown remains visible, uncropped.
+    # Badge paints last; alpha compositing cannot erase its frame or #4 text.
+    assert image.crop((60,60,184,96)).tobytes()==empty.crop((60,60,184,96)).tobytes()
+
+
+def test_single_card_result_is_larger_and_keeps_serial_score_and_reward_separate(monkeypatch):
+    model={'mode':'quick','winner_name':'Varan','arena_name':'Test arena','players':[
+        {'name':'Varan','score':15,'equation':'10 + 5 = 15','reward':{'xp':10,'score':1},
+         'cards':[{'name':'Shao Kahn #4','rarity':'rare','serial':4,'image':crowned_art()}]},
+        {'name':'MH','score':10,'equation':'4 + 6 = 10','reward':{'xp':1,'score':0,'hearts_lost':1},
+         'cards':[{'name':'Heisenberg','rarity':'legend','image':crowned_art()}]}]}
+    tiles=Mock(wraps=visual.card_tile);labels=Mock(wraps=visual.label)
+    monkeypatch.setattr(visual,'card_tile',tiles);monkeypatch.setattr(visual,'label',labels)
+    result=visual.render_result(model,visual.background('city'))
+    assert Image.open(BytesIO(result)).size==(1200,1020)
+    assert [call.args[3][2:] for call in tiles.call_args_list]==[(420,510),(420,510)]
+    assert tiles.call_args_list[0].args[1]['serial']==4
+    assert any(call.args[1]=='#4' for call in labels.call_args_list)
+    for call in labels.call_args_list:
+        if call.args[1]=='امتیاز نهایی':assert call.args[2][1]>738
+        if str(call.args[1]).startswith('XP +'):assert call.args[2][1]>=888
+
+
+def test_quick_result_local_media_keeps_alpha_and_exact_recorded_form(ui,tmp_path):
+    handler,context,_=ui;key,_=quick(ui);report=complete(ui,key)
+    path=tmp_path/'epic-crown.png';path.write_bytes(crowned_art())
+    form=handler.db.get_card_variant('alpha','epic')
+    handler.db.save_card_variant('alpha','epic',dict(form,image_path=str(path)))
+    model=asyncio.run(quick_model(handler,context,report))
+    card=model['players'][0]['cards'][0]
+    assert card['rarity']=='epic'
+    with Image.open(BytesIO(card['image'])) as image:
+        assert image.mode=='RGBA' and image.getpixel((0,0))[3]==0
+        assert image.getpixel((120,0))[3]>0
 
 
 @pytest.fixture
