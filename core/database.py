@@ -509,6 +509,8 @@ class DatabaseManager:
         ensure_telemetry(conn)
         from systems.referrals import ensure_in as ensure_referrals
         ensure_referrals(conn)
+        from systems.account_safety import ensure_in as ensure_safety
+        ensure_safety(conn)
         from systems.playtest_analytics import ensure_schema as ensure_playtest_schema
         ensure_playtest_schema(conn)
         conn.commit()

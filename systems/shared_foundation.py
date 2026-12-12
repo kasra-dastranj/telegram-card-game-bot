@@ -205,6 +205,8 @@ def validate_match_card(db, match_key, mode, card_id, user_id=None):
 
 
 def require_card_in(conn, card_id, context, user_id=None, match_key=None):
+    from systems.account_safety import require_in
+    if user_id is not None:require_in(conn,user_id)
     # Read the definition afresh: caches/rarity overrides cannot hide its origin.
     row = conn.execute("SELECT origin FROM cards WHERE card_id=?", (card_id,)).fetchone()
     flags=settings_in(conn)

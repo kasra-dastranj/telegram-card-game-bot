@@ -475,6 +475,8 @@ class TelegramCardBot(
         async def activity_after(update,context):
             await analytics_after(self,update,context)
         async def learning_guard(update, context):
+            from bot.account_safety import guard as safety_guard
+            await safety_guard(self,update,context)
             await analytics_before(self,update,context)
             from bot.learning import guard
             from telegram.ext import ApplicationHandlerStop
@@ -496,6 +498,9 @@ class TelegramCardBot(
         app.add_handler(CallbackQueryHandler(referral_menu,pattern='^referral_menu$'))
         from bot.group_attacks import chat_id_command
         app.add_handler(CommandHandler("chatid", chat_id_command))
+        from bot.account_safety import person_id
+        app.add_handler(CommandHandler('personid',person_id))
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.Regex(r'(?i)^\s*personid\s*$'),person_id))
         app.add_handler(CommandHandler("help", self.help_command))
         app.add_handler(CommandHandler("profile", self.profile_command))
         app.add_handler(CommandHandler("cards", self.cards_command))
@@ -803,6 +808,10 @@ class TelegramCardBot(
         settle_pending(self.db)
         from bot.custom_card_notifications import deliver
         await deliver(self,context)
+        from systems.account_safety import scan
+        import asyncio
+        try:await asyncio.to_thread(scan,self.db)
+        except Exception:logger.exception('Account safety scan failed; manual restrictions remain active')
 
     async def broadcast_delivery_task(self, context: ContextTypes.DEFAULT_TYPE):
         from bot.broadcast_delivery import deliver

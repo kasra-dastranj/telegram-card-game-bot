@@ -63,6 +63,18 @@ def current(bot, key, notice):
 
 
 async def send_one(bot, context, key, notice):
+    if notice.get('kind')=='account_safety':
+        if not checkpoint(bot.db,key,notice):return
+        if notice.get('state_user'):
+            import sqlite3
+            from contextlib import closing
+            with closing(sqlite3.connect(bot.db.db_path)) as c:
+                row=c.execute('SELECT version FROM account_restrictions WHERE user_id=?',(notice['state_user'],)).fetchone()
+            if not row or row[0]!=notice['state_version']:
+                checkpoint(bot.db,key,notice,state='cancelled');return
+        await asyncio.wait_for(context.bot.send_message(chat_id=notice['user_id'],text=notice['text'],parse_mode=None),timeout=30)
+        checkpoint(bot.db,key,notice,state='sent')
+        return
     if notice.get('kind')=='referral_reward':
         if not checkpoint(bot.db,key,notice):return
         if not notice['photo_done']:

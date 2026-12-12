@@ -863,6 +863,7 @@ class GameModeHandlersMixin:
         await self._announce_quick_result(context, report)
 
     async def _announce_quick_result(self, context, report: dict):
+        if report.get('moderation_closed'):return  # Durable closure notices own delivery.
         request = self.modes.get_request(report["request_id"])
         players = report["players"]
         winner_card = None
@@ -931,6 +932,9 @@ class GameModeHandlersMixin:
         query = update.callback_query
         request_id = query.data.removeprefix("gm_report_")
         report = self.modes.get_report(request_id)
+        if report and report.get('moderation_closed'):
+            await query.answer(report['message'],show_alert=True)
+            return
         if not report or query.from_user.id not in report.get("players", report.get("winner_ids", [])):
             await query.answer("این گزارش برای تو در دسترس نیست.", show_alert=True)
             return

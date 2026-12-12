@@ -58,6 +58,8 @@ def begin(db, user):
 def move(db, user, token, phase, target, patch=None, status='active'):
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
+        from systems.account_safety import require_in
+        require_in(conn,user)
         old = state_in(conn,user)
         if not old or old['token']!=token or old['phase']!=phase:raise ValueError('این انتخاب قدیمی است؛ آموزش فعلی را ادامه بده.')
         data = dict(old['data']);data.update(patch or {});data['page']=0
@@ -79,6 +81,8 @@ def claim_reward(db, user, token):
     from systems.progression_config import config_in
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
+        from systems.account_safety import require_in
+        require_in(conn,user)
         prior = receipt_in(conn,'tutorial_reward_v1',user)
         if prior:return prior
         current = state_in(conn,user)
