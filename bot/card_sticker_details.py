@@ -1,4 +1,6 @@
 """Read-only card-form details on sticker messages; no battle or inventory actions."""
+from unicodedata import east_asian_width
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from core.display_text import clean, isolate
@@ -10,6 +12,20 @@ FORMS = {'normal': 'Normal', 'epic': 'Epic', 'legend': 'Legend', 'rare': 'Rare'}
 def _short_name(value):
     name = ' '.join(clean(value).split())
     return name[:24] + '…' if len(name) > 24 else name
+
+
+def _alert_name(value):
+    # Reserve room for the form even when a custom name uses wide glyphs.
+    name = _short_name(value)
+    remaining = 15
+    for index, character in enumerate(name):
+        if east_asian_width(character) in ('W', 'F'):
+            remaining -= 3
+        else:
+            remaining -= 2 if character in 'WM' else 1
+        if remaining < 0:
+            return name[:index].rstrip() + '…'
+    return name
 
 
 def button(card):
@@ -29,14 +45,11 @@ def button(card):
 
 
 def details(card):
-    """Only the four public stats, not hidden Easy values or battle choices."""
+    """Keep the form and all four base stats in three short mobile alert lines."""
     return (
-        f'🎴 {isolate(_short_name(card.name))} · {FORMS[card.rarity.value]}\n'
-        f'💪 قدرت: {card.power}\n'
-        f'⚡ سرعت: {card.speed}\n'
-        f'🧠 هوش: {card.iq}\n'
-        f'❤️ محبوبیت: {card.popularity}\n'
-        'اعداد پایهٔ فعلی؛ پیش از اثر زمین و ابیلیتی.'
+        f'{isolate(_alert_name(card.name))} · {FORMS[card.rarity.value]}\n'
+        f'قدرت: {card.power}  •  سرعت: {card.speed}\n'
+        f'هوش: {card.iq}  •  محبوبیت: {card.popularity}'
     )
 
 

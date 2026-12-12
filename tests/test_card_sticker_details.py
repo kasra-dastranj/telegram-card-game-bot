@@ -87,6 +87,14 @@ def test_telegram_limits_bidi_and_rare_form(scene):
     assert button(card) is None
 
 
+def test_mobile_alert_keeps_all_stats_on_two_short_rows():
+    card = Card('hero', 'شخصیت تست\nبا نام بسیار طولانی', CardRarity.LEGEND, 100, 98, 97, 100, [])
+    title, first, second = details(card).splitlines()
+    assert '…' in title and 'Legend' in title
+    assert first == 'قدرت: 100  •  سرعت: 98'
+    assert second == 'هوش: 97  •  محبوبیت: 100'
+
+
 @pytest.mark.parametrize('kind', ['suspended', 'wrong_form'])
 def test_custom_details_reject_inactive_definition_or_wrong_form(custom, kind):
     card_id = post(custom, 'fulfill', form(users=[1])).get_json()['card_id']
