@@ -44,13 +44,16 @@ def dump(db):
 
 def test_kit_preserves_progress_forms_and_unrelated_accounts_with_future_level_prizes(db):
     with sqlite3.connect(db.db_path) as conn:
-        unrelated = unrelated_snapshot(conn, [1, 2])
+        watermark = conn.execute('SELECT COALESCE(MAX(id),0) FROM safety_movements').fetchone()[0]
+        unrelated = unrelated_snapshot(conn, [1, 2], movement_watermark=watermark)
         progression = conn.execute('SELECT * FROM player_progression ORDER BY user_id').fetchall()
         active = conn.execute('SELECT * FROM player_cards WHERE user_id=2').fetchall()
     result = run(db)
     assert result['unrelated_data_unchanged'] and result['existing_foreign_key_violations'] == 0
     with sqlite3.connect(db.db_path) as conn:
-        assert unrelated_snapshot(conn, [1, 2]) == unrelated
+        assert unrelated_snapshot(conn, [1, 2], movement_watermark=watermark) == unrelated
+        assert conn.execute('SELECT DISTINCT user_id FROM safety_movements WHERE id>? ORDER BY user_id',
+                            (watermark,)).fetchall() == [(1,), (2,)]
         assert conn.execute('SELECT * FROM player_progression ORDER BY user_id').fetchall() == progression
         assert conn.execute("SELECT * FROM player_cards WHERE user_id=2 AND card_id='one'").fetchall() == active
         assert conn.execute('SELECT coins FROM players ORDER BY user_id').fetchall() == [(20000,), (40000,), (0,)]

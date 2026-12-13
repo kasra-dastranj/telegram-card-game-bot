@@ -68,16 +68,22 @@ async def guide(bot, update, context, mode=None):
     text = item['text'] if item else catalog()
     if not configured['version'] and mode in ('quick','deck','easy'):
         text = mode_guide(bot, mode, update.effective_user.id)
+    if mode in ('deck','easy'):
+        from systems.mode_learning_content import TITLES
+        footer='برای یادگیری عملی، در بخش /help گزینهٔ «'+TITLES[mode]+'» را بزن.'
+        if footer not in text:text+='\n\n'+footer
     chunks = learning_content.pages(text,3500)
     page = 0
     if query and (query.data or '').startswith('help_page:'):
         try:page = max(0,min(int(query.data.rsplit(':',1)[1]),len(chunks)-1))
         except ValueError:page=0
     rows = [[Button('🎮 آموزش بازی', callback_data='help_learn')]]
+    rows += [[Button('🃏 آموزش دک مود',callback_data='help_learn_deck')],
+             [Button('🎉 آموزش ایزی مود',callback_data='help_learn_easy')]]
     rows += [[Button(item['title'],callback_data='help_guide:'+item['id'])] for item in configured['entries'] if item['kind']=='guide' and item['active']]
     rows += [[Button('📖 همهٔ دستورها',callback_data='bn_help')]]
     if len(chunks)>1:
-        rows.insert(1,[Button(('ادامه' if page+1<len(chunks) else 'از ابتدا'),callback_data='help_page:'+(mode or 'help')+':'+str((page+1)%len(chunks)))])
+        rows.insert(3,[Button(('ادامه' if page+1<len(chunks) else 'از ابتدا'),callback_data='help_page:'+(mode or 'help')+':'+str((page+1)%len(chunks)))])
     text=chunks[page]
     if query and not getattr(query.message, 'photo', None):
         await query.edit_message_text(text, reply_markup=Markup(rows), parse_mode=None)

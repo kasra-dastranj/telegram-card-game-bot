@@ -179,6 +179,8 @@ def require_auth(f):
             user = verify_telegram_init_data(init_data)
             if user:
                 g.user_id = user["id"]
+                denied=safety_api_response(g.user_id)
+                if denied:return denied
                 player = db.get_or_create_player(
                     user_id=user["id"],
                     username=user.get("username", ""),
@@ -206,6 +208,8 @@ def require_auth(f):
                     user_data = _json.loads(user_str)
                     if user_data.get("id"):
                         g.user_id = int(user_data["id"])
+                        denied=safety_api_response(g.user_id)
+                        if denied:return denied
                         db.get_or_create_player(
                             user_id=g.user_id,
                             username=user_data.get("username", ""),
@@ -218,6 +222,8 @@ def require_auth(f):
             # fallback به X-Debug-User-Id
             debug_user = request.headers.get("X-Debug-User-Id", "1")
             g.user_id = int(debug_user)
+            denied=safety_api_response(g.user_id)
+            if denied:return denied
             db.get_or_create_player(user_id=g.user_id)
             _grant_starter_cards(g.user_id)
             return learning_api_gate(f, *args, **kwargs)
@@ -227,6 +233,13 @@ def require_auth(f):
             "error_code": "auth_required",
         }), 401
     return decorated
+
+
+def safety_api_response(user):
+    from systems.account_safety import blocked
+    text=blocked(db,user)
+    if text:return jsonify(error=text,error_code='account_restricted'),403
+    return None
 
 
 def learning_api_gate(handler, *args, **kwargs):

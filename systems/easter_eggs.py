@@ -290,6 +290,8 @@ def execute(db, user_id, chat_id, message_id, phrase, chat_type):
     with closing(sqlite3.connect(db.db_path, timeout=30)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         ensure_in(conn)
+        from systems.account_safety import require_in
+        require_in(conn,user_id)
         duplicate = conn.execute('SELECT event_id,receipt_json FROM easter_events WHERE chat_id=? AND message_id=?', (chat_id, message_id)).fetchone()
         if duplicate:
             return {'matched': True, 'event_id': duplicate[0], 'receipt': json.loads(duplicate[1]), 'replayed': True}

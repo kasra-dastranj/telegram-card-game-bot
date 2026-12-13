@@ -87,6 +87,8 @@ class WebAPI:
         register_analytics_admin(self)
         from web.referral_admin_api import register_referral_admin
         register_referral_admin(self)
+        from web.safety_admin_api import register_safety_admin
+        register_safety_admin(self)
 
     def _arena_admin_actor(self, scope='write'):
         """Fail-closed token auth with optional independent high-risk scopes."""

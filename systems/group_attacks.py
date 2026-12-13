@@ -145,6 +145,9 @@ class GroupAttacks:
         for slot in event['slots']:
             if slot['status'] in ('open','playing'):slot.update(status='cancelled',reason='team_'+outcome)
         for user in event['participants']:
+            if user in event.get('moderation_receipts',{}):
+                event['receipts'][user]=event['moderation_receipts'][user]
+                continue
             event['receipts'][user]=settle_user_in(conn,event,int(user),outcome,killed)
             from systems.objectives import emit_in
             emit_in(conn,event['id'],int(user),'attack',{'result':outcome,'chat_id':event['chat_id'],'location':'group','attack_id':event['attack']['id'],'eligible':outcome!='void'},now)
@@ -310,6 +313,8 @@ class GroupAttacks:
 
     @staticmethod
     def _choice(conn,event_id,index,user,phase):
+        from systems.account_safety import require_in
+        require_in(conn,user)
         event=read(conn,'event:'+event_id)
         if not event or event['status']!='open' or type(index) is not int or not 0<=index<len(event['slots']):raise ValueError('attack_closed')
         slot=event['slots'][index]

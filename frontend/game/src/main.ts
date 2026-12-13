@@ -218,7 +218,19 @@ function renderBattleScreen(markup: string, sameScreen: boolean): void {
   if (replacement) existing.replaceChildren(...Array.from(replacement.childNodes));
 }
 
+let accountRestrictedText = '';
+window.addEventListener('account-restricted', ((event: CustomEvent<string>) => {
+  accountRestrictedText = event.detail || 'این حساب موقتاً قابل بازی نیست.';
+  stopQuickPolling();
+  stopThreePolling();
+  render();
+}) as EventListener);
+
 function render(): void {
+  if (accountRestrictedText) {
+    ui.innerHTML = `<section class="screen"><div class="glass-panel" style="margin:32px 16px;padding:24px"><h2>حساب محدود شده</h2><p>${escapeHtml(accountRestrictedText)}</p><p>پس از رفع محدودیت، مینی‌اپ را دوباره باز کن.</p></div></section>`;
+    return;
+  }
   const sameScreen = ui.dataset.screen === state.screen;
   const screenScroll = sameScreen ? ui.querySelector<HTMLElement>(".screen")?.scrollTop ?? 0 : 0;
   const scrollSelectors = [".hub-scroll", ".card-grid", ".deck-picker", ".fusion-grid", ".card-sheet", ".three-ability-menu .ability-list"];
@@ -1051,9 +1063,14 @@ function threeAbilityTemplate(match: ThreeRoundAbilityState, action = "three-abi
   </div>`;
 }
 
+function moderationDrawTemplate(message?: string): string {
+  return `<section class="screen result-screen"><div class="glass-panel" style="padding:24px;margin:24px 12px"><h2>🤝 نبرد مساوی شد</h2><p>${escapeHtml(message || 'بازی با تصمیم مدیریت تمام شد.')}</p><button class="primary-button" data-action="home">بازگشت به منوی اصلی</button></div></section>`;
+}
+
 function threeResultTemplate(): string {
   const match = state.three;
   const report = match?.report;
+  if (report?.moderation_closed) return moderationDrawTemplate(report.message);
   const tie = report?.is_tie;
   const won = report?.winner_id === match?.user_id;
   const mine = report?.rounds_won?.[String(match?.user_id)] ?? 0;
@@ -1146,6 +1163,7 @@ function quickMatchTemplate(): string {
 function quickResultTemplate(): string {
   const quick = state.quick;
   const report = quick?.report;
+  if (report?.moderation_closed) return moderationDrawTemplate(report.message);
   const tie = report?.is_tie;
   const won = !tie && report?.winner_id === quick?.user_id;
   const mine = quick && report?.breakdown?.[String(quick.user_id)];
@@ -1619,6 +1637,7 @@ function syncQuickScreen(): void {
 
 function scheduleQuickPoll(delay = 2200): void {
   stopQuickPolling();
+  if (accountRestrictedText) return;
   if (!state.quick || ["expired", "cancelled", "completed"].includes(state.quick.status)) return;
   quickPollTimer = window.setTimeout(() => void pollQuick(), delay);
 }
@@ -1782,6 +1801,7 @@ function syncThreeScreen(): void {
 
 function scheduleThreePoll(delay = 2200): void {
   stopThreePolling();
+  if (accountRestrictedText) return;
   if (!state.three || ["expired", "cancelled", "completed"].includes(state.three.status)) return;
   threePollTimer = window.setTimeout(() => void pollThree(), delay);
 }

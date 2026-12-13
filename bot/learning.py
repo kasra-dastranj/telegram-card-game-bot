@@ -114,7 +114,7 @@ async def finish_picture(bot, context, user, value):
     players=[]
     for card,name,total,preview in [(a,'تو',report['mine_total'],report['mine']),(b,'حریف تمرینی',report['rival_total'],report['rival'])]:
         components=[preview['final_values'][s] for s in (report['mine_stat'],report['rival_stat'])]
-        players.append({'name':name,'cards':[{'name':card.name,'rarity':card.rarity.value,'image':await card_art(bot,context,card)}],
+        players.append({'name':name,'cards':[{'name':card.name,'rarity':card.rarity.value,'image':await card_art(bot,context,card,preserve_alpha=True)}],
                         'score':total,'reward':{},'equation':' + '.join(map(str,components))+' = '+str(total)})
     model={'mode':'quick','arena_name':arena.get('name_fa',arena.get('name','زمین تمرینی')),'winner_name':None if report['result']=='مساوی' else report['result'],'players':players}
     raw=await match_background(context,'tutorial:'+value['token'],arena,'quick')

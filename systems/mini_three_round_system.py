@@ -285,6 +285,9 @@ class MiniThreeRoundSystem:
         }
         if not state:
             return response
+        if state.get('moderation_closed'):
+            response.update(phase='completed',report=state['report'],rounds_won=state['report']['rounds_won'])
+            return response
         mine = str(user_id)
         opponent = str(response["opponent_id"])
         own_ability = state.get('ability_uses', {}).get(mine)

@@ -106,6 +106,8 @@ class ProgressionMissions:
 
     def claim(self,user,mission_id):
         def action(conn,version,config):
+            from systems.account_safety import require_in
+            require_in(conn,user)
             row=conn.execute('SELECT definition_json,version FROM economy_missions WHERE mission_id=?',(mission_id,)).fetchone()
             if not row:raise ValueError('mission_not_found')
             definition=json.loads(row[0]);status=self.progress_in(conn,user,definition,config)

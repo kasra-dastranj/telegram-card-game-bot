@@ -223,6 +223,8 @@ export interface QuickAbility {
 }
 
 export interface QuickReport {
+  moderation_closed?: boolean;
+  message?: string;
   winner_id: number | null;
   is_tie: boolean;
   forfeit?: boolean;
@@ -307,7 +309,7 @@ export interface ThreeRoundState extends ThreeRoundAbilityState {
   rounds_won?: Record<string, number>;
   opponent_ability_used?: boolean;
   last_round?: ThreeRoundResult | null;
-  report?: { winner_id: number | null; is_tie: boolean; forfeit: boolean; reason?: string; rounds_won: Record<string, number>; rounds: ThreeRoundResult[]; rewards?: Record<string, { xp: number; score: number; hearts_lost?: number }> } | null;
+  report?: { moderation_closed?:boolean; message?:string; winner_id: number | null; is_tie: boolean; forfeit: boolean; reason?: string; rounds_won: Record<string, number>; rounds: ThreeRoundResult[]; rewards?: Record<string, { xp: number; score: number; hearts_lost?: number }> } | null;
 }
 
 export interface ThreeRoundResult {
@@ -378,7 +380,9 @@ function authHeaders(): Record<string, string> {
     : { "X-Debug-User-Id": "1" };
 }
 
+let restrictedMessage = '';
 async function request<T>(method: string, path: string, body?: unknown, imagesChanged?: () => void): Promise<T> {
+  if (restrictedMessage) throw new ApiError(restrictedMessage, 403, 'account_restricted');
   const response = await fetch(API_BASE + path, {
     method,
     headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -387,6 +391,10 @@ async function request<T>(method: string, path: string, body?: unknown, imagesCh
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const payload = data as { error?: string; error_code?: string };
+    if (payload.error_code === 'account_restricted') {
+      restrictedMessage = payload.error || 'این حساب موقتاً قابل بازی نیست.';
+      window.dispatchEvent(new CustomEvent('account-restricted', {detail:restrictedMessage}));
+    }
     throw new ApiError(payload.error || "ارتباط با سرور برقرار نشد", response.status, payload.error_code);
   }
   // Avatar catalogs can render before their authenticated image downloads finish.
