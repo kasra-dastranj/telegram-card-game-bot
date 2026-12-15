@@ -524,12 +524,19 @@ class TelegramCardBot(
             return await handle(self, update, context)
         app.add_handler(CallbackQueryHandler(customization_callback, pattern='^style_'))
         async def group_navigation(update, context):
+            from bot.game_shortcuts import handle as shortcut
+            if await shortcut(self,update,context):return
             from bot.easter_eggs import handle
             if await handle(self, update, context):
                 return
             from bot.navigation import text
             return await text(self, update, context)
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, group_navigation))
+        async def private_shortcut(update,context):
+            from bot.game_shortcuts import handle
+            await handle(self,update,context)
+        from bot.game_shortcuts import ShortcutFilter
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE & ShortcutFilter(),private_shortcut))
         
         # کالبک‌های اصلی
         async def card_sticker_details_callback(update, context):

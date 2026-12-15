@@ -66,6 +66,9 @@ async def guide(bot, update, context, mode=None):
     configured = learning_content.read(bot.db) if getattr(getattr(bot,'db',None),'db_path',None) else dict(learning_content.defaults(),version=0)
     item = next((item for item in configured['entries'] if item['id']==(mode or 'help') and item['active']), None)
     text = item['text'] if item else catalog()
+    if not mode and 'کوییک اصلی لینک' not in text:
+        from bot.game_help import shortcuts_help
+        text+='\n\n'+shortcuts_help()
     if not configured['version'] and mode in ('quick','deck','easy'):
         text = mode_guide(bot, mode, update.effective_user.id)
     if mode in ('deck','easy'):

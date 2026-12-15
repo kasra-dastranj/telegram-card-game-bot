@@ -1437,9 +1437,10 @@ class GameModeSystem:
 
     # -------------------- Easy mode --------------------
 
-    def create_easy_lobby(self, creator_id: int, chat_id: int, rounds: int, *, allow_custom_cards: bool = False) -> Dict[str, Any]:
+    def create_easy_lobby(self, creator_id: int, chat_id: int, rounds: int, *, allow_custom_cards: bool = False,target_id=None) -> Dict[str, Any]:
         if rounds not in (1, 3, 5, 10):
             raise ValueError("invalid_round_count")
+        if target_id is not None and (type(target_id) is not int or target_id<=0 or target_id==creator_id):raise ValueError('بازیکن مقصد معتبر نیست.')
         allowed, reason = self.mode_access.check(creator_id, "easy")
         if not allowed:
             raise ValueError(reason)
@@ -1458,6 +1459,7 @@ class GameModeSystem:
         from systems.mode_settings import frozen_in
         state = {
             "mode": "easy",
+            "target_id":target_id,
             "mode_rules":frozen_in(conn,request['request_id'],'easy'),
             "allow_custom_cards":allow_custom_cards,
             "phase": "lobby",
@@ -1489,6 +1491,9 @@ class GameModeSystem:
             conn.close()
             return False, "not_found", {}
         state = _loads(state_row[0], {})
+        if state.get('target_id') and user_id not in (request['creator_id'],state['target_id']):
+            conn.close()
+            return False, 'این لابی فقط برای بازیکن دعوت‌شده است.', state
         if request["status"] != "waiting" or request["expires_at"] <= _iso(_now()) or state.get("phase") != "lobby":
             conn.rollback()
             conn.close()

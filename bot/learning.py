@@ -240,7 +240,8 @@ async def guard(bot, update, context):
         if command=='/fight' or text=='بتل مبارزه' or data in ('bn_fight','request_pvp_fight'):
             if await maybe_offer(bot,context,user.id,chat.id):raise ApplicationHandlerStop
         return
-    if active and chat.type!='private' and not query and not text.startswith(('بتل','/')):return
+    from bot.game_shortcuts import parse as shortcut
+    if active and chat.type!='private' and not query and not text.startswith(('بتل','/')) and not shortcut(text):return
     locks=context.bot_data.setdefault('_learning_locks',{})
     record=locks.setdefault(user.id,{'lock':asyncio.Lock(),'count':0});record['count']+=1
     async with record['lock']:

@@ -20,6 +20,8 @@ def interaction(update,context):
     from bot.navigation import normalize
     value=normalize(text)
     if value=='بتل' or value.startswith('بتل '):return False
+    from bot.game_shortcuts import parse
+    if parse(value):return False
     if text.startswith('/'):
         from telegram.ext import CommandHandler
         for handlers in getattr(getattr(context,'application',None),'handlers',{}).values():

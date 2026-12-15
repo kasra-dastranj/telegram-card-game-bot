@@ -435,7 +435,8 @@ class GameModeHandlersMixin:
     async def game_source_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         await query.answer()
-        _, _, mode, variant, source = query.data.split("_", 4)
+        selection,source=query.data.removeprefix('gm_source_').rsplit('_',1)
+        mode,variant=selection.split('_',1)
         user_id = query.from_user.id
         allowed, reason = self.modes.mode_access.check(user_id, mode)
         if not allowed:
@@ -1189,6 +1190,7 @@ class GameModeHandlersMixin:
             f"بازیکنان آماده: {len(state['players'])}\n"
             + ("، ".join(names) + "\n\n" if names else "")
             + ("کارت‌های سفارشی هم می‌تونن بازی کنن.\n" if state.get('allow_custom_cards') else "")
+            + ("این لابی دو نفره و مخصوص بازیکن دعوت‌شده است: "+bidi_isolate(state['target_id'])+"\n" if state.get('target_id') else '')
             +
             f"برای ورود Ready رو بزن؛ بازی بعد از {mode_settings.duration(self._mode_option(request_id,'easy','lobby_seconds'))} خودکار شروع میشه."
         )
@@ -1236,6 +1238,7 @@ class GameModeHandlersMixin:
     async def _begin_easy_match(self, context, request_id: str):
         ok, reason, state = self.modes.start_easy_match(request_id)
         request = self.modes.get_request(request_id)
+        if request and request['status']=='cancelled':return
         if not ok:
             if reason == "already_started":
                 return
