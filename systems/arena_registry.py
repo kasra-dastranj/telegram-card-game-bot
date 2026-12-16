@@ -301,32 +301,9 @@ class ArenaRegistry:
                     issues.append(self._issue(f"profiles.{mode}.disabled_stats", "invalid_stat", "ویژگی غیرفعال نامعتبر است."))
                 elif len(set(disabled)) >= len(CORE_STATS):
                     issues.append(self._issue(f"profiles.{mode}.disabled_stats", "all_stats_disabled", "حداقل یک ویژگی باید قابل انتخاب بماند."))
-                effects = rules.get("effects", [])
-                if not isinstance(effects, list):
-                    issues.append(self._issue(f"profiles.{mode}.effects", "effects_invalid", "Effectها باید لیست باشند."))
-                elif len(effects) > 12:
-                    issues.append(self._issue(f"profiles.{mode}.effects", "effects_limit", "تعداد Effectها بیش از حد مجاز است."))
-                else:
-                    seen = set()
-                    for index, effect in enumerate(effects):
-                        path = f"profiles.{mode}.effects[{index}]"
-                        if not isinstance(effect, Mapping):
-                            issues.append(self._issue(path, "invalid_quick_effect", "Effect زمین باید یک شیء باشد."))
-                            continue
-                        condition = effect.get("condition") or {}
-                        if not isinstance(condition, Mapping):
-                            issues.append(self._issue(f"{path}.condition", "invalid_condition", "شرط Effect نامعتبر است."))
-                            continue
-                        card_type = condition.get("card_type", effect.get("card_type"))
-                        target = effect.get("target_stat", effect.get("stat"))
-                        try: delta = int(effect.get("delta", 0))
-                        except (TypeError, ValueError): delta = 999
-                        if effect.get("type", "stat_modifier") != "stat_modifier" or card_type not in CORE_STATS or target not in CORE_STATS or not -10 <= delta <= 10:
-                            issues.append(self._issue(path, "invalid_quick_effect", "Effect زمین نامعتبر است."))
-                        key = (card_type, target, delta)
-                        if key in seen:
-                            issues.append(self._issue(path, "duplicate_effect", "Effect تکراری است.", "warning"))
-                        seen.add(key)
+                from systems.arena_effects import validate as validate_effects
+                for field, message in validate_effects(rules.get("effects", []), self):
+                    issues.append(self._issue(f"profiles.{mode}.effects{field}", "invalid_quick_effect", message))
             elif mode == "three_round":
                 stat = rules.get("boost_stat")
                 compare = rules.get("compare_stat", stat)
@@ -339,6 +316,9 @@ class ArenaRegistry:
                 if rules.get("compare_stat") not in CORE_STATS:
                     issues.append(self._issue(f"profiles.{mode}.compare_stat", "invalid_stat", "ویژگی مقایسه Deck نامعتبر است."))
                 issues.extend(self._validate_trait_ranks(rules.get("trait_ranks", []), f"profiles.{mode}.trait_ranks"))
+                from systems.arena_effects import validate as validate_effects
+                for field, message in validate_effects(rules.get("effects", []), self):
+                    issues.append(self._issue(f"profiles.{mode}.effects{field}", "invalid_deck_effect", message))
         if publishing and enabled_modes == 0 and previous is None:
             issues.append(self._issue("profiles", "no_mode_enabled", "برای انتشار باید حداقل یک مود فعال باشد."))
         elif publishing and enabled_modes == 0:
@@ -430,14 +410,13 @@ class ArenaRegistry:
 
     def _normalise_rules(self, mode: str, rules: Mapping[str, Any]) -> Dict[str, Any]:
         if mode == "quick" or (mode == "three_round" and "effects" in rules):
-            effects = []
-            for index, effect in enumerate(rules.get("effects") or []):
-                condition = effect.get("condition") or {"card_type": effect.get("card_type")}
-                effects.append({"type": "stat_modifier", "condition": {"card_type": condition.get("card_type")}, "target_stat": effect.get("target_stat", effect.get("stat")), "delta": int(effect.get("delta", 0)), "priority": int(effect.get("priority", index))})
+            from systems.arena_effects import normalise
+            effects = normalise(rules.get("effects") or [])
             return {"effects": sorted(effects, key=lambda value: value["priority"]), "disabled_stats": list(dict.fromkeys(rules.get("disabled_stats") or [])), "abilities_enabled": bool(rules.get("abilities_enabled", True)), "passives_enabled": bool(rules.get("passives_enabled", True))}
         if mode == "three_round":
             return {"boost_stat": rules.get("boost_stat"), "boost_amount": int(rules.get("boost_amount", 0)), "requires_card_type_match": bool(rules.get("requires_card_type_match", True)), "compare_stat": rules.get("compare_stat", rules.get("boost_stat")), "trait_ranks": [[str(trait).strip().casefold() for trait in tier] for tier in rules.get("trait_ranks", [])]}
-        return {"compare_stat": rules.get("compare_stat"), "trait_ranks": [[str(trait).strip().casefold() for trait in tier] for tier in rules.get("trait_ranks", [])], "stat_tiebreak_enabled": bool(rules.get("stat_tiebreak_enabled", True))}
+        from systems.arena_effects import normalise
+        return {**({"effects":normalise(rules["effects"])} if rules.get("effects") else {}), "compare_stat": rules.get("compare_stat"), "trait_ranks": [[str(trait).strip().casefold() for trait in tier] for tier in rules.get("trait_ranks", [])], "stat_tiebreak_enabled": bool(rules.get("stat_tiebreak_enabled", True))}
 
     def _content_material(self, conn: sqlite3.Connection, arena_id: str, version: int) -> Dict[str, Any]:
         data = self._read_version(conn, arena_id, version) or {}
@@ -533,9 +512,13 @@ class ArenaRegistry:
         rules = profile["rules"]
         result = {"id": data["arena_id"], "arena_id": data["arena_id"], "version": data["version"], "name": data["name_fa"], "name_fa": data["name_fa"], "name_en": data["name_en"], "description_fa": data["description_fa"], "emoji": data["emoji"], "mode": mode, "selection_weight": profile["selection_weight"], "rules": rules, "platform": data["platform"], "background_url": media.get("storage_path") if media else None}
         if mode == "quick" or (mode == "three_round" and "effects" in rules):
-            result.update({"effects": [{"card_type": effect["condition"]["card_type"], "stat": effect["target_stat"], "delta": effect["delta"]} for effect in rules["effects"]], "disabled_stats": rules["disabled_stats"], "abilities_enabled": rules["abilities_enabled"], "passives_enabled": rules["passives_enabled"]})
+            from systems.arena_effects import snapshot
+            result.update({"effects": snapshot(self, rules["effects"]), "disabled_stats": rules["disabled_stats"], "abilities_enabled": rules["abilities_enabled"], "passives_enabled": rules["passives_enabled"]})
         else:
             result.update(rules)
+            if rules.get("effects"):
+                from systems.arena_effects import snapshot
+                result["effects"]=snapshot(self,rules["effects"])
         return result
 
     def _background_for(self, arena_id: str, version: int, platform: str) -> Optional[Dict[str, Any]]:

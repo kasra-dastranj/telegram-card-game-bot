@@ -40,8 +40,12 @@ def stat_preview(modes, battles, card, opponent, arena, current_stats):
     }
     # Existing snapshots retain the original single-boost behavior.
     passive = modes._apply_passive(card, opponent, arena, values) if 'effects' in arena and opponent else None
+    from systems.arena_effects import apply
+    arena_values=dict(current_stats)
+    arena_effects=apply(card,arena,arena_values)
     return {'base_values': base, 'final_values': values,
-            'modifiers': {stat: values[stat] - base[stat] for stat in base}, 'passive': passive}
+            'modifiers': {stat: values[stat] - base[stat] for stat in base}, 'passive': passive,
+            'arena_effects':arena_effects}
 
 
 def select_arena(registry, exclude_id=None, allow_fallback=True):

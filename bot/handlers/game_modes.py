@@ -689,13 +689,9 @@ class GameModeHandlersMixin:
 
     @staticmethod
     def _quick_arena_effect_lines(arena: dict) -> list[str]:
-        lines = []
-        for effect in arena.get("effects", []):
-            card_type = QUICK_CARD_TYPE_LABELS.get(effect.get("card_type"), "نامشخص")
-            stat = STAT_LABELS.get(effect.get("stat"), effect.get("stat", "ویژگی"))
-            delta = bidi_isolate(f"{int(effect.get('delta', 0)):+d}")
-            lines.append(f"کارت‌های {card_type}: {stat} {delta}")
-        return lines
+        return [(effect.get('label') or 'کارت‌های '+QUICK_CARD_TYPE_LABELS.get(effect.get('card_type'),'نامشخص'))
+                + ': '+STAT_LABELS.get(effect.get('stat'),effect.get('stat','ویژگی'))+' '
+                + bidi_isolate(f"{int(effect.get('delta',0)):+d}") for effect in arena.get('effects',[])]
 
     async def _send_quick_card_preview(self, context, user_id: int, card) -> None:
         """Send the player's actual form privately, for manual and Random choices."""

@@ -1,5 +1,6 @@
 export type Difficulty = "easy" | "medium" | "hard";
 export type StatKey = "power" | "speed" | "iq" | "popularity";
+export interface ArenaEffect { card_type?: StatKey | null; stat: StatKey; delta: number; label?: string; }
 
 export interface CardData {
   card_id: string;
@@ -170,7 +171,7 @@ export interface ThreeRoundAbilityState {
 export interface ThreeRoundArena {
   arena_id: string; name_fa: string; emoji: string;
   boost_stat?: StatKey; boost_amount?: number; requires_card_type_match?: boolean;
-  effects?: Array<{card_type: StatKey; stat: StatKey; delta: number}>;
+  effects?: ArenaEffect[];
   abilities_enabled?: boolean; passives_enabled?: boolean;
   version?: number | null; background_url?: string | null;
 }
@@ -263,12 +264,12 @@ export interface QuickState {
     background_url?: string | null;
     name: string;
     emoji: string;
-    effects: Array<{ card_type: StatKey; stat: StatKey; delta: number }>;
+    effects: ArenaEffect[];
     abilities_enabled: boolean;
   };
   my_card?: CardData;
   my_final_values?: Partial<Record<StatKey, number>>;
-  my_arena_effects?: Array<{ card_type: StatKey; stat: StatKey; delta: number }>;
+  my_arena_effects?: ArenaEffect[];
   my_card_locked?: boolean;
   opponent_card_selected?: boolean;
   opponent_card?: CardData;

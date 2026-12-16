@@ -213,6 +213,7 @@ class MiniThreeRoundSystem:
                     entries[player_key] = {
                         "stat": chosen_stat, "base": base, "boost": boost,
                         "total": base + boost,
+                        "arena_effects":preview.get('arena_effects',[]),
                     }
                 first_total = entries[str(first)]["total"]
                 second_total = entries[str(second)]["total"]

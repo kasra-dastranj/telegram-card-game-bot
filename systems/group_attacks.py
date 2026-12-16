@@ -92,11 +92,9 @@ def card_in(conn,card_id,rarity=None,user=None):
 
 
 def effective(card,opponent,arena):
-    from systems.game_mode_system import normalize_quick_card_type
+    from systems.arena_effects import apply
     values=dict(card['stats'])
-    for effect in arena.get('effects',[]):
-        if effect.get('card_type')==normalize_quick_card_type(card['card_type']) and effect.get('stat') in STATS:
-            values[effect['stat']]+=int(effect.get('delta',0))
+    apply(card,arena,values)
     passive=card.get('passive') or {};condition=passive.get('condition') or {};effect=passive.get('effect') or {}
     if arena.get('passives_enabled',True) and condition and effect.get('stat') in STATS:
         matches=(not condition.get('arena') or condition['arena']==arena.get('arena_id',arena.get('id')))

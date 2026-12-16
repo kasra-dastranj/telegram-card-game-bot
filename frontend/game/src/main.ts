@@ -4,7 +4,7 @@ import "./tabletop.css";
 import "./citadel.css";
 import './avatars.css';
 import { avatarLayers } from './avatarView';
-import type { AchievementBoard, AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
+import type { ArenaEffect, AchievementBoard, AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
 import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type DeckData, type Difficulty, type FightData, type FusionPreview, type MissionData, type ProfileData, type QuickState, type RoundData, type SkinCollection, type StatKey, type ThreeRoundAbilityState, type ThreeRoundState, type UpgradePreview } from "./api";
 import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
@@ -1014,13 +1014,13 @@ function threeWaitTemplate(): string {
 }
 
 function arenaRuleText(arena?: {
-  effects?: Array<{card_type: StatKey; stat: StatKey; delta: number}>;
+  effects?: ArenaEffect[];
   boost_stat?: StatKey; boost_amount?: number; requires_card_type_match?: boolean;
   abilities_enabled?: boolean; passives_enabled?: boolean;
 }): string {
   const types: Record<StatKey, string> = {power:'قدرتی',speed:'سرعتی',iq:'هوشی',popularity:'محبوبیتی'};
   const parts = (arena?.effects || []).map(effect =>
-    `کارت‌های ${types[effect.card_type]}: ${labels[effect.stat].title} <bdi dir="ltr">${effect.delta > 0 ? '+' : ''}${effect.delta}</bdi>`);
+    `${escapeHtml(effect.label || (effect.card_type ? "کارت‌های "+types[effect.card_type] : "کارت‌ها"))}: ${labels[effect.stat].title} <bdi dir="ltr">${effect.delta > 0 ? '+' : ''}${effect.delta}</bdi>`);
   if (!arena?.effects && arena?.boost_stat && arena.boost_amount) {
     parts.push(`${arena.requires_card_type_match === false ? 'همهٔ کارت‌ها' : 'کارت‌های '+types[arena.boost_stat]}: ${labels[arena.boost_stat].title} <bdi dir="ltr">+${arena.boost_amount}</bdi>`);
   }

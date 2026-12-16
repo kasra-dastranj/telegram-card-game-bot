@@ -69,16 +69,8 @@ def normalize_quick_card_type(card_type: Any) -> Optional[str]:
 
 def apply_arena_effects(card, arena, values):
     """Apply the same conditional numeric effects in Quick and three-round play."""
-    card_type = normalize_quick_card_type(getattr(card, "card_type", None))
-    applied = []
-    for effect in arena.get("effects", []):
-        stat = effect.get("stat")
-        if effect.get("card_type") != card_type or stat not in CORE_STATS:
-            continue
-        delta = int(effect.get("delta", 0))
-        values[stat] += delta
-        applied.append({"card_type": card_type, "stat": stat, "delta": delta})
-    return applied
+    from systems.arena_effects import apply
+    return apply(card, arena, values)
 
 
 QUICK_ARENAS: List[Dict[str, Any]] = [

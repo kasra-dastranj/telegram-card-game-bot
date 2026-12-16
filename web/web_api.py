@@ -404,20 +404,8 @@ class WebAPI:
 
     @staticmethod
     def _arena_rule_summary(arena):
-        rules = arena.get('rules') or {}
-        if arena.get('mode') == 'quick' or (arena.get('mode') == 'three_round' and 'effects' in rules):
-            parts = []
-            for effect in rules.get('effects', []):
-                sign = '+' if int(effect.get('delta', 0)) >= 0 else ''
-                parts.append(f"{effect.get('target_stat')}: {sign}{effect.get('delta')}")
-            if rules.get('disabled_stats'):
-                parts.append('قفل: ' + '، '.join(rules['disabled_stats']))
-            if not rules.get('abilities_enabled', True): parts.append('Ability غیرفعال')
-            if not rules.get('passives_enabled', True): parts.append('Passive غیرفعال')
-            return ' · '.join(parts) or 'بدون تغییر عددی'
-        if arena.get('mode') == 'three_round':
-            return f"{rules.get('boost_stat')} +{rules.get('boost_amount', 0)}"
-        return f"مقایسه {rules.get('compare_stat', '-') }"
+        from bot.battle_visuals import rule_lines
+        return '\n'.join(rule_lines(arena,arena.get('mode','quick')))
 
     def _serialize_card(self, card):
         metadata = self.modes.get_card_metadata(card.card_id, card.rarity.value)
@@ -1126,11 +1114,17 @@ class WebAPI:
             except Exception as error:
                 return arena_error(error)
 
+        @self.app.route('/arena_effect_editor.js')
+        def arena_effect_editor_script():
+            from flask import send_from_directory
+            return send_from_directory(os.path.dirname(__file__), 'arena_effect_editor.js')
+
         @self.app.route('/api/arenas/editor-options', methods=['GET'])
         def arena_editor_options():
             try:
                 self._arena_admin_actor('read')
-                return jsonify(success=True,traits=self.trait_registry.list_traits())
+                from systems.arena_effects import editor_options
+                return jsonify(success=True,traits=self.trait_registry.list_traits(),**editor_options(self.db))
             except Exception as error:
                 return arena_error(error)
 
