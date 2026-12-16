@@ -93,7 +93,7 @@ async def render(bot, context, user, value=None, *, page=0, edit=None, notice=''
         if getattr(edit.message,'photo',None):await edit.edit_message_caption(caption=chunks[page],reply_markup=markup,parse_mode=None)
         else:await edit.edit_message_text(chunks[page],reply_markup=markup,parse_mode=None)
     elif asset:
-        with asset['path'].open('rb') as stream:
+        with content.open_media(asset) as stream:
             await context.bot.send_photo(chat_id=chat_id or user,photo=stream,caption=chunks[page],reply_markup=markup,parse_mode=None)
     else:await context.bot.send_message(chat_id=chat_id or user,text=chunks[page],reply_markup=markup,parse_mode=None)
 

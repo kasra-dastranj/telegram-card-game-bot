@@ -66,6 +66,8 @@ async def guide(bot, update, context, mode=None):
     configured = learning_content.read(bot.db) if getattr(getattr(bot,'db',None),'db_path',None) else dict(learning_content.defaults(),version=0)
     item = next((item for item in configured['entries'] if item['id']==(mode or 'help') and item['active']), None)
     text = item['text'] if item else catalog()
+    from systems.help_topics import resolve
+    text = resolve(getattr(bot,'db',None), text)
     if not mode and 'کوییک اصلی لینک' not in text:
         from bot.game_help import shortcuts_help
         text+='\n\n'+shortcuts_help()
@@ -83,8 +85,10 @@ async def guide(bot, update, context, mode=None):
     rows = [[Button('🎮 آموزش بازی', callback_data='help_learn')]]
     rows += [[Button('🃏 آموزش دک مود',callback_data='help_learn_deck')],
              [Button('🎉 آموزش ایزی مود',callback_data='help_learn_easy')]]
-    rows += [[Button(item['title'],callback_data='help_guide:'+item['id'])] for item in configured['entries'] if item['kind']=='guide' and item['active']]
-    rows += [[Button('📖 همهٔ دستورها',callback_data='bn_help')]]
+    if not mode:
+        buttons = [Button(item['title'],callback_data='help_guide:'+item['id']) for item in configured['entries'] if item['kind']=='guide' and item['active']]
+        rows += [buttons[i:i+2] for i in range(0,len(buttons),2)]
+    rows += [[Button('📖 بازگشت به راهنما و دستورها' if mode else '📖 همهٔ دستورها',callback_data='bn_help')]]
     if len(chunks)>1:
         rows.insert(3,[Button(('ادامه' if page+1<len(chunks) else 'از ابتدا'),callback_data='help_page:'+(mode or 'help')+':'+str((page+1)%len(chunks)))])
     text=chunks[page]
@@ -96,7 +100,7 @@ async def guide(bot, update, context, mode=None):
         for mid in item['media']:
             asset=learning_content.media(bot.db,mid)
             if not asset:continue
-            with asset['path'].open('rb') as stream:
+            with learning_content.open_media(asset) as stream:
                 sender=update.effective_message.reply_photo if asset['kind']=='photo' else update.effective_message.reply_video
                 await sender(stream)
 
