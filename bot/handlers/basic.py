@@ -62,6 +62,8 @@ class BasicHandlersMixin:
         user = update.effective_user
         chat_type = update.effective_chat.type
         if chat_type == 'private':
+            from bot.miniapp_entry import configure
+            await configure(self,context.bot,chat_id=update.effective_chat.id)
             getattr(context, 'user_data', {}).pop('easy_victory_draft', None)
             getattr(context, 'user_data', {}).pop('deck_victory_draft', None)
             args = getattr(context, 'args', None) or []
@@ -132,12 +134,10 @@ class BasicHandlersMixin:
                 '📜 برای دیدن داستان بازی بنویسید: /story'
             )
 
-            miniapp_url = (
-                os.environ.get("MINIAPP_URL")
-                or self.config.get("miniapp_url", "")
-            )
+            from bot.miniapp_entry import button as miniapp_button
+            entry=miniapp_button(self)
             keyboard = [
-                *([[InlineKeyboardButton("🎮 Solo vs آسو", web_app=WebAppInfo(url=miniapp_url))]] if miniapp_url else []),
+                *([[entry]] if entry else []),
                 [InlineKeyboardButton("🎴 کارت‌های من", callback_data="my_cards"),
                  InlineKeyboardButton("🗂️ دک‌های من", callback_data="deck_menu")],
                 [InlineKeyboardButton("⚔️ چالش PvP", callback_data="request_pvp_fight"),

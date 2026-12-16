@@ -399,6 +399,8 @@ class TelegramCardBot(
             
         except Exception as e:
             logger.error(f"Failed to set bot commands: {e}")
+        from bot.miniapp_entry import configure
+        await configure(self,application.bot)
     
     def _is_command_allowed_in_chat(self, command: str, chat_type: str) -> bool:
         """بررسی اینکه آیا دستور در نوع چت مجاز است"""

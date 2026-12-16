@@ -109,6 +109,9 @@ async def home(bot, update, context):
     rows = [[Button('⚔️ مبارزه', callback_data='bn_fight')],
             [Button('👤 پروفایل من', callback_data='easy_profile'), Button('📖 راهنما', callback_data='bn_help')]]
     if update.effective_chat.type == 'private':
+        from bot.miniapp_entry import button as miniapp_button
+        entry=miniapp_button(bot)
+        if entry:rows.insert(0,[entry])
         rows.append([Button('🎭 ظاهر و برد', callback_data='style_menu')])
         rows.append([Button('🎁 دعوت دوستان', callback_data='referral_menu')])
     if active_location(bot.db, update.effective_user.id):
