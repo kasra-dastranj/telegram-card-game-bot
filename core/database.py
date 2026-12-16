@@ -1530,6 +1530,8 @@ class DatabaseManager:
                     return json.loads(linked[0])['fight_id']
             from systems.match_activity import require_free_in
             require_free_in(conn, challenger_id, opponent_id, exclude_request=request_id)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,challenger_id,opponent_id)
             cursor.execute('''
                 INSERT INTO active_fights
                 (fight_id, challenger_id, opponent_id, status, chat_id, created_at, expires_at)
@@ -1726,6 +1728,8 @@ class DatabaseManager:
                 return False
             from systems.match_activity import require_free_in
             require_free_in(conn, row[0], opponent_id, exclude_fight=fight_id)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,row[0],opponent_id)
             cursor.execute('''
                 UPDATE active_fights 
                 SET opponent_id = ?
@@ -1841,7 +1845,7 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         
-        cursor.execute('UPDATE players SET hearts = 10, last_heart_reset = ?', (datetime.now().isoformat(),))
+        cursor.execute('UPDATE players SET hearts = COALESCE(max_hearts,10), last_heart_reset = ?', (datetime.now().isoformat(),))
         
         reset_count = cursor.rowcount
         
@@ -2196,6 +2200,8 @@ class DatabaseManager:
             conn.execute('BEGIN IMMEDIATE')
             from systems.match_activity import require_free_in
             require_free_in(conn, player_id)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,player_id)
             cursor.execute('''
                 INSERT INTO solo_fights (fight_id, player_id, difficulty, created_at)
                 VALUES (?, ?, ?, ?)

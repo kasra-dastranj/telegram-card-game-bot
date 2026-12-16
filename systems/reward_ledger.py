@@ -32,8 +32,16 @@ def capacities_in(conn,user,config):
                      (user,int(player[0] or config["hearts"]["base"]),max(50,decks)))
         row=conn.execute("SELECT * FROM progression_capacities WHERE user_id=?",(user,)).fetchone()
     values=dict(zip(("user_id","base_hearts","base_slots","level_hearts","level_slots","purchased_hearts","purchased_slots","legacy"),row))
-    cap=max(config["hearts"]["cap"],values["base_hearts"]) if values["legacy"] else config["hearts"]["cap"]
-    values["max_hearts"]=min(cap,values["base_hearts"]+values["level_hearts"]+values["purchased_hearts"])
+    stored=conn.execute('SELECT max_hearts FROM players WHERE user_id=?',(user,)).fetchone()
+    unclassified=max(0,int(stored[0] or 0)-values['base_hearts']-values['level_hearts']-values['purchased_hearts']) if stored else 0
+    if unclassified:
+        conn.execute('''UPDATE progression_capacities SET purchased_hearts=MAX(purchased_hearts,
+            COALESCE((SELECT max_hearts FROM players WHERE user_id=?),0)-base_hearts-level_hearts)
+            WHERE user_id=?''',(user,user))
+        row=conn.execute('SELECT * FROM progression_capacities WHERE user_id=?',(user,)).fetchone()
+        values=dict(zip(values,row))
+    # The shop cap limits future purchases, never previously earned capacity.
+    values["max_hearts"]=values["base_hearts"]+values["level_hearts"]+values["purchased_hearts"]
     values["slots"]=values["base_slots"]+values["level_slots"]+values["purchased_slots"]
     return values
 

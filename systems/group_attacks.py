@@ -295,6 +295,8 @@ class GroupAttacks:
             if str(user) in event['participants']:raise ValueError('attack_already_joined')
             from systems.match_activity import require_free_in
             require_free_in(conn,user)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,user)
             cards=[row[0] for row in conn.execute("SELECT DISTINCT s.card_id FROM player_card_stacks s JOIN cards c USING(card_id) WHERE s.user_id=? AND c.origin='official' AND s.quantity>0 ORDER BY s.card_id",(user,))]
             if not cards:raise ValueError('attack_no_cards')
             day=period_bounds(config_in(conn)[1],'daily')[2];limit_key='limit:'+day+':'+str(user)

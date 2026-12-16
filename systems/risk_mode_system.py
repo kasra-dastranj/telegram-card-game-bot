@@ -125,9 +125,12 @@ class RiskModeSystem:
         try:
             conn.execute("BEGIN IMMEDIATE")
             from systems.match_activity import require_free_in, ActiveMatchError
+            from systems.player_hearts import NoHeartsError
             try:
                 require_free_in(conn, challenger_id, opponent_id)
-            except ActiveMatchError as exc:
+                from systems.player_hearts import require_in as require_hearts
+                require_hearts(conn,challenger_id,opponent_id)
+            except (ActiveMatchError, NoHeartsError) as exc:
                 conn.rollback()
                 return {"success": False, "error": str(exc)}
             for uid in (challenger_id, opponent_id):

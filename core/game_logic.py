@@ -61,7 +61,7 @@ class GameLogic:
         time_diff = now - player.last_heart_reset
         
         if time_diff.total_seconds() >= self.HEART_RESET_HOURS * 3600:
-            player.hearts = self.DAILY_HEARTS
+            player.hearts = getattr(player,'max_hearts',self.DAILY_HEARTS)
             player.last_heart_reset = now
             self.db.update_player(player)
         

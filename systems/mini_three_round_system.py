@@ -55,6 +55,8 @@ class MiniThreeRoundSystem:
                     raise ValueError("invalid_players")
                 from systems.match_activity import require_free_in
                 require_free_in(conn, *players, exclude_request=request_id)
+                from systems.player_hearts import require_in as require_hearts
+                require_hearts(conn,*players)
                 state = {
                     "mode": MODE, "players": players, "phase": "card_selection",
                     "round": 1, "cards": {}, "stat_choices": {},

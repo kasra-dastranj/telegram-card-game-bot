@@ -372,6 +372,8 @@ class GameModeSystem:
         try:
             conn.execute('BEGIN IMMEDIATE')
             require_free_in(conn, user_id)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,user_id)
             return conn
         except Exception:
             conn.close()
@@ -559,7 +561,7 @@ class GameModeSystem:
             (mode, variant, creator_id, now),
         ).fetchall()
         from systems.match_activity import active_in
-        row = next((candidate for candidate in row if not active_in(conn, candidate['creator_id'])), None)
+        row = next((candidate for candidate in row if not active_in(conn, candidate['creator_id']) and self.mode_access.check_in(conn,candidate['creator_id'],mode)[0]), None)
         if row:
             request_id = row["request_id"]
             updated = conn.execute(
@@ -629,9 +631,12 @@ class GameModeSystem:
             conn.close()
             return False, reason, dict(row)
         from systems.match_activity import require_free_in, ActiveMatchError
+        from systems.player_hearts import NoHeartsError
         try:
             require_free_in(conn, row['creator_id'], opponent_id, exclude_request=request_id)
-        except ActiveMatchError as exc:
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,row['creator_id'],opponent_id)
+        except (ActiveMatchError,NoHeartsError) as exc:
             conn.rollback()
             conn.close()
             return False, str(exc), dict(row)
@@ -810,6 +815,8 @@ class GameModeSystem:
 
                 from systems.match_activity import require_free_in
                 require_free_in(conn, *players, exclude_request=request_id)
+                from systems.player_hearts import require_in as require_hearts
+                require_hearts(conn,*players)
 
                 state = {
                     "mode": "quick",
@@ -1543,15 +1550,18 @@ class GameModeSystem:
             conn.close()
             return False, "not_enough_players", state
         from systems.match_activity import require_free_in, ActiveMatchError
+        from systems.player_hearts import NoHeartsError
         try:
             require_free_in(conn, *state['players'], exclude_request=request_id)
-        except ActiveMatchError:
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,*state['players'])
+        except (ActiveMatchError,NoHeartsError) as exc:
             state['phase'] = 'expired'
             self._save_state(conn, request_id, state)
             conn.execute("UPDATE game_requests SET status='expired' WHERE request_id=?", (request_id,))
             conn.commit()
             conn.close()
-            return False, 'player_busy', state
+            return False, str(exc) if isinstance(exc,NoHeartsError) else 'player_busy', state
         state["current_round"] = 1
         state["phase"] = "selection"
         state['question_catalog'] = easy_catalog_in(conn)
