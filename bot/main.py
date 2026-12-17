@@ -399,6 +399,8 @@ class TelegramCardBot(
             
         except Exception as e:
             logger.error(f"Failed to set bot commands: {e}")
+        from bot.miniapp_entry import configure
+        await configure(self,application.bot)
     
     def _is_command_allowed_in_chat(self, command: str, chat_type: str) -> bool:
         """بررسی اینکه آیا دستور در نوع چت مجاز است"""
@@ -416,9 +418,12 @@ class TelegramCardBot(
     async def is_user_in_channel(self, user_id: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
         """بررسی عضویت کاربر در کانال الزامی"""
         try:
-            if not REQUIRED_CHANNEL:
+            from systems.channel_lock import read
+            settings=read(getattr(self,'db',None),REQUIRED_CHANNEL)
+            if not settings['enabled']:
                 return True
-            member = await context.bot.get_chat_member(REQUIRED_CHANNEL, user_id)
+            channel=settings['channel']
+            member = await context.bot.get_chat_member(int(channel) if channel.startswith('-') else channel, user_id)
             if member.status in ["member", "administrator", "creator"]:
                 return True
             return False
@@ -431,32 +436,26 @@ class TelegramCardBot(
     
     async def send_channel_join_message(self, update: Update) -> None:
         """ارسال پیام درخواست عضویت در کانال"""
-        text = (
-            f"📢 **عضویت در کانال الزامی است!**\n\n"
-            f"برای استفاده از ربات، ابتدا باید در کانال رسمی ما عضو شوید:\n"
-            f"👆 **{REQUIRED_CHANNEL}**\n\n"
-            f"🔹 روی لینک بالا کلیک کنید\n"
-            f"🔹 در کانال عضو شوید\n"
-            f"🔹 سپس دوباره /start بزنید\n\n"
-            f"✨ با عضویت در کانال از آخرین اخبار و به‌روزرسانی‌های بازی باخبر خواهید شد!"
-        )
-        
+        from systems.channel_lock import read
+        settings=read(getattr(self,'db',None),REQUIRED_CHANNEL)
+        if not settings['enabled']:return
+        text=settings['text'].replace('{channel}',settings['channel'])
         keyboard = [
-            [InlineKeyboardButton("📢 عضویت در کانال", url=f"https://t.me/{REQUIRED_CHANNEL[1:]}")],
-            [InlineKeyboardButton("🔄 بررسی عضویت", callback_data="check_membership")]
+            [InlineKeyboardButton(settings['join_label'], url=settings['link'])],
+            [InlineKeyboardButton(settings['check_label'], callback_data="check_membership")]
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
         # Support both message updates and callback_query updates
         try:
             if hasattr(update, 'message') and update.message:
-                await update.message.reply_text(text, reply_markup=reply_markup, parse_mode='Markdown')
+                await update.message.reply_text(text, reply_markup=reply_markup, parse_mode=None)
             elif hasattr(update, 'callback_query') and update.callback_query:
                 try:
-                    await update.callback_query.edit_message_text(text, reply_markup=reply_markup, parse_mode='Markdown')
+                    await update.callback_query.edit_message_text(text, reply_markup=reply_markup, parse_mode=None)
                 except Exception:
                     # if edit fails (maybe message is not editable), send a new message
-                    await update.callback_query.message.reply_text(text, reply_markup=reply_markup, parse_mode='Markdown')
+                    await update.callback_query.message.reply_text(text, reply_markup=reply_markup, parse_mode=None)
             else:
                 # Fallback: send a direct message via bot if possible
                 try:
@@ -524,12 +523,19 @@ class TelegramCardBot(
             return await handle(self, update, context)
         app.add_handler(CallbackQueryHandler(customization_callback, pattern='^style_'))
         async def group_navigation(update, context):
+            from bot.game_shortcuts import handle as shortcut
+            if await shortcut(self,update,context):return
             from bot.easter_eggs import handle
             if await handle(self, update, context):
                 return
             from bot.navigation import text
             return await text(self, update, context)
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS, group_navigation))
+        async def private_shortcut(update,context):
+            from bot.game_shortcuts import handle
+            await handle(self,update,context)
+        from bot.game_shortcuts import ShortcutFilter
+        app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE & ShortcutFilter(),private_shortcut))
         
         # کالبک‌های اصلی
         async def card_sticker_details_callback(update, context):

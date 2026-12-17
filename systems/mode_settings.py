@@ -52,6 +52,7 @@ def read(db,key=None,mode=None):
         result=current_in(conn);version,config=config_in(conn)
         from systems.deck_scoring import current_in as scoring_in
         return {**result,'deck_scoring':scoring_in(conn),'economy_version':version,'rewards_active':enabled_in(conn),
+                'base_hearts':config['hearts']['base'],
                 'rewards':{'quick':config['match']['quick'],'deck':config['match']['deck'],'easy':config['easy']}}
 
 
@@ -88,6 +89,11 @@ def save(db,actor,body):
         scoring=validate_scoring(body.get('deck_scoring',scoring_in(conn)))
         if type(body.get('revision')) is not int or type(body.get('economy_version')) is not int or old['revision']!=body['revision'] or version!=body['economy_version']:raise ValueError('تنظیمات تغییر کرده؛ دوباره بارگذاری کن.')
         candidate=copy.deepcopy(config);candidate['match'].update({k:rewards[k] for k in ('quick','deck')});candidate['easy']=rewards['easy']
+        base=body.get('base_hearts',config['hearts']['base'])
+        if type(base) is not int or not 1<=base<=1000:raise ValueError('جان پایه باید عددی بین ۱ تا ۱۰۰۰ باشد.')
+        candidate['hearts']['base']=base
+        # Preserve the existing headroom for future permanent-heart purchases.
+        candidate['hearts']['cap']+=base-config['hearts']['base']
         # Full existing economy validation protects rank rewards, player thresholds and shapes.
         from systems.progression_config import validate_config
         candidate=validate_config(candidate)
@@ -98,5 +104,5 @@ def save(db,actor,body):
         new={'revision':old['revision']+1,'modes':modes}
         conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(SCORE_KEY,json.dumps(scoring)))
         conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(KEY,json.dumps(new)))
-        conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,?)',('mode_settings',json.dumps({'before':old,'after':new,'rewards':rewards,'deck_scoring':scoring}),actor,datetime.now(timezone.utc).isoformat()))
+        conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,?)',('mode_settings',json.dumps({'before':old,'after':new,'rewards':rewards,'deck_scoring':scoring,'base_hearts':{'before':config['hearts']['base'],'after':base}}),actor,datetime.now(timezone.utc).isoformat()))
     return read(db)

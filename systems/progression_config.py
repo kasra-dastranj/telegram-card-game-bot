@@ -106,7 +106,7 @@ def validate_config(value):
         if not isinstance(rule,dict) or set(rule)!={'coins','slots','silver_claims','hearts'} or any(type(amount) is not int or amount<0 for amount in rule.values()):raise ValueError('invalid_level_rewards')
     if value["easy"]["min_players"]<5 or value["hearts"]["base"]<1 or value["hearts"]["cap"]<value["hearts"]["base"]:
         raise ValueError("invalid_capacity")
-    if value['hearts']['cap']>20 or value['slots']['base']<1 or any(not 1<=level<=value['max_level'] for level in value['mode_levels'].values()):
+    if value['hearts']['cap']>10000 or value['hearts']['base']>1000 or value['slots']['base']<1 or any(not 1<=level<=value['max_level'] for level in value['mode_levels'].values()):
         raise ValueError('invalid_capacity_or_unlock')
     for rule in value['easy']['rounds'].values():
         if len(rule['xp'])!=3:raise ValueError('invalid_easy_ranks')
@@ -186,11 +186,14 @@ def config_in(conn,version=None):
 
 def save_config_in(conn,value,actor):
     value = validate_config(value)
+    _, current = config_in(conn)
     if enabled_in(conn):
         _, current = config_in(conn)
         if any(current[key] != value[key] for key in ('timezone', 'week_start')):
             raise ValueError('calendar_change_requires_reviewed_migration')
     if not isinstance(actor,str) or not actor.strip(): raise ValueError("admin_actor_required")
+    from systems.player_hearts import change_base_in
+    change_base_in(conn,current,value)
     cursor=conn.execute("INSERT INTO economy_config_versions(config_json,actor,created_at) VALUES(?,?,?)",
         (json.dumps(value,sort_keys=True),actor,datetime.now(timezone.utc).isoformat()))
     conn.execute("UPDATE economy_state SET value=? WHERE key='config_version'",(str(cursor.lastrowid),))

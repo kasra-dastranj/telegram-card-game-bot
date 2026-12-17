@@ -83,6 +83,7 @@ def test_expired_invite_is_rejected(mode_system):
 
 def test_cancel_fight_if_expired_only_touches_requested_fight(tmp_path):
     db = DatabaseManager(str(tmp_path / "scoped-expiry.sqlite"))
+    for user in (1,2,3,4):db.get_or_create_player(user)
     expired_id = db.create_fight(1, 2, -1001)
     active_id = db.create_fight(3, 4, -1002)
     db.update_fight(

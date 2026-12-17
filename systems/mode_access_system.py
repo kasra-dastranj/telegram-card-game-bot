@@ -39,7 +39,8 @@ class ModeAccessSystem:
         if tutorial_active(conn, user_id):
             return False, BLOCKED
         if mode in ('easy', 'deck'):
-            return True, ""
+            from systems.player_hearts import check_in
+            return check_in(conn,user_id)
         row = conn.execute(
             "SELECT min_level FROM mode_unlock_rules WHERE mode=?", (mode,)
         ).fetchone()
@@ -53,10 +54,11 @@ class ModeAccessSystem:
         level = int(progression[0]) if progression else 1
         if level < min_level:
             return False, f"برای ورود به {MODE_LABELS[mode]} باید Level {min_level} باشید (Level فعلی: {level})"
-        return True, ""
+        from systems.player_hearts import check_in
+        return check_in(conn,user_id)
 
     def check(self, user_id: int, mode: str) -> tuple[bool, str]:
-        with closing(sqlite3.connect(self.db.db_path, timeout=15)) as conn:
+        with closing(sqlite3.connect(self.db.db_path, timeout=15)) as conn, conn:
             return self.check_in(conn, user_id, mode)
 
     def min_level(self, mode: str) -> int:

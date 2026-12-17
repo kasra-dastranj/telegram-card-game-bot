@@ -32,8 +32,16 @@ def capacities_in(conn,user,config):
                      (user,int(player[0] or config["hearts"]["base"]),max(50,decks)))
         row=conn.execute("SELECT * FROM progression_capacities WHERE user_id=?",(user,)).fetchone()
     values=dict(zip(("user_id","base_hearts","base_slots","level_hearts","level_slots","purchased_hearts","purchased_slots","legacy"),row))
-    cap=max(config["hearts"]["cap"],values["base_hearts"]) if values["legacy"] else config["hearts"]["cap"]
-    values["max_hearts"]=min(cap,values["base_hearts"]+values["level_hearts"]+values["purchased_hearts"])
+    stored=conn.execute('SELECT max_hearts FROM players WHERE user_id=?',(user,)).fetchone()
+    unclassified=max(0,int(stored[0] or 0)-values['base_hearts']-values['level_hearts']-values['purchased_hearts']) if stored else 0
+    if unclassified:
+        conn.execute('''UPDATE progression_capacities SET purchased_hearts=MAX(purchased_hearts,
+            COALESCE((SELECT max_hearts FROM players WHERE user_id=?),0)-base_hearts-level_hearts)
+            WHERE user_id=?''',(user,user))
+        row=conn.execute('SELECT * FROM progression_capacities WHERE user_id=?',(user,)).fetchone()
+        values=dict(zip(values,row))
+    # Admission and capacity reads preserve existing permanent hearts.
+    values["max_hearts"]=values["base_hearts"]+values["level_hearts"]+values["purchased_hearts"]
     values["slots"]=values["base_slots"]+values["level_slots"]+values["purchased_slots"]
     return values
 
@@ -78,14 +86,16 @@ def apply_in(conn,operation,user,source,event_type,version,*,payload=None,xp=0,s
         new_level=level_from_xp(config,total_xp)
         # Config edits may recompute displayed level, but awards have their own immutable ledger.
         conn.execute("UPDATE player_progression SET total_xp=?,level=?,last_played_at=? WHERE user_id=?",(total_xp,new_level,(now or datetime.now(timezone.utc)).isoformat(),user))
-        capacity=capacities_in(conn,user,config)
+        current_config=config_in(conn)[1]
+        capacity=capacities_in(conn,user,current_config)
         level_coins=0
         notices={}
         if not capacity["legacy"]:
             for level in range(int(old_level)+1,new_level+1):
-                rule=config["level_rewards"].get(str(level),{})
+                rule=dict(config["level_rewards"].get(str(level),{}))
+                before_hearts=capacities_in(conn,user,current_config)['max_hearts']
+                rule['hearts']=min(rule.get('hearts',0),max(0,current_config['hearts']['cap']-before_hearts))
                 if conn.execute("INSERT OR IGNORE INTO level_component_awards VALUES(?,?,?)",(user,level,json.dumps(rule))).rowcount:
-                    before_hearts=capacities_in(conn,user,config)['max_hearts']
                     amount=rule.get("coins",0)
                     if conn.execute("INSERT OR IGNORE INTO player_level_coin_awards(user_id,level,coins,awarded_at) VALUES(?,?,?,?)",(user,level,amount,(now or datetime.now(timezone.utc)).isoformat())).rowcount:
                         conn.execute("UPDATE players SET coins=coins+? WHERE user_id=?",(amount,user)); level_coins+=amount
@@ -95,9 +105,9 @@ def apply_in(conn,operation,user,source,event_type,version,*,payload=None,xp=0,s
                     items_in(conn,user,"free_silver_claim",rule.get("silver_claims",0))
                     notices[level]={'coins':amount,'slots':rule.get('slots',0),
                                     'silver_claims':rule.get('silver_claims',0),
-                                    'hearts':capacities_in(conn,user,config)['max_hearts']-before_hearts}
+                                    'hearts':rule['hearts']}
                     record_in(conn,"level:"+str(level),user,"level","level_up",{},rule,version,coins=amount,inventory={"deck_slots":rule.get("slots",0),"free_silver_claim":rule.get("silver_claims",0),"max_hearts":rule.get("hearts",0)},now=now)
-        capacity=capacities_in(conn,user,config)
+        capacity=capacities_in(conn,user,current_config)
         if xp>0:
             from systems.level_notices import queue_in
             for level in range(int(old_level)+1,new_level+1):

@@ -111,11 +111,11 @@ def encode(image, *, preserve_alpha=False):
 
 def rule_lines(arena, mode):
     rules = arena.get('rules') or arena
-    if mode == 'quick':
+    if mode == 'quick' or (mode in ('three_round','mini_three_round') and 'effects' in arena):
         lines = []
         for effect in arena.get('effects', []):
-            lines.append(f"کارت‌های {TYPES.get(effect.get('card_type'), effect.get('card_type', ''))}: "
-                         f"{STATS.get(effect['stat'], effect['stat'])} {int(effect['delta']):+d}")
+            from systems.arena_effects import rule_line
+            lines.append(rule_line(effect))
         disabled = arena.get('disabled_stats', rules.get('disabled_stats', []))
         if disabled:
             lines.append('ویژگی غیرفعال: ' + '، '.join(STATS.get(s, s) for s in disabled))
@@ -128,6 +128,8 @@ def rule_lines(arena, mode):
     for index, tier in enumerate(arena.get('trait_ranks', rules.get('trait_ranks', [])), 1):
         lines.append(f"T{index}: " + ' / '.join(TRAITS.get(str(trait), str(trait)) for trait in tier))
     if mode == 'deck':
+        from systems.arena_effects import rule_line
+        lines += [rule_line(effect) for effect in arena.get('effects',[])]
         if arena.get('stat_tiebreak_enabled', rules.get('stat_tiebreak_enabled', True)):
             stat = arena.get('compare_stat', rules.get('compare_stat', 'popularity'))
             lines.append('معیار دوم: ' + STATS.get(stat, stat) + ' بیشتر')

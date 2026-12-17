@@ -129,7 +129,7 @@ async def render(bot,context,user,value,*,page=0,edit=None,notice='',destination
         if getattr(edit.message,'photo',None):await edit.edit_message_caption(caption=chunks[page],reply_markup=markup,parse_mode=None)
         else:await edit.edit_message_text(chunks[page],reply_markup=markup,parse_mode=None)
     elif asset:
-        with asset['path'].open('rb') as stream:await context.bot.send_photo(chat_id=destination or user,photo=stream,caption=chunks[page],reply_markup=markup,parse_mode=None)
+        with content.open_media(asset) as stream:await context.bot.send_photo(chat_id=destination or user,photo=stream,caption=chunks[page],reply_markup=markup,parse_mode=None)
     elif generated:await context.bot.send_photo(chat_id=destination or user,photo=BytesIO(generated),caption=chunks[page],reply_markup=markup,parse_mode=None)
     else:await context.bot.send_message(chat_id=destination or user,text=chunks[page],reply_markup=markup,parse_mode=None)
 
@@ -149,7 +149,8 @@ async def guard(bot,update,context):
     if not requested and not ours and not active and not pending:return
     # Let the original lesson handle an attempted switch while it is active.
     if requested and value and value['status']=='active' and service.mode_of(value) not in service.MODES:return
-    if active and chat and chat.type!='private' and not query and not text.startswith(('بتل','/')) and command!='personid':return
+    from bot.game_shortcuts import parse as shortcut
+    if active and chat and chat.type!='private' and not query and not text.startswith(('بتل','/')) and command!='personid' and not shortcut(text):return
     locks=context.bot_data.setdefault('_learning_locks',{})
     record=locks.setdefault(user.id,{'lock':asyncio.Lock(),'count':0});record['count']+=1
     async with record['lock']:

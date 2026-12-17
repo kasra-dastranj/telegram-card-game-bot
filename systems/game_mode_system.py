@@ -69,16 +69,8 @@ def normalize_quick_card_type(card_type: Any) -> Optional[str]:
 
 def apply_arena_effects(card, arena, values):
     """Apply the same conditional numeric effects in Quick and three-round play."""
-    card_type = normalize_quick_card_type(getattr(card, "card_type", None))
-    applied = []
-    for effect in arena.get("effects", []):
-        stat = effect.get("stat")
-        if effect.get("card_type") != card_type or stat not in CORE_STATS:
-            continue
-        delta = int(effect.get("delta", 0))
-        values[stat] += delta
-        applied.append({"card_type": card_type, "stat": stat, "delta": delta})
-    return applied
+    from systems.arena_effects import apply
+    return apply(card, arena, values)
 
 
 QUICK_ARENAS: List[Dict[str, Any]] = [
@@ -380,6 +372,8 @@ class GameModeSystem:
         try:
             conn.execute('BEGIN IMMEDIATE')
             require_free_in(conn, user_id)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,user_id)
             return conn
         except Exception:
             conn.close()
@@ -567,7 +561,7 @@ class GameModeSystem:
             (mode, variant, creator_id, now),
         ).fetchall()
         from systems.match_activity import active_in
-        row = next((candidate for candidate in row if not active_in(conn, candidate['creator_id'])), None)
+        row = next((candidate for candidate in row if not active_in(conn, candidate['creator_id']) and self.mode_access.check_in(conn,candidate['creator_id'],mode)[0]), None)
         if row:
             request_id = row["request_id"]
             updated = conn.execute(
@@ -637,9 +631,12 @@ class GameModeSystem:
             conn.close()
             return False, reason, dict(row)
         from systems.match_activity import require_free_in, ActiveMatchError
+        from systems.player_hearts import NoHeartsError
         try:
             require_free_in(conn, row['creator_id'], opponent_id, exclude_request=request_id)
-        except ActiveMatchError as exc:
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,row['creator_id'],opponent_id)
+        except (ActiveMatchError,NoHeartsError) as exc:
             conn.rollback()
             conn.close()
             return False, str(exc), dict(row)
@@ -818,6 +815,8 @@ class GameModeSystem:
 
                 from systems.match_activity import require_free_in
                 require_free_in(conn, *players, exclude_request=request_id)
+                from systems.player_hearts import require_in as require_hearts
+                require_hearts(conn,*players)
 
                 state = {
                     "mode": "quick",
@@ -1437,9 +1436,10 @@ class GameModeSystem:
 
     # -------------------- Easy mode --------------------
 
-    def create_easy_lobby(self, creator_id: int, chat_id: int, rounds: int, *, allow_custom_cards: bool = False) -> Dict[str, Any]:
+    def create_easy_lobby(self, creator_id: int, chat_id: int, rounds: int, *, allow_custom_cards: bool = False,target_id=None) -> Dict[str, Any]:
         if rounds not in (1, 3, 5, 10):
             raise ValueError("invalid_round_count")
+        if target_id is not None and (type(target_id) is not int or target_id<=0 or target_id==creator_id):raise ValueError('بازیکن مقصد معتبر نیست.')
         allowed, reason = self.mode_access.check(creator_id, "easy")
         if not allowed:
             raise ValueError(reason)
@@ -1458,6 +1458,7 @@ class GameModeSystem:
         from systems.mode_settings import frozen_in
         state = {
             "mode": "easy",
+            "target_id":target_id,
             "mode_rules":frozen_in(conn,request['request_id'],'easy'),
             "allow_custom_cards":allow_custom_cards,
             "phase": "lobby",
@@ -1489,6 +1490,9 @@ class GameModeSystem:
             conn.close()
             return False, "not_found", {}
         state = _loads(state_row[0], {})
+        if state.get('target_id') and user_id not in (request['creator_id'],state['target_id']):
+            conn.close()
+            return False, 'این لابی فقط برای بازیکن دعوت‌شده است.', state
         if request["status"] != "waiting" or request["expires_at"] <= _iso(_now()) or state.get("phase") != "lobby":
             conn.rollback()
             conn.close()
@@ -1546,15 +1550,18 @@ class GameModeSystem:
             conn.close()
             return False, "not_enough_players", state
         from systems.match_activity import require_free_in, ActiveMatchError
+        from systems.player_hearts import NoHeartsError
         try:
             require_free_in(conn, *state['players'], exclude_request=request_id)
-        except ActiveMatchError:
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,*state['players'])
+        except (ActiveMatchError,NoHeartsError) as exc:
             state['phase'] = 'expired'
             self._save_state(conn, request_id, state)
             conn.execute("UPDATE game_requests SET status='expired' WHERE request_id=?", (request_id,))
             conn.commit()
             conn.close()
-            return False, 'player_busy', state
+            return False, str(exc) if isinstance(exc,NoHeartsError) else 'player_busy', state
         state["current_round"] = 1
         state["phase"] = "selection"
         state['question_catalog'] = easy_catalog_in(conn)

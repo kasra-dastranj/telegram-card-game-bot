@@ -84,6 +84,7 @@ def create(modes, kind, key, user_id, clicked_chat_id):
         new_key = request['request_id']
         if kind == 'easy':
             modes._save_state(conn, new_key, {'mode': 'easy', 'allow_custom_cards': bool(state.get('allow_custom_cards')),
+                'target_id':target if state.get('target_id') else None,
                 'phase': 'lobby', 'players': [user_id], 'rounds': source['rounds'], 'current_round': 0,
                 'scores': {str(user_id): 0}, 'question': None, 'choices': {}, 'options': {}, 'round_history': []})
         else:

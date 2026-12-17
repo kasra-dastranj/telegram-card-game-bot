@@ -93,7 +93,7 @@ async def render(bot, context, user, value=None, *, page=0, edit=None, notice=''
         if getattr(edit.message,'photo',None):await edit.edit_message_caption(caption=chunks[page],reply_markup=markup,parse_mode=None)
         else:await edit.edit_message_text(chunks[page],reply_markup=markup,parse_mode=None)
     elif asset:
-        with asset['path'].open('rb') as stream:
+        with content.open_media(asset) as stream:
             await context.bot.send_photo(chat_id=chat_id or user,photo=stream,caption=chunks[page],reply_markup=markup,parse_mode=None)
     else:await context.bot.send_message(chat_id=chat_id or user,text=chunks[page],reply_markup=markup,parse_mode=None)
 
@@ -240,7 +240,8 @@ async def guard(bot, update, context):
         if command=='/fight' or text=='بتل مبارزه' or data in ('bn_fight','request_pvp_fight'):
             if await maybe_offer(bot,context,user.id,chat.id):raise ApplicationHandlerStop
         return
-    if active and chat.type!='private' and not query and not text.startswith(('بتل','/')):return
+    from bot.game_shortcuts import parse as shortcut
+    if active and chat.type!='private' and not query and not text.startswith(('بتل','/')) and not shortcut(text):return
     locks=context.bot_data.setdefault('_learning_locks',{})
     record=locks.setdefault(user.id,{'lock':asyncio.Lock(),'count':0});record['count']+=1
     async with record['lock']:

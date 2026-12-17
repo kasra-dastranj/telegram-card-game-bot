@@ -442,6 +442,13 @@ class BattleSystem3Rounds:
         compare_stat = arena_info.get("compare_stat", arena_info.get("boost_stat", "power"))
         challenger_value = int(getattr(challenger_card, compare_stat, 0))
         opponent_value = int(getattr(opponent_card, compare_stat, 0))
+        from systems.arena_effects import apply as apply_arena
+        ch_values={stat:int(getattr(challenger_card,stat,0)) for stat in ('power','speed','iq','popularity')}
+        op_values={stat:int(getattr(opponent_card,stat,0)) for stat in ('power','speed','iq','popularity')}
+        ch_effects=apply_arena(challenger_card,arena_info,ch_values)
+        op_effects=apply_arena(opponent_card,arena_info,op_values)
+        challenger_base,opponent_base=challenger_value,opponent_value
+        challenger_value,opponent_value=ch_values[compare_stat],op_values[compare_stat]
         if winner is None and arena_info.get("stat_tiebreak_enabled", True):
             reason = "stat"
             if challenger_value > opponent_value:
@@ -457,6 +464,9 @@ class BattleSystem3Rounds:
             "opponent_value": opponent_value,
             "challenger_trait_rank": challenger_rank,
             "opponent_trait_rank": opponent_rank,
+            **({'challenger_base_value':challenger_base,'opponent_base_value':opponent_base,
+                'challenger_arena_effects':ch_effects,'opponent_arena_effects':op_effects}
+               if arena_info.get('effects') else {}),
         }
     
     def calculate_boost(self, card: Card, arena: str, selected_stat: str, arena_snapshot: Optional[Dict] = None) -> int:

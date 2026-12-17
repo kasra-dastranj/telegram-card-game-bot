@@ -55,6 +55,8 @@ class MiniThreeRoundSystem:
                     raise ValueError("invalid_players")
                 from systems.match_activity import require_free_in
                 require_free_in(conn, *players, exclude_request=request_id)
+                from systems.player_hearts import require_in as require_hearts
+                require_hearts(conn,*players)
                 state = {
                     "mode": MODE, "players": players, "phase": "card_selection",
                     "round": 1, "cards": {}, "stat_choices": {},
@@ -213,6 +215,7 @@ class MiniThreeRoundSystem:
                     entries[player_key] = {
                         "stat": chosen_stat, "base": base, "boost": boost,
                         "total": base + boost,
+                        "arena_effects":preview.get('arena_effects',[]),
                     }
                 first_total = entries[str(first)]["total"]
                 second_total = entries[str(second)]["total"]

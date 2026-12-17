@@ -450,7 +450,8 @@ def _quick_error(reason: str, status: int = 400):
 
 def _mode_access_error(mode: str, user_id: int):
     allowed, reason = quick_modes.mode_access.check(user_id, mode)
-    return None if allowed else (jsonify({"error": reason, "reason": "mode_locked"}), 403)
+    from systems.player_hearts import EMPTY_MESSAGE
+    return None if allowed else (jsonify({"error": reason, "reason": "no_hearts" if reason==EMPTY_MESSAGE else "mode_locked"}), 403)
 
 
 def _expire_waiting_request(game_request: dict) -> dict:
@@ -1545,7 +1546,10 @@ def solo_start():
 
     player = db.get_or_create_player(user_id)
     if player.hearts <= 0:
-        return jsonify({"error": "قلب نداری! از شاپ بخر."}), 400
+        from systems.player_hearts import check_in as heart_check
+        with sqlite3.connect(db.db_path) as connection:
+            allowed,reason=heart_check(connection,user_id)
+        if not allowed:return jsonify({'error':reason,'error_code':'no_hearts'}),400
 
     if not player_card_id:
         return jsonify({"error": "کارت انتخاب‌شده معتبر نیست"}), 400

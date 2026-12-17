@@ -38,6 +38,8 @@ def round_snapshot_in(conn, fight_id, players, names, arena, round_num, result, 
             'name': card_label(card), 'rarity': str(getattr(card.rarity, 'value', card.rarity)),
             'serial': (getattr(card,'rare_instance',None) or {}).get('serial'),
             'value': result[f'{role}_value'], 'trait_rank': result[f'{role}_trait_rank'],
+            **({'base_value':result[f'{role}_base_value'],'arena_effects':result[f'{role}_arena_effects']}
+               if f'{role}_base_value' in result else {}),
         }
     report['rounds'] = sorted([item for item in report['rounds'] if item['round'] != round_num] + [record], key=lambda item: item['round'])
     save_in(conn, fight_id, report)
@@ -152,6 +154,10 @@ def detail_text(report):
                 card = item['cards'][str(uid)]
                 label = f"{card['name']} ({FORMS.get(card['rarity'], card['rarity'])})"
                 lines.append(f"{isolate(report['names'][str(uid)])}: {isolate(label)}")
+                if card.get('arena_effects'):
+                    from systems.arena_effects import rule_line
+                    lines += [isolate(rule_line(effect)) for effect in card['arena_effects']]
+                    lines.append(isolate(f"{card.get('base_value',card['value'])} → {card['value']}"))
                 if item['reason'] == 'stat':
                     lines.append(f"{STAT_NAMES.get(item['compare_stat'], item['compare_stat'])}: {fa(card['value'])}")
                 else:

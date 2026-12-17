@@ -166,10 +166,13 @@ class BattleHandlersMixin:
             labels = "/".join(DECK_TRAIT_LABELS.get(str(value), str(value)) for value in tier)
             tiers.append(f"T{index}: {labels}")
         tier_line = "\n".join(tiers) or "بدون اولویت تریت"
+        from systems.arena_effects import rule_line
+        effects='\n'.join(rule_line(effect) for effect in arena.get('effects',[]))
         return (
             f"🏟️ زمین: {arena['emoji']} {arena['name_fa']}\n"
             f"🧬 اولویت تریت ها:\n{tier_line}\n"
             f"معیار برد دوم: {self._battle_attr_label(compare_stat)} بیشتر"
+            + ('\n'+effects if effects else '')
         )
 
     def _deck_status_header(
@@ -1375,10 +1378,13 @@ class BattleHandlersMixin:
                (fight_id, round_number, challenger_stat, opponent_stat,
                 challenger_value, opponent_value, challenger_boost, opponent_boost,
                 challenger_total, opponent_total, winner, timestamp)
-               VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 fight_id, current_round, compare_stat, compare_stat,
-                result["challenger_value"], result["opponent_value"],
+                result.get('challenger_base_value',result['challenger_value']),
+                result.get('opponent_base_value',result['opponent_value']),
+                result['challenger_value']-result.get('challenger_base_value',result['challenger_value']),
+                result['opponent_value']-result.get('opponent_base_value',result['opponent_value']),
                 result["challenger_value"], result["opponent_value"],
                 round_winner, datetime.now().isoformat(),
             ),

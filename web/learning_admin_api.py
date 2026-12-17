@@ -26,7 +26,8 @@ def register_learning_admin(api):
             for item in api.arena_registry.list_arenas(False):
                 runtime=api.arena_registry.runtime(item['arena_id'],'quick','telegram')
                 if runtime:arenas.append({'id':item['arena_id'],'title':runtime.get('name_fa') or runtime.get('name') or item['arena_id']})
-            response=jsonify(catalog=value,arenas=arenas);response.headers['Cache-Control']='private, no-store';return response
+            from systems.help_topics import tokens
+            response=jsonify(catalog=value,arenas=arenas,help_tokens=tokens(api.db));response.headers['Cache-Control']='private, no-store';return response
         except PermissionError:return jsonify(error='توکن مدیریت معتبر لازم است.'),403
         except (ValueError,TypeError) as exc:return jsonify(error=str(exc)),400
 
@@ -72,6 +73,6 @@ def register_learning_admin(api):
         try:api._arena_admin_actor('read')
         except PermissionError:return jsonify(error='دسترسی مدیریت لازم است.'),403
         asset=content.media(api.db,mid)
-        if not asset or not asset['path'].is_file():return jsonify(error='فایل پیدا نشد.'),404
-        response=send_file(asset['path'],mimetype='image/png' if asset['kind']=='photo' else 'video/mp4',max_age=0)
+        if not asset or 'path' in asset and not asset['path'].is_file():return jsonify(error='فایل پیدا نشد.'),404
+        response=send_file(BytesIO(asset['data']) if 'data' in asset else asset['path'],mimetype='image/png' if asset['kind']=='photo' else 'video/mp4',max_age=0)
         response.headers['Cache-Control']='private, no-store';response.headers['X-Content-Type-Options']='nosniff';return response

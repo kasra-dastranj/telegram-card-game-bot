@@ -5,6 +5,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from io import BytesIO
 
 
 STEPS = {
@@ -34,6 +35,7 @@ def ensure_schema(conn):
 
 
 def defaults():
+    from systems.help_topics import entries as handbook_entries, CATALOG_VERSION
     from systems.mode_learning_content import entries
     from bot.game_help import GUIDES, catalog
     from systems.game_mode_system import ABILITY_DEFINITIONS
@@ -43,13 +45,15 @@ def defaults():
     abilities+='\n\n'.join(item['title']+'\n'+item['description'] for item in ABILITY_DEFINITIONS.values())
     guides.append({'id':'abilities','kind':'guide','title':'🪄 راهنمای ابیلیتی کارت','text':abilities,'media':[],'active':True})
     return {'entries': [{'id':'help','kind':'root','title':'راهنمای اصلی','text':catalog(),'media':[],'active':True}]
-            + guides + [{'id':'step-'+key,'kind':'tutorial','title':title,'text':text,'media':[],'active':True} for key,(title,text) in STEPS.items()] + entries(), 'training_arena': ''}
+            + guides + handbook_entries() + [{'id':'step-'+key,'kind':'tutorial','title':title,'text':text,'media':[],'active':True} for key,(title,text) in STEPS.items()] + entries(), 'training_arena': '', 'guide_catalog_version': CATALOG_VERSION}
 
 
 def read(db):
     with closing(sqlite3.connect(db.db_path)) as conn:
         row = conn.execute('SELECT version,payload FROM learning_catalog WHERE id=1').fetchone()
     result = dict(json.loads(row[1]), version=row[0]) if row else dict(defaults(), version=0)
+    from systems.help_topics import expand
+    result = expand(result)
     from systems.mode_learning_content import entries
     present={item['id'] for item in result['entries']}
     result['entries'] += [item for item in entries() if item['id'] not in present]
@@ -72,6 +76,7 @@ def entry(db, key):
 
 def save(db, value):
     if not isinstance(value, dict) or type(value.get('version')) is not int or not isinstance(value.get('entries'), list):raise ValueError('اطلاعات راهنما معتبر نیست.')
+    from systems.help_topics import CATALOG_VERSION, UPGRADE_MEDIA
     from systems.mode_learning_content import entries
     fixed=entries()
     if not 1 <= len(value['entries']) <= 100+len(fixed):raise ValueError('تعداد بخش‌ها معتبر نیست.')
@@ -102,11 +107,11 @@ def save(db, value):
             if not isinstance(media, list) or len(media) > (1 if kind != 'guide' else 10):raise ValueError('تعداد رسانه‌های این بخش بیش از حد مجاز است.')
             for mid in media:
                 if not isinstance(mid,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}',mid):raise ValueError('شناسهٔ رسانه معتبر نیست.')
-                found = conn.execute('SELECT kind FROM learning_media WHERE id=?',(mid,)).fetchone()
+                found = ('photo',) if mid in UPGRADE_MEDIA else conn.execute('SELECT kind FROM learning_media WHERE id=?',(mid,)).fetchone()
                 if not found or kind != 'guide' and found[0] != 'photo':raise ValueError('رسانهٔ انتخاب‌شده معتبر نیست.')
             cleaned.append({'id':key,'kind':kind,'title':item['title'].strip(),'text':item['text'].strip(),'media':list(dict.fromkeys(media)), 'active':True if kind!='guide' else bool(item.get('active', True))})
         if not set(required) <= seen:raise ValueError('متن اصلی راهنما یا یکی از مرحله‌های ثابت حذف شده است.')
-        result = {'entries':cleaned,'training_arena':arena}
+        result = {'entries':cleaned,'training_arena':arena,'guide_catalog_version':CATALOG_VERSION}
         conn.execute('INSERT OR REPLACE INTO learning_catalog VALUES(1,?,?)',(version+1,json.dumps(result,ensure_ascii=False)))
     return dict(result, version=version+1)
 
@@ -120,9 +125,17 @@ def media_root(db):
 
 
 def media(db, mid):
+    from systems.help_topics import UPGRADE_MEDIA, upgrade_picture
+    if mid in UPGRADE_MEDIA:
+        raw = upgrade_picture(db, UPGRADE_MEDIA[mid])
+        return {'data':raw,'kind':'photo','size':len(raw)}
     with closing(sqlite3.connect(db.db_path)) as conn:
         row = conn.execute('SELECT filename,kind,size FROM learning_media WHERE id=?',(mid,)).fetchone()
     return {'path':media_root(db)/row[0], 'kind':row[1], 'size':row[2]} if row else None
+
+
+def open_media(asset):
+    return BytesIO(asset['data']) if 'data' in asset else asset['path'].open('rb')
 
 
 def pages(text, limit=1000):

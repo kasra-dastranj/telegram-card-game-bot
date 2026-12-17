@@ -92,11 +92,9 @@ def card_in(conn,card_id,rarity=None,user=None):
 
 
 def effective(card,opponent,arena):
-    from systems.game_mode_system import normalize_quick_card_type
+    from systems.arena_effects import apply
     values=dict(card['stats'])
-    for effect in arena.get('effects',[]):
-        if effect.get('card_type')==normalize_quick_card_type(card['card_type']) and effect.get('stat') in STATS:
-            values[effect['stat']]+=int(effect.get('delta',0))
+    apply(card,arena,values)
     passive=card.get('passive') or {};condition=passive.get('condition') or {};effect=passive.get('effect') or {}
     if arena.get('passives_enabled',True) and condition and effect.get('stat') in STATS:
         matches=(not condition.get('arena') or condition['arena']==arena.get('arena_id',arena.get('id')))
@@ -297,6 +295,8 @@ class GroupAttacks:
             if str(user) in event['participants']:raise ValueError('attack_already_joined')
             from systems.match_activity import require_free_in
             require_free_in(conn,user)
+            from systems.player_hearts import require_in as require_hearts
+            require_hearts(conn,user)
             cards=[row[0] for row in conn.execute("SELECT DISTINCT s.card_id FROM player_card_stacks s JOIN cards c USING(card_id) WHERE s.user_id=? AND c.origin='official' AND s.quantity>0 ORDER BY s.card_id",(user,))]
             if not cards:raise ValueError('attack_no_cards')
             day=period_bounds(config_in(conn)[1],'daily')[2];limit_key='limit:'+day+':'+str(user)
