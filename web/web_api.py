@@ -1114,11 +1114,6 @@ class WebAPI:
             except Exception as error:
                 return arena_error(error)
 
-        @self.app.route('/arena_effect_editor.js')
-        def arena_effect_editor_script():
-            from flask import send_from_directory
-            return send_from_directory(os.path.dirname(__file__), 'arena_effect_editor.js')
-
         @self.app.route('/api/arenas/editor-options', methods=['GET'])
         def arena_editor_options():
             try:

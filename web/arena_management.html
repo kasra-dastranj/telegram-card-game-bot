@@ -21,7 +21,62 @@
 <section class="section" data-section="review"><div class="actions"><button class="btn" id="validate" type="button">اعتبارسنجی</button><button class="btn warn" id="publish" type="button">ذخیره و انتشار</button><button class="btn" id="clone" type="button">Draft از نسخه فعلی</button><button class="btn danger" id="archive" type="button">آرشیو</button></div><ul class="issues" id="issues" role="alert"></ul><h3>Preview</h3><div class="preview" id="telegramPreview">پس از اعتبارسنجی نمایش داده می‌شود.</div><h3>تغییرات</h3><div class="diff muted" id="diff">—</div><h3>وابستگی‌ها</h3><div class="muted" id="dependencies">—</div><h3>نسخه‌ها</h3><div class="history" id="versions">—</div><h3>ممیزی</h3><div class="history" id="audit">—</div></section>
 <div class="form-actions actions"><button class="btn" id="cancel" type="button">بازنشانی</button><button class="btn primary" id="saveDraft" type="submit">ذخیرهٔ پیش‌نویس</button><button class="btn warn" id="applyChanges" type="button">ذخیره و انتشار تغییرها</button></div></form></section></div></main><div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module">
-import {createEffectEditor} from './arena_effect_editor.js';
+/* Shared arena-effect editor. IDs come from authenticated catalog options. */
+function createEffectEditor({node,stats,state,$}) {
+function choiceGroup(title, className, options, selected=[]) {
+  const box=node('div','choice-group '+className), heading=node('strong','',title);
+  const search=node('input','input'),list=node('div','choice-list');
+  search.type='search';search.placeholder='جست‌وجو…';search.ariaLabel='جست‌وجو در '+title;
+  const known=new Map(options.map(item=>[item.id,item.name]));
+  for(const id of selected)if(!known.has(id))known.set(id,'انتخاب قبلی: '+id);
+  for(const [id,name] of known){
+    const label=node('label','switch'),input=node('input');
+    input.type='checkbox';input.value=id;input.checked=selected.includes(id);
+    label.append(input,document.createTextNode(name));list.append(label);
+  }
+  search.oninput=()=>{const text=search.value.trim().toLocaleLowerCase();for(const label of list.children)label.hidden=!label.textContent.toLocaleLowerCase().includes(text);};
+  box.append(heading,search,list);return box;
+}
+function selectedChoices(row,className){return [...row.querySelectorAll('.'+className+' input[type=checkbox]:checked')].map(input=>input.value);}
+function effectRow(value={condition:{card_type:'power'},target_stat:'power',delta:1},container='effects'){
+  const row=node('fieldset','effect-row'),grid=node('div','grid');
+  const c=value.condition||{card_type:value.card_type||'power'};
+  function field(title,element){const label=node('label','field');label.append(document.createTextNode(title),element);return label;}
+  const selector=node('select','input selector'),type=node('select','input type'),stat=node('select','input stat'),delta=node('input','input delta');
+  for(const [key,title] of [['type','نوع کارت'],['collection','یک یا چند مجموعه'],['cards','شخصیت‌های مشخص'],['all','همهٔ کارت‌ها']])selector.append(new Option(title,key));
+  const statNames={power:'قدرت',speed:'سرعت',iq:'هوش',popularity:'محبوبیت'};
+  const typeNames={power:'قدرتی',speed:'سرعتی',iq:'هوشی',popularity:'محبوبیتی'};
+  for(const key of stats){type.append(new Option(typeNames[key],key));stat.append(new Option(statNames[key],key));}
+  selector.value=c.selector||'type';type.value=c.card_type||'power';stat.value=value.target_stat||value.stat||'power';
+  delta.type='number';delta.dir='ltr';delta.min='-10';delta.max='10';delta.step='1';delta.value=value.delta??1;
+  selector.ariaLabel='هدف قانون';type.ariaLabel='نوع کارت Effect';stat.ariaLabel='ویژگی هدف Effect';delta.ariaLabel='مقدار Effect';
+  const typeField=field('نوع کارت',type);
+  grid.append(field('این قانون روی چه کارت‌هایی اثر دارد؟',selector),typeField,field('ویژگی',stat),field('تغییر عددی (مثبت یا منفی)',delta));row.append(grid);
+  const cards=choiceGroup('انتخاب شخصیت‌ها','card-choices',state.cardOptions,c.card_ids||[]);
+  const collections=choiceGroup('انتخاب مجموعه‌ها؛ عضویت در یکی کافی است','collection-choices',state.collectionOptions.map(name=>({id:name,name})),c.collections||[]);
+  row.append(cards,collections);
+  const advanced=node('details'),summary=node('summary','','استثناها و فرم‌های کارت (اختیاری)');
+  advanced.append(summary,choiceGroup('این شخصیت‌ها مستثنا باشند','exclude-choices',state.cardOptions,c.exclude_card_ids||[]),
+    choiceGroup('فرم‌ها؛ بدون انتخاب یعنی همهٔ فرم‌ها','rarity-choices',['normal','epic','legend','rare'].map(id=>({id,name:id.toUpperCase()})),c.rarities||[]));
+  if(c.exclude_card_ids?.length||c.rarities?.length)advanced.open=true;
+  const remove=node('button','btn danger','حذف قانون');remove.type='button';remove.ariaLabel='حذف Effect';remove.onclick=()=>{row.remove();state.dirty=true;};
+  function visibility(){typeField.hidden=selector.value!=='type';cards.hidden=selector.value!=='cards';collections.hidden=selector.value!=='collection';}
+  selector.onchange=visibility;visibility();row.append(advanced,remove);$(container).append(row);
+}
+function effectPayload(container){
+  return [...$(container).querySelectorAll('.effect-row')].map((row,priority)=>{
+    const selector=row.querySelector('.selector').value;
+    let condition=selector==='type'?{card_type:row.querySelector('.type').value}:{selector};
+    if(selector==='cards')condition.card_ids=selectedChoices(row,'card-choices');
+    if(selector==='collection')condition.collections=selectedChoices(row,'collection-choices');
+    for(const [key,className] of [['exclude_card_ids','exclude-choices'],['rarities','rarity-choices']]){
+      const values=selectedChoices(row,className);if(values.length)condition[key]=values;
+    }
+    return {type:'stat_modifier',condition,target_stat:row.querySelector('.stat').value,delta:Number(row.querySelector('.delta').value),priority};
+  });
+}
+return {effectRow,effectPayload};
+}
 const $=id=>document.getElementById(id),stats=['power','speed','iq','popularity'];const state={arenas:[],selected:null,creating:false,token:sessionStorage.getItem('arenaAdminToken')||'',busy:false,dirty:false,deckRanks:[[],[],[]],traitOptions:[],cardOptions:[],collectionOptions:[]};const apiPrefix=window.location.pathname.startsWith('/card-admin')?'/card-admin':'';
 const {effectRow,effectPayload}=createEffectEditor({node,stats,state,$});
 function busy(value){state.busy=value;document.querySelectorAll('#form input,#form select,#form textarea').forEach(input=>input.disabled=value);$('arenaId').disabled=value||!state.creating;$('app').setAttribute('aria-busy',String(value));document.querySelectorAll('button').forEach(button=>{if(button.id!=='logout')button.disabled=value})}async function api(url,opt={}){const headers={...(opt.headers||{})};if(state.token)headers['X-Admin-Token']=state.token;const response=await fetch(`${apiPrefix}${url}`,{...opt,headers}),data=await response.json().catch(()=>({}));if(!response.ok||data.success===false){const errors={draft_conflict:'پیش‌نویس جای دیگری تغییر کرده؛ فرم فعلی پاک نشده. نسخهٔ تازه را باز کن و تغییرها را هماهنگ کن.',published_conflict:'نسخهٔ منتشرشده عوض شده؛ برای حفظ تغییرهای جدید، دوباره زمین را بارگذاری کن.',invalid_media_dimensions:'عکس باید عمودی ۹:۱۶، با عرض حداقل ۷۲۰ و ارتفاع حداقل ۱۲۸۰ باشد.',arena_validation_failed:'اطلاعات پیش‌نویس نیاز به اصلاح دارد؛ موارد زیر را بررسی کن.'};const error=new Error(errors[data.error]||data.error||`HTTP ${response.status}`);error.data=data;throw error}return data}function toast(message,error=false){const node=$('toast');node.textContent=message;node.className=`toast show${error?' error':''}`;clearTimeout(toast.t);toast.t=setTimeout(()=>node.className='toast',3500)}

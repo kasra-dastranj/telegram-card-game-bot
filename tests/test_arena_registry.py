@@ -93,6 +93,8 @@ def test_miniapp_publish_requires_ready_background(tmp_path):
 
 def test_quick_match_records_immutable_arena_snapshot(tmp_path):
     db = DatabaseManager(str(tmp_path / "arena.db"))
+    db.get_or_create_player(1)
+    db.get_or_create_player(2)
     modes = GameModeSystem(db)
     request = modes.create_invite(1, "quick", "normal")
     assert modes.accept_invite(request["invite_token"], 2)[0]

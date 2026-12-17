@@ -11,5 +11,4 @@ for filename in ('web/channel_lock.html','web/safety_admin.html','web/referrals_
     for attributes, script in scripts:
         mode = ["--input-type=module"] if re.search(r'\btype\s*=\s*[\"\x27]module[\"\x27]',attributes,re.I) else []
         subprocess.run(["node", "--check", *mode, "-"], input=script.encode("utf-8"), check=True)
-subprocess.run(["node", "--check", "--input-type=module", "-"],input=Path('web/arena_effect_editor.js').read_bytes(),check=True)
 print("Admin JavaScript syntax OK")
