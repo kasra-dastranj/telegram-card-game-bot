@@ -100,17 +100,92 @@ def test_rare_supply_and_all_rewards_rollback_together(custom):
     db = custom[0]
     db.add_card(Card('rare', 'نادر', CardRarity.RARE, 50, 50, 50, 50, []))
     rare_delivery.set_supply(db, 'admin', 'rare', 0, None)
-    value = rule(rewards=[{'kind': 'card', 'card_id': 'official', 'rarity': 'legend'},
+    with sqlite3.connect(db.db_path) as conn:
+        before_coins = conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0]
+    value = rule(rewards=[{'kind': 'coins', 'quantity': 12345},
+                          {'kind': 'card', 'card_id': 'official', 'rarity': 'legend'},
                           {'kind': 'card', 'card_id': 'rare', 'rarity': 'rare'}])
     eggs.save(db, 'admin', None, None, value)
     with pytest.raises(ValueError, match='rare_supply_empty'):
         fire(db)
     assert 'legend' not in CardInventorySystem(db).counts(1, 'official')
     assert count(db, 'easter_events') == 0
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == before_coins
     rare_delivery.set_supply(db, 'admin', 'rare', 1, 0)
     assert fire(db)['event_id']
     assert CardInventorySystem(db).counts(1, 'rare')['rare'] == 1
     assert rare_delivery.catalog(db)[0]['issued'] == 1
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == before_coins + 12345
+
+
+@pytest.mark.parametrize('v2', [False, True])
+def test_coins_only_reward_once_across_concurrent_requests_and_replay(custom, v2):
+    db = custom[0]
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("UPDATE foundation_settings SET value_json=? WHERE key='progression_v2_enabled'", (json.dumps(v2),))
+        before = conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0]
+    eggs.save(db, 'admin', None, None, rule(rewards=[{'kind': 'coins', 'quantity': 1234567}], responses=[]))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda i: fire(db, message=100+i), range(4)))
+    winners = [item for item in results if item.get('event_id')]
+    assert len(winners) == 1
+    assert '1,234,567' in winners[0]['receipt']['rewards'][0]
+    with sqlite3.connect(db.db_path) as conn:
+        message = conn.execute('SELECT message_id FROM easter_events').fetchone()[0]
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == before + 1234567
+        assert conn.execute("SELECT coins FROM reward_ledger WHERE source='easter_egg'").fetchall() == [(1234567,)]
+    assert fire(db, message=message)['replayed']
+    assert not fire(db, message=200).get('event_id')
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == before + 1234567
+
+
+@pytest.mark.parametrize('amount', [0, -1, True, 1.5, '100', 2**53])
+def test_invalid_coin_amount_rejected_by_admin_api(custom, amount):
+    assert custom[2].get('/api/easter/catalog', headers=HEADERS).status_code == 200
+    result = custom[2].post('/api/easter/catalog', headers=HEADERS,
+                            json={'rule': rule(rewards=[{'kind': 'coins', 'quantity': amount}])})
+    assert result.status_code == 400
+    assert count(custom[0], 'easter_events') == 0
+
+
+def test_wallet_limit_rolls_back_items_and_preserves_quota(custom):
+    db = custom[0]
+    eggs.save(db, 'admin', None, None, rule(rewards=[
+        {'kind': 'card', 'card_id': 'official', 'rarity': 'epic'}, {'kind': 'coins', 'quantity': 2}]))
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute('UPDATE players SET coins=? WHERE user_id=1', (2**53-2,))
+    with pytest.raises(ValueError):
+        fire(db)
+    assert count(db, 'easter_events') == 0
+    assert 'epic' not in CardInventorySystem(db).counts(1, 'official')
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == 2**53-2
+        conn.execute('UPDATE players SET coins=0 WHERE user_id=1')
+    assert fire(db)['event_id']
+
+
+def test_week_cooldown_api_preview_and_execution(custom):
+    db, _, client = custom
+    value = rule(cooldown_seconds=604800, per_user_limit=3, rewards=[{'kind': 'coins', 'quantity': 250}])
+    preview = client.post('/api/easter/preview', headers=HEADERS, json={'rule': value})
+    assert preview.status_code == 200 and count(db, 'easter_events') == 0
+    saved = client.post('/api/easter/catalog', headers=HEADERS, json={'rule': value})
+    assert saved.status_code == 200
+    key = saved.get_json()['rule']['rule_id']
+    assert client.get('/api/easter/catalog', headers=HEADERS).get_json()['rules'][0]['cooldown_seconds'] == 604800
+    assert fire(db)['event_id']
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute('UPDATE easter_events SET created_at=?', ((datetime.now(timezone.utc)-timedelta(days=6, hours=23)).isoformat(),))
+    assert fire(db, message=11)['silent']
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute('UPDATE easter_events SET created_at=?', ((datetime.now(timezone.utc)-timedelta(days=7, seconds=1)).isoformat(),))
+    assert fire(db, message=12)['event_id']
+    bad = client.put('/api/easter/rules/'+key, headers=HEADERS,
+                     json={'revision': 1, 'rule': {**value, 'cooldown_seconds': 604801}})
+    assert bad.status_code == 400
 
 
 @pytest.mark.parametrize('v2', [False, True])

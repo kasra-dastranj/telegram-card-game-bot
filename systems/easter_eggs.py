@@ -6,6 +6,10 @@ import uuid
 from contextlib import closing
 from datetime import datetime, timezone
 
+from systems.admin_coins import MAX_COINS
+
+MAX_COOLDOWN_SECONDS = 7 * 24 * 60 * 60
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -97,7 +101,7 @@ def validate_in(conn, value):
         integer(limit)
     if total is not None:
         integer(total)
-    cooldown = integer(value.get('cooldown_seconds', 2), 0, 86400)
+    cooldown = integer(value.get('cooldown_seconds', 2), 0, MAX_COOLDOWN_SECONDS)
     start, end = _date(value.get('starts_at')), _date(value.get('ends_at'))
     if start and end and start >= end:
         raise ValueError('پایان باید بعد از شروع باشد.')
@@ -118,9 +122,9 @@ def validate_in(conn, value):
         if not isinstance(reward, dict):
             raise ValueError('جایزه معتبر نیست.')
         kind = reward.get('kind')
-        if kind not in ('card', 'ability', 'refill_hearts', 'silver_claim', 'daily_claim'):
+        if kind not in ('coins', 'card', 'ability', 'refill_hearts', 'silver_claim', 'daily_claim'):
             raise ValueError('نوع جایزه معتبر نیست.')
-        item = {'kind': kind, 'quantity': integer(reward.get('quantity', 1), 1, 100)}
+        item = {'kind': kind, 'quantity': integer(reward.get('quantity', 1), 1, MAX_COINS if kind == 'coins' else 100)}
         if kind in ('refill_hearts', 'daily_claim') and item['quantity'] != 1:
             raise ValueError('پرکردن جان و کلیم روزانهٔ اضافه در هر اجرا یک بار انجام می‌شوند.')
         if kind == 'card':
@@ -209,10 +213,17 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
     from systems.game_mode_system import ABILITY_DEFINITIONS
     from systems.item_presentation import title_in
     version, config = config_in(conn)
-    lines, inventory, hearts_delta = [], {}, 0
+    lines, inventory, hearts_delta, coins_delta = [], {}, 0, 0
     for reward_index, item in enumerate(rewards):
         kind, qty = item['kind'], item['quantity']
-        if kind == 'card':
+        if kind == 'coins':
+            balance = conn.execute('SELECT COALESCE(coins,0) FROM players WHERE user_id=?', (user_id,)).fetchone()[0]
+            if type(balance) is not int or not 0 <= balance <= MAX_COINS - qty:
+                raise ValueError('موجودی سکه از حد مجاز عبور می‌کند؛ سهمیه مصرف نشد.')
+            conn.execute('UPDATE players SET coins=? WHERE user_id=?', (balance + qty, user_id))
+            coins_delta += qty
+            lines.append(f'🪙 {qty:,} سکه')
+        elif kind == 'card':
             card_id, rarity = item['card_id'], item['rarity']
             origin = card_in(conn, card_id, rarity)
             name = conn.execute('SELECT name FROM cards WHERE card_id=?', (card_id,)).fetchone()[0]
@@ -280,7 +291,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
             conn.execute('INSERT INTO player_ability_inventory VALUES(?,?,1) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+1', (user_id, ability))
             inventory['ability:' + ability] = inventory.get('ability:' + ability, 0) + 1
             lines.append('⚡ ' + title_in(conn,'ability:'+ability))
-    return lines, inventory, hearts_delta, version
+    return lines, inventory, hearts_delta, coins_delta, version
 
 
 def execute(db, user_id, chat_id, message_id, phrase, chat_type):
@@ -321,8 +332,8 @@ def execute(db, user_id, chat_id, message_id, phrase, chat_type):
             from systems.match_activity import require_free_in
             require_free_in(conn, user_id)
         event_id = uuid.uuid4().hex
-        lines, inventory, hearts, version = _award_in(db, conn, user_id, rule['rewards'], event_id, rule_id, actor) if rule['rewards'] else ([], {}, 0, None)
-        if rule['rewards'] and not inventory and not hearts:
+        lines, inventory, hearts, coins, version = _award_in(db, conn, user_id, rule['rewards'], event_id, rule_id, actor) if rule['rewards'] else ([], {}, 0, 0, None)
+        if rule['rewards'] and not inventory and not hearts and not coins:
             return {'matched': True, 'notice': 'این مورد را از قبل داری یا جون‌هات پر است؛ سهمیه‌ات مصرف نشد.'}
         answer = random.choice(rule['responses']) if rule['responses'] else {'text': '', 'media_id': None}
         receipt = {'rule_id': rule_id, 'revision': revision, 'response': answer, 'rewards': lines,
@@ -333,7 +344,7 @@ def execute(db, user_id, chat_id, message_id, phrase, chat_type):
         if rule['rewards']:
             from systems.reward_ledger import record_in
             record_in(conn, 'easter:' + event_id, user_id, 'easter_egg', 'secret_reward',
-                      {'rule_id': rule_id, 'revision': revision}, receipt, version, inventory=inventory, hearts=hearts)
+                      {'rule_id': rule_id, 'revision': revision}, receipt, version, inventory=inventory, hearts=hearts, coins=coins)
         return {'matched': True, 'event_id': event_id, 'receipt': receipt}
 
 
