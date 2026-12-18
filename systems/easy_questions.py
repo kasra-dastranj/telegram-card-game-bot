@@ -10,6 +10,7 @@ HIDDEN_STATS = {'funny': 'بامزگی', 'scary': 'ترسناکی', 'charisma': 
                 'cute': 'کیوتی', 'evil': 'شرارت', 'leadership': 'رهبری',
                 'survival': 'بقا / سوروایور بودن', 'management': 'مدیریت'}
 KEY_PATTERN = r'[a-z][a-z0-9_]{0,39}'
+MAX_PRIORITY_CARDS = 10
 DEFAULT_QUESTIONS = [
     {'id': key, 'text': text, 'attribute': stat}
     for key, text, stat in (
@@ -75,10 +76,16 @@ def validate_catalog(data):
         if mode != 'none' and not value.strip() and '{' + mode + '}' not in text:
             raise ValueError('برای شرط خودکار، {trait} یا {series} را در متن سؤال بنویس.')
         terms = formula_terms(item.get('formula'), clean_stats)
+        priority = item.get('priority_cards', [])
+        if (not isinstance(priority, list) or len(priority) > MAX_PRIORITY_CARDS
+                or any(not isinstance(cid, str) or not cid.strip() or len(cid) > 200 for cid in priority)
+                or len(set(priority)) != len(priority)):
+            raise ValueError(f'پاسخ‌های قطعی سؤال «{text.strip()}» باید حداکثر ۱۰ کارت متفاوت باشند.')
         formula = ' '.join((('- ' if sign == -1 else '' if i == 0 else '+ ') + stat)
                            for i, (sign, stat) in enumerate(terms))
         clean_questions.append(dict(id=key, text=text.strip(), formula=formula,
-                                    enabled=item['enabled'], filter=mode, filter_value=value.strip()))
+                                    enabled=item['enabled'], filter=mode, filter_value=value.strip(),
+                                    priority_cards=list(priority)))
         seen.add(key)
     if not any(q['enabled'] and q['filter'] == 'none' for q in clean_questions):
         raise ValueError('حداقل یک سؤال فعال بدون شرط لازم است تا بازی همیشه سؤال داشته باشد.')
@@ -129,6 +136,10 @@ def save_catalog_in(conn, data, actor):
     current = catalog_in(conn)
     if current['revision'] != clean['revision']:
         raise CatalogConflict('فهرست در صفحهٔ دیگری تغییر کرده؛ دوباره بارگذاری کن.')
+    available = {row[0] for row in conn.execute('SELECT card_id FROM cards')}
+    for question in clean['questions']:
+        if any(cid not in available for cid in question['priority_cards']):
+            raise ValueError(f'یکی از پاسخ‌های قطعی سؤال «{question["text"]}» دیگر در فهرست کارت‌ها نیست؛ آن را حذف یا جایگزین کن.')
     clean.update(revision=clean['revision'] + 1, actor=actor, updated_at=datetime.now(timezone.utc).isoformat())
     # One previous copy for review/recovery; current games carry their own immutable copy.
     conn.execute('INSERT OR REPLACE INTO foundation_settings VALUES(?,?)',
@@ -164,8 +175,14 @@ def question_identity(question):
     return ' '.join(str(question.get('text') or question.get('id', '')).split()).casefold()
 
 
+def ranking_key(item):
+    """Pinned characters outrank filters and formula; identical pins share a place."""
+    priority = item.get('priority_rank', 0)
+    return (1, -priority, 0) if priority else (0, item.get('eligible', True), item['hidden_value'])
+
+
 def evaluate_card(modes, card, question):
-    """Trait match is the first comparison key; the signed formula is the second."""
+    """Freeze optional answer priority alongside the existing filter/formula score."""
     metadata = modes.metadata_for_card(card)
     trait, series = question.get('trait'), question.get('series')
     eligible = (not trait or trait.casefold() in {str(t).strip().casefold() for t in metadata.get('traits', [])})
@@ -176,6 +193,9 @@ def evaluate_card(modes, card, question):
     names = set(re.findall(KEY_PATTERN, expression))
     terms = formula_terms(expression, names)
     values = {key: modes._hidden_stat_value(card, key) for _, key in terms}
+    priority = question.get('priority_cards', [])
+    rank = priority.index(card.card_id) + 1 if card.card_id in priority else 0
     return {'card_id': card.card_id, 'card_name': getattr(card,'display_name',card.name), 'eligible': bool(eligible),
+            'priority_rank': rank,
             'hidden_value': sum(sign * values[key] for sign, key in terms),
             'formula': expression, 'components': values}

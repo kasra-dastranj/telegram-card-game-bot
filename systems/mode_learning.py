@@ -130,11 +130,11 @@ def advance(db,user,token,action,modes):
             data['history'].append({'mine':index,'rival':rival,'outcome':outcome,'round':data['round']})
         else:
             if not 0<=index<len(data['pool']):raise ValueError('کارت معتبر انتخاب کن.')
-            from systems.easy_questions import evaluate_card
+            from systems.easy_questions import evaluate_card, ranking_key
             question=data['questions'][data['round']-1]
             indices=[index,(data['round']+1)%len(data['pool']),(data['round']+2)%len(data['pool'])]
             entries=[{'player':i,**evaluate_card(modes,card(data,k),question)} for i,k in enumerate(indices)]
-            ranking=lambda e:(e.get('eligible',True),e['hidden_value'])
+            ranking=ranking_key
             values=sorted({ranking(e) for e in entries},reverse=True)
             for entry in entries:
                 entry['rank']=values.index(ranking(entry))+1

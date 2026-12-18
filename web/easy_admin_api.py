@@ -22,7 +22,11 @@ def register_easy_admin(api):
                     api._arena_rate_limit('easy_catalog_write', 30)
                     conn.execute('BEGIN IMMEDIATE')
                     data = save_catalog_in(conn, request.get_json(silent=True), actor)
-            response = jsonify(success=True, catalog=data)
+                cards = [dict(card_id=row[0], name=row[1]) for row in conn.execute('''
+                    SELECT c.card_id,COALESCE(json_extract(d.payload_json,'$.name'),c.name)
+                    FROM cards c LEFT JOIN custom_definitions d ON d.card_id=c.card_id AND d.status='active'
+                    WHERE c.origin='official' OR d.card_id IS NOT NULL ORDER BY 2,c.card_id''')]
+            response = jsonify(success=True, catalog=data, cards=cards)
             response.headers['Cache-Control'] = 'private, no-store'
             return response
         except PermissionError:

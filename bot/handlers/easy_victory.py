@@ -26,6 +26,7 @@ def details_button(request_id):
 def details_parts(report, db, limit=4000):
     """Keep the report readable within Telegram's UTF-16 text limit."""
     from bot.card_reward_presentation import text_chunks
+    from systems.easy_questions import ranking_key
     def units(value):
         return sum(2 if ord(character) > 0xFFFF else 1 for character in value)
     parts = []
@@ -40,7 +41,7 @@ def details_parts(report, db, limit=4000):
             current = '📋 ادامهٔ جزئیات Easy Mode'
         current += '\n\n' + heading
         entries = played.get('entries', [])
-        ranked_values = sorted({(item.get('eligible', True), item['hidden_value']) for item in entries}, reverse=True)
+        ranked_values = sorted({ranking_key(item) for item in entries}, reverse=True)
         choices = {int(item['user_id']): item for item in entries}
         ordered_players = [int(item['user_id']) for item in entries]
         ordered_players.extend(user_id for user_id in players if user_id not in choices)
@@ -50,7 +51,7 @@ def details_parts(report, db, limit=4000):
             if item is None:
                 line = f'• {name}: انتخاب نکرد'
             else:
-                rank = ranked_values.index((item.get('eligible', True), item['hidden_value'])) + 1
+                rank = ranked_values.index(ranking_key(item)) + 1
                 place = rank_names.get(rank, f'رتبهٔ {rank}')
                 line = f"{place} · {name}: {isolate(item['card_name'])}"
             if units(current) + units(line) + 1 > limit:
