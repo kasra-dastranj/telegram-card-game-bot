@@ -207,6 +207,30 @@ def test_completed_manual_lesson_resumes_on_start_and_old_gift_button_cannot_rep
     assert context.bot.answer_callback_query.await_args.kwargs['show_alert']
 
 
+@pytest.mark.parametrize('mode',['deck','easy'])
+def test_completed_repeated_course_does_not_intercept_start_or_repeat_rewards(game,mode):
+    from bot import learning as main_ui
+    from core.database import DatabaseManager
+    bot,context,event=game
+    first=complete(bot,mode)
+    s.claim_reward(bot.db,101,first['token'])
+    repeated=complete(bot,mode)
+    assert s.phase(repeated)=='complete' and repeated['status']=='completed'
+    bot.db=DatabaseManager(bot.db.db_path)
+    before=assets(bot.db)
+    context.bot.send_photo.reset_mock();context.bot.send_message.reset_mock()
+    for _ in range(2):
+        update=event('/start')
+        asyncio.run(ui.guard(bot,update,context))
+        asyncio.run(main_ui.guard(bot,update,context))
+    context.bot.send_photo.assert_not_awaited();context.bot.send_message.assert_not_awaited()
+    assert assets(bot.db)==before and learning.state(bot.db,101)==repeated
+    assert scalar(bot.db,"SELECT quantity FROM player_economy_items WHERE user_id=101 AND item='free_silver_claim'")==1
+    with pytest.raises(ApplicationHandlerStop):
+        asyncio.run(ui.guard(bot,event(action='help_learn_'+mode),context))
+    assert learning.state(bot.db,101)['status']=='active'
+
+
 def test_old_editor_content_is_preserved_and_every_new_step_accepts_photo(game):
     bot,context,_=game;db=bot.db
     before=content.read(db);old=copy.deepcopy(before)

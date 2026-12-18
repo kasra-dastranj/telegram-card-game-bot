@@ -144,7 +144,9 @@ async def guard(bot,update,context):
     command=text.split()[0].split('@')[0].casefold() if text else ''
     requested=next((mode for mode in service.MODES if data=='help_learn_'+mode or command=='/start' and text.split()[-1]=='learn_'+mode),None)
     value=learning.state(bot.db,user.id);active=service.mode_of(value) in service.MODES and value['status']=='active'
-    pending=service.mode_of(value) in service.MODES and value['status']=='completed' and service.phase(value)=='complete' and command=='/start'
+    pending=(service.mode_of(value) in service.MODES and value['status']=='completed'
+             and service.phase(value)=='complete' and command=='/start'
+             and not service.rewarded(bot.db,user.id,service.mode_of(value)))
     ours=data.startswith('ml:')
     if not requested and not ours and not active and not pending:return
     # Let the original lesson handle an attempted switch while it is active.

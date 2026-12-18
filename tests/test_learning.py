@@ -112,6 +112,40 @@ def test_full_tutorial_uses_real_claim_then_free_practice_and_one_silver_claim(g
     assert service.begin(bot.db,101)['phase']=='claim'
 
 
+def test_start_resumes_only_unpaid_completion_and_opens_menu_after_reward_even_if_view_was_not_saved(game,monkeypatch):
+    from bot import mode_learning as mode_ui, onboarding
+    bot,context,event=game
+    advance_to_stat(game)
+    completed=press(game,'s.power')
+    context.bot.send_photo.reset_mock()
+    run(bot,context,event(text='/start'))
+    assert context.bot.send_photo.await_count==1
+    assert not service.reward_received(bot.db,101)
+    assert any('reward' in (button.callback_data or '') for row in
+        context.bot.send_message.await_args.kwargs['reply_markup'].inline_keyboard for button in row)
+    # A committed gift can precede reward_view (interruption), or belong to an
+    # earlier course run. The old guard trapped either state on every /start.
+    service.claim_reward(bot.db,101,completed['token'])
+    bot.db=DatabaseManager(bot.db.db_path)
+    monkeypatch.setattr(onboarding,'needed',lambda *_:False)
+    for _ in range(2):
+        context.bot.send_photo.reset_mock();context.bot.send_message.reset_mock()
+        update=event(text='/start')
+        asyncio.run(mode_ui.guard(bot,update,context))
+        asyncio.run(ui.guard(bot,update,context))
+        context.bot.send_photo.assert_not_awaited();context.bot.send_message.assert_not_awaited()
+        asyncio.run(bot.start_command(update,context))
+        rows=context.bot.send_message.await_args.kwargs['reply_markup'].inline_keyboard
+        assert any(button.callback_data=='my_cards' for row in rows for button in row)
+        context.bot.send_photo.assert_not_awaited()
+    assert service.state(bot.db,101)==completed
+    with sqlite3.connect(bot.db.db_path) as conn:
+        assert items_in(conn,101,'free_silver_claim')==1
+        assert conn.execute("SELECT COUNT(*) FROM reward_ledger WHERE operation_id='tutorial_reward_v1' AND user_id=101").fetchone()[0]==1
+    run(bot,context,event(action='help_learn'))
+    assert service.state(bot.db,101)['phase']=='claim'
+
+
 def test_already_claimed_today_advances_without_extra_reward_and_wrong_commands_do_not_escape(game):
     bot,context,event=game
     bot.game.claim_daily_card_with_ability(101)

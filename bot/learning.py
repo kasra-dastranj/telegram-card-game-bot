@@ -235,7 +235,8 @@ async def guard(bot, update, context):
     explicit=data=='help_learn' or command=='/start' and text.split()[-1] in ('learn','learn_offer')
     tutorial_callback=data.startswith('learn:')
     active=current and current['status']=='active'
-    pending_completion=current and current['status']=='completed' and current['phase']=='complete' and command=='/start'
+    pending_completion=(current and current['status']=='completed' and current['phase']=='complete'
+                        and command=='/start' and not lessons.reward_received(bot.db,user.id))
     if not explicit and not tutorial_callback and not active and not pending_completion:
         if command=='/fight' or text=='بتل مبارزه' or data in ('bn_fight','request_pvp_fight'):
             if await maybe_offer(bot,context,user.id,chat.id):raise ApplicationHandlerStop
