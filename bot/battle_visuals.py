@@ -14,9 +14,6 @@ RESHAPER = ArabicReshaper(configuration={'language': 'Farsi'})
 COLORS = {'normal': '#63d6a3', 'epic': '#c589fa', 'legend': '#ffdc7b', 'rare': '#69c8ff'}
 STATS = {'power': 'قدرت', 'speed': 'سرعت', 'iq': 'هوش', 'popularity': 'محبوبیت'}
 TYPES = {'power': 'قدرتی', 'speed': 'سرعتی', 'iq': 'هوشی', 'popularity': 'محبوبیتی'}
-TRAITS = {'god': 'خدا', 'monster': 'هیولا', 'hero': 'قهرمان', 'warrior': 'جنگجو',
-          'villain': 'شرور', 'assassin': 'آدمکش', 'funny': 'کمدی', 'detective': 'کارآگاه',
-          'mage': 'جادوگر', 'leader': 'رهبر'}
 
 
 def clean(value, limit=300):
@@ -126,7 +123,7 @@ def rule_lines(arena, mode):
         return lines or ['این زمین تغییری روی ویژگی‌ها نداره']
     lines = ['اولویت تریت‌ها:']
     for index, tier in enumerate(arena.get('trait_ranks', rules.get('trait_ranks', [])), 1):
-        lines.append(f"T{index}: " + ' / '.join(TRAITS.get(str(trait), str(trait)) for trait in tier))
+        lines.append(f"T{index}: " + ' / '.join(str(trait) for trait in tier))
     if mode == 'deck':
         from systems.arena_effects import rule_line
         lines += [rule_line(effect) for effect in arena.get('effects',[])]

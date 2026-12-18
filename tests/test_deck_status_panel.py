@@ -149,7 +149,7 @@ def test_deck_round_panel_shows_score_arena_rule_and_uses_sixty_seconds():
     status_text = handler._upsert_deck_status_message.await_args.args[3]
     assert "⚔️ Deck Battle (Round 1)\nBlue: 0\nRed: 0" in status_text
     assert "💪 قدرت بیشتر" in status_text
-    assert "T1: خدا/هیولا" in status_text
+    assert "T1: god/monster" in status_text
     assert DECK_TURN_TIMEOUT_SECONDS == 60
     assert job_queue.run_once.call_args.args[1] == 60
 

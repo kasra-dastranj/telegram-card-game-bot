@@ -40,18 +40,6 @@ from systems.skins_system import SkinsSystem, SKIN_TYPES
 logger = logging.getLogger(__name__)
 
 DECK_TURN_TIMEOUT_SECONDS = 60
-DECK_TRAIT_LABELS = {
-    "god": "خدا",
-    "monster": "هیولا",
-    "hero": "قهرمان",
-    "warrior": "جنگجو",
-    "villain": "شرور",
-    "assassin": "آدمکش",
-    "funny": "کمدی",
-    "detective": "کارآگاه",
-    "mage": "جادوگر",
-    "leader": "رهبر",
-}
 
 from bot.utils import (check_user_started_bot, handle_user_not_started, ensure_text_content,
     get_card_image_path, get_victory_dialog, send_card_image_safely, ensure_not_expired,
@@ -163,7 +151,7 @@ class BattleHandlersMixin:
         compare_stat = arena.get("compare_stat", arena.get("boost_stat", "power"))
         tiers = []
         for index, tier in enumerate(arena.get("trait_ranks", []), start=1):
-            labels = "/".join(DECK_TRAIT_LABELS.get(str(value), str(value)) for value in tier)
+            labels = "/".join(str(value) for value in tier)
             tiers.append(f"T{index}: {labels}")
         tier_line = "\n".join(tiers) or "بدون اولویت تریت"
         from systems.arena_effects import rule_line
@@ -1622,20 +1610,24 @@ class BattleHandlersMixin:
             except Exception as e:
                 logger.error(f"Failed to send final result: {e}")
 
-        from bot.battle_visual_delivery import deck_picture, send_result
-        picture = (await deck_picture(self, context, fight_id, fight, (ch_card, op_card),
-                                     (ch_rounds_won, op_rounds_won), winner_id, deck_report, settlement['awards'])
-                   if deck_report else None)
         if deck_report and fight and fight.chat_id:
+            from bot.deck_reports import victory_caption
             if winner_id is not None:
+                try:
+                    await context.bot.send_message(chat_id=fight.chat_id,
+                                                   text=victory_caption(deck_report, winner_id))
+                except Exception:
+                    logger.warning('Could not deliver Deck victory slogan', exc_info=True)
                 try:
                     from systems.card_avatars import send_sticker as send_avatar_sticker
                     await send_avatar_sticker(self, context, fight.chat_id, winner_id, 'deck')
                 except Exception:
                     logger.warning('Could not deliver Deck victory avatar', exc_info=True)
-            from bot.deck_reports import victory_caption
+            from bot.battle_visual_delivery import deck_picture, send_result
+            picture = await deck_picture(self, context, fight_id, fight, (ch_card, op_card),
+                                         (ch_rounds_won, op_rounds_won), winner_id, deck_report, settlement['awards'])
             from bot.navigation import again_button
-            caption = victory_caption(deck_report, winner_id)
+            caption = '🏁 نتیجهٔ دک مود' if winner_id is not None else victory_caption(deck_report, None)
             private_markup = InlineKeyboardMarkup([
                 [InlineKeyboardButton('📋 مشاهده جزئیات', callback_data=f'deck_report_{fight_id}')],
                 [again_button('deck', fight_id)]])

@@ -19,6 +19,49 @@ def readable(text):
     return text.translate(str.maketrans('', '', '\u2066\u2068\u2069'))
 
 
+@pytest.mark.parametrize('outcome,winner', [('challenger_wins', 1), ('opponent_wins', 2), ('tie', None)])
+@pytest.mark.parametrize('has_avatar', [False, True])
+def test_deck_announces_actual_winner_before_avatar_and_private_result(monkeypatch, outcome, winner, has_avatar):
+    handler = BattleHandlersMixin()
+    handler.db = SimpleNamespace(delete_fight=Mock(), db_path='unused-synthetic-path')
+    handler.missions = Mock()
+    handler.missions.check_and_update_mission.return_value = None
+    names = {1: 'Blue', 2: 'Red'}
+    handler._battle_player_name = lambda uid, fallback: names[uid]
+    handler._upsert_deck_status_message = AsyncMock()
+    award = dict(score=0, hearts_lost=0, xp=1, old_level=1, new_level=1)
+    monkeypatch.setattr('systems.legacy_fight_rewards_system.LegacyFightRewardsSystem.settle_three_round',
+                        Mock(return_value={'fresh': True, 'awards': {'1': award, '2': award}}))
+    report = {'names': {'1': 'Blue', '2': 'Red'}, 'players': [1, 2],
+              'awards': {'1': award, '2': award},
+              'decks': {'1': {'victory_slogan': 'Blue slogan'}, '2': {'victory_slogan': 'Red slogan'}}}
+    monkeypatch.setattr('bot.deck_reports.finish', Mock(return_value=report))
+    avatar = AsyncMock(return_value=has_avatar)
+    monkeypatch.setattr('systems.card_avatars.send_sticker', avatar)
+    monkeypatch.setattr('bot.battle_visual_delivery.deck_picture', AsyncMock(return_value=b'image'))
+    private = AsyncMock(return_value=True)
+    monkeypatch.setattr('bot.battle_visual_delivery.send_result', private)
+    context = SimpleNamespace(bot_data={}, bot=SimpleNamespace(send_message=AsyncMock()))
+    order = Mock()
+    for key, mock in [('announcement', context.bot.send_message), ('avatar', avatar), ('private', private)]:
+        order.attach_mock(mock, key)
+    fight = SimpleNamespace(challenger_id=1, opponent_id=2, chat_id=-100)
+    card = SimpleNamespace(card_id='test')
+    asyncio.run(handler._finalize_3round_battle(context, 'test', fight, card, card,
+                winner, 3-winner if winner else None, outcome, 1, 1, deck_summary='Deck summary'))
+    if winner:
+        context.bot.send_message.assert_awaited_once_with(chat_id=-100,
+            text=f'🏆 \u2068{names[winner]}\u2069: «\u2068{names[winner]} slogan\u2069»')
+        avatar.assert_awaited_once_with(handler, context, -100, winner, 'deck')
+        assert [call[0] for call in order.mock_calls] == ['announcement', 'avatar', 'private', 'private']
+    else:
+        context.bot.send_message.assert_not_awaited()
+        avatar.assert_not_awaited()
+    assert [call.args[1] for call in private.await_args_list] == [1, 2]
+    assert all('slogan' not in call.args[3] for call in private.await_args_list)
+    handler.db.delete_fight.assert_called_once_with('test')
+
+
 @pytest.mark.parametrize('variant', ['normal', 'random'])
 def test_deck_group_invite_keeps_accept_button_and_short_copy(tmp_path, variant):
     handler = GameModeHandlersMixin()
@@ -88,6 +131,11 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
         f'deck_{key}_inline_message_id': 'friend-invite'} if inline else {
         f'deck_{key}_status_message': {'chat_id': -100, 'message_id': 77}},
         bot=SimpleNamespace(edit_message_text=AsyncMock(), send_message=AsyncMock()))
+    avatar = AsyncMock(return_value=True)
+    monkeypatch.setattr('systems.card_avatars.send_sticker', avatar)
+    delivery_order = Mock()
+    delivery_order.attach_mock(context.bot.send_message, 'message')
+    delivery_order.attach_mock(avatar, 'avatar')
     if with_photo:
         context.bot.send_photo = AsyncMock()
         from bot import battle_visuals
@@ -114,7 +162,7 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
     final = context.bot.edit_message_text.await_args.kwargs
     text = readable(final['text'])
     assert text.startswith('بازی تمام شد، مبارک خیلیا\n\n🏟️ زمین: ⭐ صحنه')
-    assert 'T1: قهرمان/کمدی\nT2: رهبر/شرور\nT3: هیولا' in text
+    assert 'T1: hero/funny\nT2: leader/villain\nT3: monster' in text
     assert 'معیار برد دوم: ❤️ محبوبیت بیشتر' in text
     assert 'برنده راوند ۱: Varan\nبرنده راوند ۲: MH\nبرنده راوند ۳: MH' in text
     assert 'MH: 10 + 3 = 13' in text and 'Varan: 5 + 3 = 8' in text
@@ -142,11 +190,16 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
         assert model['players'][1]['reward']['hearts_lost'] == expected_hearts
         assert model['players'][1]['equation'] == '5 + 3 = 8'
         assert len(model['round_lines']) == 3 and model['winner_name'] == 'MH'
-        context.bot.send_message.assert_not_awaited()
+        assert [call.kwargs['chat_id'] for call in context.bot.send_message.await_args_list] == [-100]
     else:
-        assert [call.kwargs['chat_id'] for call in context.bot.send_message.await_args_list] == [1, 2]
+        assert [call.kwargs['chat_id'] for call in context.bot.send_message.await_args_list] == [-100, 1, 2]
+    announcement = context.bot.send_message.await_args_list[0].kwargs
+    assert readable(announcement['text']) == '🏆 MH: «دک آبی همیشه آماده‌ست!»'
+    avatar.assert_awaited_once_with(handler, context, -100, 1, 'deck')
+    assert delivery_order.mock_calls[0].kwargs == announcement
+    assert delivery_order.mock_calls[1][0] == 'avatar'
     private_control = (context.bot.send_photo if with_photo else context.bot.send_message).await_args.kwargs
-    assert 'دک آبی همیشه آماده‌ست!' in private_control['caption' if with_photo else 'text']
+    assert 'دک آبی همیشه آماده‌ست!' not in private_control['caption' if with_photo else 'text']
     assert private_control['reply_markup'].inline_keyboard[-1][0].callback_data == f'bn_again_deck_{key}'
     context.bot.send_message.reset_mock()
     # A new handler after restart reads the saved cards, forms and causes.
