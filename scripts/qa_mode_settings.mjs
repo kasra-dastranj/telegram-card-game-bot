@@ -55,6 +55,7 @@ try{
  await page.locator('summary').click();assert.ok(await input('rewards.quick.win').isDisabled());
  await input('modes.quick.card_seconds').fill('95');await input('modes.quick.ability_seconds').fill('65');await input('modes.quick.page_size').fill('5');await input('modes.quick.visual_enabled').uncheck();
  await page.locator('[data-mode="easy"]').click();await page.locator('[data-round="1"]').uncheck();await input('modes.easy.choice_seconds').fill('75');
+ assert.equal(await input('modes.easy.random_option_count').inputValue(),'5');await input('modes.easy.random_option_count').fill('20');
  await page.locator('[data-mode="quick"]').click();assert.equal(await input('modes.quick.card_seconds').inputValue(),'95');
  const response=page.waitForResponse(r=>r.url().endsWith('/api/mode-settings')&&r.request().method()==='PUT');await page.locator('#save').click();assert.equal((await response).status(),200);await idle();
  const snapshots=await (await page.request.post(base+'/qa/snapshots')).json();assert.equal(snapshots.old.card_seconds,60);assert.equal(snapshots.new.card_seconds,95);assert.equal(snapshots.new.visual_enabled,false);
@@ -67,6 +68,11 @@ try{
  await input('modes.quick.card_seconds').fill('4');await page.locator('#save').click();await idle();assert.ok((await page.locator('#status').getAttribute('class')).includes('error'));
  await page.locator('#reload').click();await idle();assert.equal(await input('modes.quick.card_seconds').inputValue(),'95');
  await page.locator('[data-mode="easy"]').click();assert.ok(!await page.locator('[data-round="1"]').isChecked());
+ assert.equal(await input('modes.easy.random_option_count').inputValue(),'20');await input('modes.easy.random_option_count').fill('3');
+ const countSaved=page.waitForResponse(r=>r.url().endsWith('/api/mode-settings')&&r.request().method()==='PUT');await page.locator('#save').click();assert.equal((await countSaved).status(),200);await idle();
+ await page.locator('#reload').click();await idle();assert.equal(await input('modes.easy.random_option_count').inputValue(),'3');
+ await input('modes.easy.random_option_count').fill('0');const invalidCount=page.waitForResponse(r=>r.url().endsWith('/api/mode-settings')&&r.request().method()==='PUT');await page.locator('#save').click();assert.equal((await invalidCount).status(),400);await idle();
+ assert.match(await page.locator('#status').textContent(),/تعداد کارت‌های تصادفی ایزی/);await page.locator('#reload').click();await idle();
  assert.equal(await input('base_hearts').inputValue(),'20');
  await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:path.join(root,'easy-mobile.png'),fullPage:true});
  const storage=await page.evaluate(()=>JSON.stringify({...sessionStorage,...localStorage}));assert.ok(!storage.includes('qa-mode-token'));assert.deepEqual(errors,[]);

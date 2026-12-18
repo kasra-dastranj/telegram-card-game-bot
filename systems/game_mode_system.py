@@ -1670,7 +1670,9 @@ class GameModeSystem:
         trait = question.get("trait")
         series = question.get("series")
         if not (trait or series):
-            cards = random.sample(cards, min(5, len(cards))) if cards else []
+            count=state.get('mode_rules',{}).get('random_option_count')
+            if count is None:count=self.mode_rules(request_id,'easy')['random_option_count']
+            cards = random.sample(cards, min(count, len(cards))) if cards else []
         state["options"][key] = [card.card_id for card in cards]
         self._save_state(conn, request_id, state)
         conn.commit()
