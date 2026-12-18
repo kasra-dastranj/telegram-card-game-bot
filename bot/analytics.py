@@ -33,6 +33,9 @@ async def before(bot,update,context):
     context._analytics_started=time.perf_counter()
     start=interaction(update,context)
     if start is None:return
+    from systems.player_identity import observe
+    user=update.effective_user
+    observe(bot.db,user.id,getattr(user,'username',None),getattr(user,'first_name',None))
     if start:
         from bot.referrals import capture
         capture(bot,update,context)

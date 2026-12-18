@@ -513,6 +513,8 @@ class DatabaseManager:
         ensure_safety(conn)
         from systems.playtest_analytics import ensure_schema as ensure_playtest_schema
         ensure_playtest_schema(conn)
+        from systems.player_identity import ensure_in as ensure_identity
+        ensure_identity(conn)
         conn.commit()
         conn.close()
         logger.info("Database initialized successfully")
@@ -1024,9 +1026,10 @@ class DatabaseManager:
                 last_mining_claim=_to_dt(result[12], None),
             )
         else:
+            from systems.player_identity import PINNED_USERNAMES
             player = Player(
                 user_id=user_id,
-                username=username or "",
+                username=PINNED_USERNAMES.get(user_id,username or ""),
                 first_name=first_name or "بازیکن"
             )
             cursor.execute('''
@@ -1059,6 +1062,8 @@ class DatabaseManager:
             if program:
                 advance_in(conn,user_id,1,0,0,program,initial=True)
                 player.coins,player.hearts,player.max_hearts=conn.execute('SELECT coins,hearts,max_hearts FROM players WHERE user_id=?',(user_id,)).fetchone()
+            from systems.player_identity import observe_in
+            observe_in(conn,user_id,player.username,player.first_name,source='creation')
             conn.commit()
         
         conn.close()
@@ -1069,18 +1074,18 @@ class DatabaseManager:
         return self.update_player(player)
 
     def update_player(self, player: Player) -> None:
-        """بروزرسانی اطلاعات بازیکن"""
+        """ذخیرهٔ منابع؛ نام و یوزرنیم فقط از هویت معتبر تلگرام تازه می‌شوند."""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
             UPDATE players 
-            SET username = ?, first_name = ?, hearts = ?, lives = ?, total_score = ?,
+            SET hearts = ?, lives = ?, total_score = ?,
                 last_heart_reset = ?, last_lives_reset = ?, last_claim = ?,
                 coins = ?, max_hearts = ?, last_mining_claim = ?
             WHERE user_id = ?
         ''', (
-            player.username, player.first_name, player.hearts, player.lives, player.total_score,
+            player.hearts, player.lives, player.total_score,
             player.last_heart_reset.isoformat(),
             player.last_lives_reset.isoformat() if player.last_lives_reset else None,
             player.last_claim.isoformat() if player.last_claim else None,
