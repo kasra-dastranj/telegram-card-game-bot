@@ -84,6 +84,43 @@ def test_personal_visual_pagination_auto_registration_and_no_duplicate_sticker(g
     assert bot._send_quick_ability_panels.await_count==1
 
 
+def test_multiple_owned_copies_do_not_repeat_visual_choice_or_change_inventory(game):
+    from systems.card_inventory_system import CardInventorySystem
+    bot,key,_=game
+    with sqlite3.connect(bot.db.db_path) as conn:
+        CardInventorySystem.grant_in(conn,101,'hero_17','normal',1)
+    assert CardInventorySystem(bot.db).counts(101,'hero_17')['normal']==2
+    assert len([c for c in bot.db.get_player_cards(101) if c.card_id=='hero_17'])==1
+    results,_=inline(game,kind='fav')
+    assert len(results)==1
+    choose(game,results[0].id)
+    assert bot.modes.get_state(key)['cards']['101']=='hero_17'
+    assert CardInventorySystem(bot.db).counts(101,'hero_17')['normal']==2
+
+
+def test_legacy_duplicate_rows_are_unique_before_filters_and_visual_pagination(game):
+    bot,key,context=game
+    # Simulate an older player_cards table lacking the current unique constraint.
+    with sqlite3.connect(bot.db.db_path) as conn:
+        conn.execute('CREATE TABLE legacy_player_cards AS SELECT * FROM player_cards')
+        conn.execute('DROP TABLE player_cards')
+        conn.execute('ALTER TABLE legacy_player_cards RENAME TO player_cards')
+        conn.execute("INSERT INTO player_cards SELECT * FROM player_cards WHERE user_id=101 AND card_id='hero_17'")
+    assert len([c for c in bot.db.get_player_cards(101) if c.card_id=='hero_17'])==2
+    assert len(picker.options(bot,key,101,'all')[1])==18
+    assert len(picker.options(bot,key,101,'fav')[1])==1
+    assert len(picker.options(bot,key,101,'speed','Hero 17')[1])==1
+    first,meta=inline(game)
+    second,last=inline(game,offset=meta['next_offset'])
+    assert len(first)==12 and len(second)==6 and last['next_offset']==''
+    assert len({result.id for result in first+second})==18
+    asyncio.run(picker.page(bot,context,key,101,kind='fav'))
+    rows=context.bot.send_message.await_args.kwargs['reply_markup'].inline_keyboard
+    assert sum(button.callback_data==f'gm_qcard_{key}_hero_17' for row in rows for button in row)==1
+    choose(game,first[0].id)
+    assert bot.modes.get_state(key)['cards']['101']=='hero_17'
+
+
 def test_visual_callback_fallback_and_wrong_actor(game):
     bot,key,_=game;results,_=inline(game)
     choose(game,results[0].id,user=102,callback=True)
