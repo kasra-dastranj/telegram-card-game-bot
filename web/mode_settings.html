@@ -23,7 +23,7 @@ function render(){
   html+='</div>';
  }
  if(mode==='quick')html+='<h3>انتخاب کارت</h3>'+field(base+'.page_size',labels.page_size)+field(base+'.visual_enabled','انتخاب تصویری فعال باشد','checkbox')+field(base+'.visual_page_size',labels.visual_page_size);
- if(mode==='easy')html+='<h3>تعداد راندهای قابل انتخاب</h3><div class="actions">'+[1,3,5,10].map(n=>`<label><input type="checkbox" data-round="${n}" ${rules.rounds.includes(n)?'checked':''}> ${n.toLocaleString('fa-IR')} راند</label>`).join('')+'</div>'+field(base+'.visual_page_size',labels.visual_page_size);
+ if(mode==='easy')html+='<h3>تعداد راندهای قابل انتخاب</h3><div class="actions">'+[1,3,5,10].map(n=>`<label><input type="checkbox" data-round="${n}" ${rules.rounds.includes(n)?'checked':''}> ${n.toLocaleString('fa-IR')} راند</label>`).join('')+'</div>'+field(base+'.visual_page_size',labels.visual_page_size)+'<h3>کارت‌های سؤال عادی</h3>'+field(base+'.random_option_count','تعداد کارت‌های تصادفی هر بازیکن (۱ تا ۱۰۰)')+'<p class="muted">فقط برای سؤال‌های عادی؛ اگر کارت‌های مجاز کمتر باشند، همهٔ آن‌ها می‌آیند. سؤال‌های تریت و مجموعه همچنان همهٔ کارت‌های مجاز را نشان می‌دهند. تعداد نتایج هر صفحهٔ تصویری از گزینهٔ بالا تنظیم می‌شود.</p>';
  html+='<details><summary>پاداش‌ها و جریمهٔ جان</summary><p class="muted">این بخش XP، اسکور رتبه‌بندی و جان باخت را برای بازی‌های جدید تنظیم می‌کند. قوانین امتیاز داخل مسابقهٔ دک در بخش بالای همین صفحه است؛ سؤال‌های ایزی از پنل سؤال‌های ایزی مدیریت می‌شوند.</p>';
  if(!data.rewards_active)html+='<p class="warning">اقتصاد جدید روی این دیتابیس فعال نیست؛ پاداش‌های این بخش فعلاً قابل تغییر نیستند و قوانین پاداش قبلی حفظ می‌شوند.</p>';
  const disabled=!data.rewards_active;
@@ -35,6 +35,7 @@ function render(){
  }
  html+='</details>';$('editor').innerHTML=html;
  const heart=$('editor').querySelector('[data-path="base_hearts"]');heart.min='1';heart.max='1000';
+ const options=$('editor').querySelector('[data-path="modes.easy.random_option_count"]');if(options){options.min='1';options.max='100';}
  for(const el of $('editor').querySelectorAll('input:disabled'))el.dataset.readonly='true';lock(busy);
 }
 async function api(options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);try{const response=await fetch('api/mode-settings',{...options,signal:controller.signal,cache:'no-store',headers:{'X-Admin-Token':token,...options.headers}});const result=await response.json();if(!response.ok)throw Error(result.error||'درخواست انجام نشد.');return result.settings;}finally{clearTimeout(timer);}}

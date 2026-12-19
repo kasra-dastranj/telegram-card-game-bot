@@ -184,7 +184,7 @@ def test_rule_image_keeps_all_tier_members_and_snapshot_flags():
     arena = {'trait_ranks': [['hero', 'funny'], ['leader', 'villain'], ['monster']],
              'compare_stat': 'speed', 'stat_tiebreak_enabled': True}
     lines = visual.rule_lines(arena, 'deck')
-    assert lines[1:4] == ['T1: قهرمان / کمدی', 'T2: رهبر / شرور', 'T3: هیولا']
+    assert lines[1:4] == ['T1: hero / funny', 'T2: leader / villain', 'T3: monster']
     assert 'سرعت' in lines[-1]
     quick_arena = next(a for a in QUICK_ARENAS if a['id'] == 'silent_temple')
     quick_lines = '\n'.join(visual.rule_lines(quick_arena, 'quick'))

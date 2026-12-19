@@ -12,7 +12,7 @@ def back_buttons():
 def menu(bot, user_id):
     slogan = settings.read(bot.db, user_id)
     return ('🃏 وقتی دک‌مود رو بردی چی بگیم؟\n\n💬 ' + isolate(slogan or 'هنوز شعاری ننوشتی')
-            + '\n\nاین شعار زیر عکس نتیجهٔ بردت میاد و برای همهٔ دک‌هات استفاده می‌شه.'), Markup([
+            + '\n\nاین شعار بعد از برد، پیش از آواتارت در محل بازی نمایش داده می‌شه و برای همهٔ دک‌هات استفاده می‌شه.'), Markup([
         [Button('🎭 انتخاب آواتار برد', callback_data='avatar_page_deck_0')],
         [Button('💬 نوشتن / تغییر شعار', callback_data='deck_victory_slogan')],
         [Button('🗑 پاک‌کردن شعار پروفایل', callback_data='deck_victory_clear')],

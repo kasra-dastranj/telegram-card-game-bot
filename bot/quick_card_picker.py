@@ -34,6 +34,11 @@ def ready(bot,key,user):
 def options(bot,key,user,kind='auto',search=''):
     state=ready(bot,key,user)
     cards=eligible_cards(bot.db,bot.db.get_player_cards(user),'quick',key)
+    # Selection is by character ID and uses its active form, not owned quantity.
+    # Keep the first record, matching get_card_by_id_for_player, before paging.
+    unique={}
+    for card in cards:unique.setdefault(card.card_id,card)
+    cards=list(unique.values())
     with closing(sqlite3.connect(bot.db.db_path)) as conn:
         favorites={r[0] for r in conn.execute('SELECT card_id FROM player_cards WHERE user_id=? AND (is_favorite=1 OR usage_count>=5)',(user,))}
     if kind=='auto':kind='fav' if any(c.card_id in favorites for c in cards) else 'all'

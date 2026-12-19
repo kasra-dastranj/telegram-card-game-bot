@@ -67,12 +67,16 @@ def snapshot_deck_selection(db_path, fight_id, user_id, deck):
 
 
 def victory_caption(report, winner_id):
+    """Public winner announcement using the slogan frozen at deck selection."""
     if winner_id is None:
         return 'این دست مساوی شد!'
     from systems.deck_presentation import DEFAULT_SLOGAN
     deck = (report or {}).get('decks', {}).get(str(winner_id), {})
     slogan = deck.get('victory_slogan')
-    return '💬 ' + isolate(slogan) if slogan and slogan != DEFAULT_SLOGAN else '🏆 برد مبارکت!'
+    name = (report or {}).get('names', {}).get(str(winner_id))
+    if slogan and slogan != DEFAULT_SLOGAN:
+        return f'🏆 {isolate(name or "برنده")}: «{isolate(slogan)}»'
+    return '🏆 ' + isolate(name) if name else '🏆 برد مبارکت!'
 
 
 def backfill_rounds_in(conn, fight_id, report):

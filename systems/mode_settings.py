@@ -25,17 +25,21 @@ def defaults():
             'deck':{'enabled':True,'invite_private_seconds':300,'invite_group_seconds':60,
                     'selection_seconds':60,'turn_seconds':60},
             'easy':{'enabled':True,'lobby_seconds':180,'choice_seconds':30,
-                    'rounds':[1,3,5,10],'visual_page_size':50}}
+                    'rounds':[1,3,5,10],'visual_page_size':50,'random_option_count':5}}
 
 
 def current_in(conn):
     row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',(KEY,)).fetchone()
-    return json.loads(row[0]) if row else {'revision':0,'modes':defaults()}
+    value=json.loads(row[0]) if row else {'revision':0,'modes':defaults()}
+    # Older saved panels inherit new fields without changing existing values.
+    for mode,fields in defaults().items():value['modes'][mode]={**fields,**value['modes'][mode]}
+    return value
 
 
 def frozen_in(conn,key,mode):
     row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',('mode-runtime:'+key,)).fetchone() if key else None
-    return json.loads(row[0]) if row else defaults()[mode]
+    # An old match keeps the historical default, never today's edited value.
+    return {**defaults()[mode],**json.loads(row[0])} if row else defaults()[mode]
 
 
 def freeze_in(conn,key,mode):
@@ -75,6 +79,9 @@ def save(db,actor,body):
                 if not isinstance(value,list) or not value or any(type(v) is not int or v not in (1,3,5,10) for v in value) or len(value)!=len(set(value)):raise ValueError('حداقل یک تعداد راند معتبر برای ایزی انتخاب کن.')
                 modes[mode][key]=sorted(value)
             else:
+                if key=='random_option_count':
+                    if type(value) is not int or not 1<=value<=100:raise ValueError('تعداد کارت‌های تصادفی ایزی باید عدد صحیح بین ۱ تا ۱۰۰ باشد.')
+                    continue
                 low,high=(5,3600) if key.endswith('_seconds') else (1,50) if key=='visual_page_size' else (1,20)
                 if type(value) is not int or not low<=value<=high:raise ValueError('زمان باید بین ۵ تا ۳۶۰۰ ثانیه و تعداد صفحه در محدودهٔ مجاز باشد.')
     rewards=body.get('rewards')

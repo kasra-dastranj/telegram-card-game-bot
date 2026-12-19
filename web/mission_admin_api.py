@@ -4,6 +4,31 @@ from flask import request,jsonify,send_from_directory
 from systems.mission_board import MissionBoard,NAMES
 
 
+VALIDATION_ERRORS={
+    'invalid_objective_definition':'ساختار هدف‌ها معتبر نیست؛ پنل را دوباره بارگذاری کن.',
+    'invalid_objective_kind':'نوع مأموریت یا شیوهٔ ترکیب هدف‌ها معتبر نیست.',
+    'invalid_objective_identity':'نام مأموریت یا اچیومنت باید بین ۱ تا ۲۰۰ کاراکتر باشد.',
+    'invalid_objective_repeat':'دورهٔ تکرار معتبر نیست؛ فاصلهٔ تکرار باید عدد صحیح از ۱ تا ۳۶۶۰ روز باشد.',
+    'achievement_must_be_permanent':'اچیومنت باید بدون تاریخ پایان و بدون تکرار باشد.',
+    'objective_datetime_invalid':'تاریخ شروع یا پایان معتبر نیست؛ تاریخ و ساعت را از کادر مربوط انتخاب کن.',
+    'objective_timezone_required':'زمان شروع را کامل وارد کن؛ تاریخ‌ها باید ساعت و منطقهٔ زمانی داشته باشند.',
+    'invalid_objective_time':'زمان پایان باید بعد از زمان شروع باشد.',
+    'invalid_objective_goals':'حداقل یک هدف لازم است؛ حداکثر ۳۰ هدف می‌توانی اضافه کنی.',
+    'invalid_objective_goal':'ساختار یکی از هدف‌ها ناقص است؛ فعالیت، تعداد و روش شمارش را بررسی کن.',
+    'invalid_objective_target':'فعالیت معتبر و تعداد هدف را انتخاب کن؛ تعداد باید عدد صحیح بین ۱ تا ۱٬۰۰۰٬۰۰۰ باشد.',
+    'invalid_objective_count':'روش شمارش هدف یا گزینهٔ حساب‌شدن بازی دوستانه معتبر نیست.',
+    'invalid_objective_filters':'یکی از شرط‌های هدف معتبر نیست؛ شرط را حذف و دوباره اضافه کن.',
+    'invalid_objective_filter_values':'شرط هدف نباید خالی باشد؛ تا ۱۰۰ مقدار با ویرگول جدا کن. برای ابیلیتی true یا false و برای گروه شناسهٔ عددی منفی وارد کن.',
+    'invalid_objective_rewards':'حداکثر ۳۰ جایزه برای هر مأموریت یا اچیومنت مجاز است.',
+    'unknown_objective_reward':'نوع یکی از جوایز معتبر نیست؛ نوع جایزه را دوباره انتخاب کن.',
+    'invalid_objective_reward':'مقدار هر جایزه باید عدد صحیح بین صفر و ۱٬۰۰۰٬۰۰۰ باشد؛ فیلد مقدار را خالی نگذار.',
+    'invalid_duplicate_reward':'سکهٔ جایگزین جایزهٔ تکراری باید عدد صحیح بین صفر و ۱٬۰۰۰٬۰۰۰ باشد.',
+    'reward_item_required':'آیتم جایزه انتخاب نشده؛ کارت، ابیلیتی یا آیتم آواتار را انتخاب کن.',
+    'rare_objective_reward_disabled':'برای جایزهٔ کارت، فرم Normal، Epic یا Legend انتخاب کن؛ کارت Rare فعلاً مجاز نیست.',
+    'invalid_reward_ability':'نوع ابیلیتی کارت جایزه معتبر نیست؛ دوباره انتخاب کن.',
+}
+
+
 def register_mission_admin(api):
     @api.app.route('/missions-admin')
     @api.app.route('/achievements-admin')
@@ -31,4 +56,7 @@ def register_mission_admin(api):
                         'abilities':[{'id':k,'name':v.get('name',k)} for k,v in ABILITY_DEFINITIONS.items()],'rewards':NAMES}
             response=jsonify(**{'program' if request.path=='/api/level-program' else 'catalog':data},assets=board.run(assets));response.headers['Cache-Control']='private, no-store';return response
         except PermissionError:return jsonify(error='توکن مدیریت معتبر لازم است.'),403
-        except (ValueError,TypeError,KeyError) as error:return jsonify(error='هدف، زمان یا جایزه معتبر نیست؛ ورودی‌ها را بررسی کن.' if str(error).isascii() else str(error)),400
+        except (ValueError,TypeError,KeyError) as error:
+            code=str(error)
+            message=VALIDATION_ERRORS.get(code, 'ساختار درخواست کامل نیست؛ پنل را دوباره بارگذاری کن و ورودی‌های خالی را بررسی کن.' if code.isascii() else code)
+            return jsonify(error=message),400

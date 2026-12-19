@@ -181,6 +181,14 @@ def require_auth(f):
                 g.user_id = user["id"]
                 denied=safety_api_response(g.user_id)
                 if denied:return denied
+                # initData is signed but may belong to a Mini App opened before
+                # a newer bot interaction. Use its signed timestamp, not request time.
+                from systems.player_identity import observe as observe_identity
+                try:identity_at=int(dict(parse_qsl(init_data,keep_blank_values=True))['auth_date'])
+                except (KeyError,ValueError,TypeError):identity_at=None
+                if identity_at is not None:
+                    observe_identity(db,user['id'],user.get('username'),user.get('first_name'),
+                                     observed_at=identity_at,source='miniapp')
                 player = db.get_or_create_player(
                     user_id=user["id"],
                     username=user.get("username", ""),

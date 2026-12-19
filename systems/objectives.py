@@ -23,7 +23,11 @@ def ensure_in(conn):
 
 
 def moment(value):
-    value=datetime.fromisoformat(value) if isinstance(value,str) else value
+    if isinstance(value,str):
+        # Browser toISOString() uses Z; Python 3.9 requires an explicit offset.
+        if value.endswith('Z'):value=value[:-1]+'+00:00'
+        try:value=datetime.fromisoformat(value)
+        except ValueError as error:raise ValueError('objective_datetime_invalid') from error
     if not isinstance(value,datetime) or value.tzinfo is None:raise ValueError('objective_timezone_required')
     return value.astimezone(timezone.utc)
 

@@ -62,6 +62,8 @@ def test_read_does_not_change_defaults_economy_or_inventory(game):
     ('quick','page_size',0),('quick','page_size',21),('quick','visual_page_size',51),
     ('quick','visual_enabled',1),('deck','enabled','yes'),('deck','turn_seconds',5.5),
     ('easy','rounds',[]),('easy','rounds',[2]),('easy','rounds',[True]),('easy','rounds',[3,3]),
+    ('easy','random_option_count',0),('easy','random_option_count',101),
+    ('easy','random_option_count',True),('easy','random_option_count',3.5),
 ])
 def test_invalid_mode_fields_do_not_write(game,mode,key,value):
     db,_,_=game;body=settings.read(db);body['modes'][mode][key]=value
