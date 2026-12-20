@@ -119,6 +119,10 @@ def finish(db_path, fight_id, players, names, awards, totals=None):
         report = load_in(conn, fight_id) or {'mode': 'deck', 'players': list(players), 'names': names,
                                           'rounds': [], 'completed': False}
         report['names'] = names
+        row=conn.execute('SELECT payload_json FROM deck_match_snapshots WHERE fight_id=?',(fight_id,)).fetchone()
+        if row:
+            frozen=json.loads(row[0])
+            report['rosters']={uid:value['cards'] for uid,value in frozen['players'].items()}
         backfill_rounds_in(conn, fight_id, report)
         report['awards'] = {str(uid): dict(awards[str(uid)]) for uid in players}
         if totals:

@@ -27,7 +27,7 @@ def controls(user,value):
         indices=list(range(len(data['pool'])))
         if step=='round' and mode=='deck':indices=[i for i in data['deck'] if i not in [h['mine'] for h in data['history']]]
         rows=[[make(('✅ ' if step=='build' and i in data['deck'] else '')+data['pool'][i]['name']+' · '+data['pool'][i]['rarity'].title(),'card_'+str(i))] for i in indices]
-        if step=='build':rows.append([make('تأیید دک · '+str(len(data['deck']))+' از ۳','confirm')])
+        if step=='build':rows.append([make('تأیید دک · '+str(len(data['deck']))+' از ۴','confirm')])
     elif step=='complete':return [[make('🎁 دریافت جایزهٔ سیلور کلیم','gift')],[Button('📖 راهنما',callback_data='bn_help')]]
     elif step in ('reward','already'):return [[Button('🎮 منوی اصلی',callback_data='back_to_main')],[Button('📖 راهنما',callback_data='bn_help')]]
     else:rows=[[make('ادامهٔ آموزش','next')]]

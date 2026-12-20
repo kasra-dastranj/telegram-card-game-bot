@@ -180,6 +180,8 @@ def card_tile(image, card, art, box):
 
 def render_result(model, raw):
     deck = model['mode'] == 'deck'
+    if deck and any(len(player.get('cards',[]))==4 for player in model['players']):
+        return render_four_card_result(model,raw)
     height = 1080 if deck else 1020
     image = canvas(raw, (1200, height))
     panel(image, (25, 25, 1175, 192) if deck else (25, 20, 1175, 155))
@@ -230,7 +232,13 @@ def render_result(model, raw):
 
 
 def render_deck(cards, raw):
-    """A reusable three-slot frame; the deck name/bonuses stay in its caption."""
+    """Four-card preview, retaining the old three-slot frame for legacy reports."""
+    if len(cards)==4:
+        image=canvas(raw,(1600,900))
+        label(image,'TELBATTLE / DECK',(100,26,1400,55),34,'#e2cc99')
+        for index,card in enumerate(cards):card_tile(image,card,card.get('image'),(45+index*390,110,340,650))
+        label(image,'چهار مبارز، سه راند',(100,810,1400,48),32,'#c3d0e4')
+        return encode(image)
     image = canvas(raw, (1200, 760))
     label(image, 'TELBATTLE / DECK', (100, 26, 1000, 55), 34, '#e2cc99')
     for index in range(3):
@@ -238,4 +246,34 @@ def render_deck(cards, raw):
         x = 65 + index * 370
         card_tile(image, card, card.get('image'), (x, 100, 330, 560))
     label(image, 'سه مبارز، یه تیم', (100, 682, 1000, 47), 30, '#c3d0e4')
+    return encode(image)
+
+
+def render_four_card_result(model,raw):
+    image=canvas(raw,(1200,1560))
+    panel(image,(25,25,1175,192))
+    label(image,'DECK / TELBATTLE',(90,40,1020,40),25,'#b0c4de')
+    winner=model.get('winner_name')
+    label(image,('برنده: '+winner) if winner else 'این دست مساوی شد!',(75,82,1050,65),48,'#ffdd8b')
+    label(image,model.get('arena_name','زمین بازی'),(75,145,1050,35),27,'#c2d2e8')
+    for side,player in enumerate(model['players']):
+        start=35+side*600
+        panel(image,(start,203,start+530,263))
+        label(image,player['name'],(start,205,530,53),38,'#8cc9ff' if side==0 else '#ffb28c')
+        for index,card in enumerate(player.get('cards',[])[:4]):
+            x=start+(index%2)*273;y=280+(index//2)*350
+            card_tile(image,card,card.get('image'),(x,y,250,320))
+            round_=card.get('played_round')
+            label(image,'راند '+str(round_) if round_ else 'ذخیره · بازی نشد',(x,y+322,250,25),19,'#c2d2e8')
+        panel(image,(start,1010,start+530,1180))
+        label(image,'امتیاز نهایی',(start+12,1015,506,38),27,'#b8c8df')
+        label(image,str(player.get('score','—')),(start+12,1053,506,75),63)
+        if player.get('equation'):label(image,player['equation'],(start+12,1134,506,40),28)
+        reward=player.get('reward') or {}
+        if reward:
+            panel(image,(start,1360,start+530,1480))
+            label(image,f"XP +{reward.get('xp',0)}  |  Score +{reward.get('score',0)}",(start,1368,530,44),26,'#c5dfb8')
+            if reward.get('hearts_lost'):label(image,f"قلب از دست رفته: {reward['hearts_lost']}",(start,1415,530,38),27,'#ffb4b4')
+    for index,line in enumerate(model.get('round_lines',[])[:3]):label(image,line,(100,1192+index*48,1000,45),29)
+    label(image,'بونس از هر چهار کارت · حساب‌وکتاب کامل در «مشاهده جزئیات»',(70,1505,1060,36),24,'#b5c6dd')
     return encode(image)

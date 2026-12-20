@@ -67,7 +67,7 @@ class DeckHandlersMixin:
         text = f"🗂️ **دک‌های من** ({len(decks)}/{DeckSystem.MAX_DECKS})\n\n"
 
         if not decks:
-            text += "هنوز دکی نداری؛ با سه تا کارت، اولین دکت رو بساز!"
+            text += "هنوز دکی نداری؛ با چهار تا کارت، اولین دکت رو بساز!"
         else:
             for deck in decks:
                 status = "✅" if deck['is_valid'] else "⚠️"
@@ -119,7 +119,7 @@ class DeckHandlersMixin:
             await query.answer('اول بازیت رو تموم کن، بعد دکت رو تغییر بده.', show_alert=True)
             return
         await query.answer()
-        build = {'cards': [deck[f'card_id_{i}'] for i in range(1, 4)], 'edit_id': deck_id,
+        build = {'cards': [deck[f'card_id_{i}'] for i in range(1, 5) if deck.get(f'card_id_{i}')], 'edit_id': deck_id,
                  'name': deck['deck_name'], 'slogan': deck.get('victory_slogan', '')}
         context.user_data['deck_build'] = build
         if action == 'edit':
@@ -174,7 +174,7 @@ class DeckHandlersMixin:
         page = int(parts[4])
 
         build = context.user_data.get('deck_build')
-        if not build or build.get('waiting_name') or build.get('waiting_slogan') or len(build.get('cards', [])) >= 3:
+        if not build or build.get('waiting_name') or build.get('waiting_slogan') or len(build.get('cards', [])) >= 4:
             await query.answer('این مرحله دیگه فعال نیست؛ از منوی دک‌ها ادامه بده.', show_alert=True)
             return
         step = build.get('step', 1)
@@ -209,14 +209,14 @@ class DeckHandlersMixin:
             keyboard.append(nav)
         keyboard.append([InlineKeyboardButton("🔙 دسته‌بندی‌ها", callback_data=f"deck_build_back_step{step}")])
 
-        text = f"🃏 **ساخت دک — کارت {step} از ۳**\n\nکارتی از {RARITY_FA.get(rarity, rarity)} انتخاب کن:"
+        text = f"🃏 **ساخت دک — کارت {step} از ۴**\n\nکارتی از {RARITY_FA.get(rarity, rarity)} انتخاب کن:"
         await self._deck_panel(query, text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
 
     async def deck_build_back_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Return to rarity categories without restarting or rewinding the draft."""
         query = update.callback_query
         build = context.user_data.get('deck_build')
-        if not build or build.get('waiting_name') or len(build.get('cards', [])) >= 3:
+        if not build or build.get('waiting_name') or len(build.get('cards', [])) >= 4:
             await query.answer('این مرحله دیگه فعال نیست؛ از منوی دک‌ها ادامه بده.', show_alert=True)
             return
         await query.answer()
@@ -239,7 +239,7 @@ class DeckHandlersMixin:
 
         card_id = query.data.split("deck_build_pick_")[1]
         build = context.user_data.get('deck_build')
-        if not build or build.get('waiting_name') or build.get('waiting_slogan') or len(build.get('cards', [])) >= 3:
+        if not build or build.get('waiting_name') or build.get('waiting_slogan') or len(build.get('cards', [])) >= 4:
             await query.answer('این مرحله دیگه فعال نیست؛ از منوی دک‌ها ادامه بده.', show_alert=True)
             return
         picked = build.get('cards', [])
@@ -257,9 +257,9 @@ class DeckHandlersMixin:
         card = self.db.get_card_by_id_for_player(card_id, user_id) or self.db.get_card_by_id(card_id)
         card_name = card.name if card else card_id
 
-        if len(picked) == 3 and build.get('edit_id'):
+        if len(picked) == 4 and build.get('edit_id'):
             await self._finalize_deck_creation(user_id, context, build['name'], self._deck_reply(query))
-        elif len(picked) < 3:
+        elif len(picked) < 4:
             # انتخاب کارت بعدی
             await self._send_deck_build_category_keyboard(query, user_id, step=len(picked) + 1,
                                                           selected_names=[
@@ -267,14 +267,14 @@ class DeckHandlersMixin:
                                                               for c in picked
                                                           ])
         else:
-            # ۳ کارت انتخاب شد — درخواست نام
+            # ۴ کارت انتخاب شد — درخواست نام
             names = []
             for cid in picked:
                 c = self.db.get_card_by_id_for_player(cid, user_id) or self.db.get_card_by_id(cid)
                 names.append(c.name if c else cid)
 
             text = (
-                f"✅ **سه کارت انتخاب شدند:**\n\n"
+                f"✅ **چهار کارت انتخاب شدند:**\n\n"
                 + "\n".join(f"• {n}" for n in names) +
                 "\n\n📝 **نام دک را وارد کنید** (حداکثر ۲۰ کاراکتر)\n"
                 f"یا روی «بدون نام» بزنید:"
@@ -343,8 +343,8 @@ class DeckHandlersMixin:
         build = context.user_data.get('deck_build', {})
         card_ids = build.get('cards', [])
 
-        if len(card_ids) != 3:
-            await reply_fn("❌ خطا: باید دقیقاً ۳ کارت انتخاب شده باشد.", parse_mode='Markdown')
+        if len(card_ids) != 4:
+            await reply_fn("❌ خطا: باید دقیقاً ۴ کارت انتخاب شده باشد.", parse_mode='Markdown')
             return
 
         deck_system = DeckSystem(self.db)
@@ -388,7 +388,7 @@ class DeckHandlersMixin:
             selected_text = "انتخاب‌شده‌ها: " + " · ".join(selected_names) + "\n\n"
 
         text = (
-            f"🃏 **ساخت دک — کارت {step} از ۳**\n\n"
+            f"🃏 **ساخت دک — کارت {step} از ۴**\n\n"
             f"{selected_text}"
             f"دستهٔ کارتت رو انتخاب کن:"
         )

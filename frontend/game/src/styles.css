@@ -499,7 +499,7 @@ body[data-app-screen="battle"] .battle-screen > * { flex-shrink: 0; }
 .deck-panel header small { color: var(--green); }
 .deck-panel header > strong { color: var(--gold); font: 900 21px "Segoe UI", sans-serif; }
 .deck-panel > p { margin: 10px 0; color: var(--muted); font-size: 11px; line-height: 1.7; }
-.deck-card-strip { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; margin-top: 11px; }
+.deck-card-strip { display: grid; grid-template-columns: repeat(2,1fr); gap: 7px; margin-top: 11px; }
 .deck-card-strip span { position: relative; min-height: 128px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: #102320 center top/cover no-repeat; }
 .deck-card-strip span::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent,rgba(1,7,9,.95)); }
 .deck-card-strip b { position: absolute; z-index: 1; right: 7px; bottom: 7px; left: 7px; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }

@@ -1346,6 +1346,8 @@ class BattleHandlersMixin:
         import json as _json
         import sqlite3 as _sq
 
+        from systems.deck_runtime import freeze
+        frozen_deck = freeze(self.db, self.modes, fight_id)
         result = self.battle3.resolve_deck_cards(ch_card, op_card, arena_id, self._battle_arena_snapshot(fight_id))
         round_winner = result["winner"]
         if round_winner == "challenger":
@@ -1361,6 +1363,14 @@ class BattleHandlersMixin:
         arena_info = self._arena_runtime_for_fight(fight_id, arena_id, "deck")
         conn = _sq.connect(self.db.db_path)
         cursor = conn.cursor()
+        conn.execute('BEGIN IMMEDIATE')
+        live=cursor.execute('SELECT current_round,status FROM battle_states WHERE fight_id=?',(fight_id,)).fetchone()
+        if not live or live!=(current_round,f'round_{current_round}'):
+            conn.close()
+            return
+        if not conn.execute('INSERT OR IGNORE INTO deck_round_results VALUES(?,?)',(fight_id,current_round)).rowcount:
+            conn.close()
+            return
         cursor.execute(
             """INSERT INTO round_history
                (fight_id, round_number, challenger_stat, opponent_stat,
@@ -1397,12 +1407,12 @@ class BattleHandlersMixin:
             from systems.deck_scoring import frozen_in as deck_scoring_in
             scoring=deck_scoring_in(conn,"fight:"+fight_id);round_points=scoring["round_win"]
             deck_state = self.db.get_battle_deck_state(fight_id)
-            ch_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("challenger_deck_cards", []), user_id=ch_id,rules=scoring
-            )
-            op_synergy = self.modes.calculate_deck_synergy(
-                deck_state.get("opponent_deck_cards", []), user_id=op_id,rules=scoring
-            )
+            if frozen_deck:
+                ch_synergy=frozen_deck['players'][str(ch_id)]['synergy']
+                op_synergy=frozen_deck['players'][str(op_id)]['synergy']
+            else:
+                ch_synergy = self.modes.calculate_deck_synergy(deck_state.get("challenger_deck_cards", []),user_id=ch_id,rules=scoring)
+                op_synergy = self.modes.calculate_deck_synergy(deck_state.get("opponent_deck_cards", []),user_id=op_id,rules=scoring)
             ch_points = ch_rounds_won * round_points + ch_synergy["score"]
             op_points = op_rounds_won * round_points + op_synergy["score"]
             cursor.execute(
@@ -1680,6 +1690,24 @@ class BattleHandlersMixin:
     def _other_round_role(self, role: str) -> str:
         return "opponent" if role == "challenger" else "challenger"
 
+    def _sync_deck_choices(self, context, fight_id):
+        if self._fight_arena_mode(fight_id) != 'deck':return
+        if not callable(getattr(self.db,'get_battle_deck_state',None)):return
+        from systems.deck_runtime import choices
+        state=self.db.get_battle_deck_state(fight_id)
+        if len(state.get('challenger_deck_cards',[]))!=4:return
+        fight=self.db.get_fight_by_id(fight_id)
+        if not fight:return
+        saved=choices(self.db,fight_id,state['current_round'])
+        for role,user in [('challenger',fight.challenger_id),('opponent',fight.opponent_id)]:
+            key=f'r3_{fight_id}_{role}_card'
+            if user in saved:context.bot_data[key]=saved[user]
+            else:context.bot_data.pop(key,None)
+        first='opponent' if state['current_round']==2 else 'challenger'
+        first_user=fight.opponent_id if first=='opponent' else fight.challenger_id
+        context.bot_data[f'r3_{fight_id}_expected_role']=('both' if state['current_round']==3 else
+            self._other_round_role(first) if first_user in saved else first)
+
     async def _send_round_card_selection_panel(
         self, context, fight_id: str,
         challenger_id: int, opponent_id: int,
@@ -1690,6 +1718,10 @@ class BattleHandlersMixin:
     ):
         """Send the group picker for the player whose turn it is."""
         deck_state = self.db.get_battle_deck_state(fight_id)
+        self._sync_deck_choices(context, fight_id)
+        if self._fight_arena_mode(fight_id)=='deck' and isinstance(getattr(self.db,'db_path',None),str):
+            from systems.deck_runtime import freeze
+            freeze(self.db,self.modes,fight_id)
         ch_wins = deck_state.get("challenger_rounds_won", 0)
         op_wins = deck_state.get("opponent_rounds_won", 0)
         context.bot_data[f"r3_{fight_id}_phase"] = "card_selection"
@@ -1702,8 +1734,6 @@ class BattleHandlersMixin:
         }
         final_deck_round = (
             round_num == 3
-            and len(challenger_remaining_card_ids) == 1
-            and len(opponent_remaining_card_ids) == 1
             and self._fight_arena_mode(fight_id) == "deck"
         )
 
@@ -1725,6 +1755,10 @@ class BattleHandlersMixin:
         expected_name = ch_name if expected_role == "challenger" else op_name
         context.bot_data[f"r3_{fight_id}_expected_role"] = expected_role
 
+        if final_deck_round:
+            expected_role='both'
+            context.bot_data[f"r3_{fight_id}_expected_role"]='both'
+
         color = "🔵" if expected_role == "challenger" else "🔴"
         keyboard = [[InlineKeyboardButton(
                 f"{color} {expected_name}",
@@ -1733,22 +1767,19 @@ class BattleHandlersMixin:
                 ),
             )]]
 
+        if self._fight_arena_mode(fight_id)=='deck':
+            row=[]
+            for role,user,name in [('challenger',challenger_id,ch_name),('opponent',opponent_id,op_name)]:
+                available=not selected[role] and (final_deck_round or role==expected_role)
+                status='انتخاب شد' if selected[role] else 'نوبتته' if available else 'نوبتت نیست'
+                kwargs={'switch_inline_query_current_chat':f'r3pick {fight_id} {self._inline_user_token(user)}'} if available else {'callback_data':'noop'}
+                row.append(InlineKeyboardButton(f'{name} · {status}',**kwargs))
+            keyboard=[row]
+
         ch_last = challenger_played_cards[-1] if challenger_played_cards else None
         op_last = opponent_played_cards[-1] if opponent_played_cards else None
         ch_status = "انتخاب شد" if selected["challenger"] else f"{len(challenger_remaining_card_ids)} کارت"
         op_status = "انتخاب شد" if selected["opponent"] else f"{len(opponent_remaining_card_ids)} کارت"
-        if final_deck_round:
-            for role in ("challenger", "opponent"):
-                if not selected[role]:
-                    continue
-                card_id = context.bot_data[f"r3_{fight_id}_{role}_card"]
-                user_id = challenger_id if role == "challenger" else opponent_id
-                card = self.db.get_card_by_id_for_player(card_id, user_id) or self.db.get_card_by_id(card_id)
-                if role == "challenger":
-                    ch_status = self._deck_card_label(card) if card else card_id
-                else:
-                    op_status = self._deck_card_label(card) if card else card_id
-
         lines = [
             self._deck_status_header(fight_id, arena_id, round_num, ch_wins, op_wins),
         ]
@@ -1791,6 +1822,9 @@ class BattleHandlersMixin:
             )
             if context.job_queue:
                 turn_seconds=mode_value(self.db,'fight:'+fight_id,'deck','turn_seconds')
+                if isinstance(getattr(self.db,'db_path',None),str):
+                    from systems.deck_runtime import open_window
+                    turn_seconds=max(1,open_window(self.db,fight_id,round_num,expected_role,turn_seconds))
                 if turn_seconds>DECK_TURN_TIMEOUT_SECONDS:
                     # Longer configured turns must outlive the legacy 15-minute fight lease.
                     self.db.update_fight(fight_id,expires_at=(datetime.now()+timedelta(seconds=max(900,turn_seconds+120))).isoformat())
@@ -1820,6 +1854,7 @@ class BattleHandlersMixin:
             return
 
         conn = _sq.connect(self.db.db_path)
+        conn.execute('BEGIN IMMEDIATE')
         cursor = conn.cursor()
         cursor.execute(
             """SELECT challenger_id, opponent_id, current_round,
@@ -1831,6 +1866,24 @@ class BattleHandlersMixin:
         if not row or row[2] != data["round"] or row[6] == "completed":
             conn.close()
             return
+        if expected_role=='both':
+            from systems.deck_runtime import choices
+            picked=choices(self.db,fight_id,row[2])
+            missing=[uid for uid in row[:2] if uid not in picked]
+            if not missing:
+                conn.close()
+                return
+            if len(missing)==2:
+                cursor.execute("UPDATE battle_states SET status='completed' WHERE fight_id=? AND status!='completed'",(fight_id,))
+                changed=cursor.rowcount
+                conn.commit();conn.close()
+                if changed:
+                    fight=self.db.get_fight_by_id(fight_id)
+                    if fight:
+                        await self._upsert_deck_status_message(context,fight_id,fight.chat_id,'⏳ هیچ‌کدام در مهلت راند آخر انتخاب نکردید؛ بازی بدون پاداش لغو شد.')
+                    self.db.delete_fight(fight_id)
+                return
+            expected_role='challenger' if missing[0]==row[0] else 'opponent'
         cursor.execute(
             "UPDATE battle_states SET status='completed' WHERE fight_id=? AND status!='completed'",
             (fight_id,),
@@ -1954,6 +2007,10 @@ class BattleHandlersMixin:
         return f"pvpd|{fight_id}|{self._inline_user_token(user_id)}|{deck_id}"
 
     def _parse_inline_card_result_id(self, result_id: str) -> Optional[tuple]:
+        raw=(result_id or "").split("|")
+        if len(raw)==2 and raw[0]=='r3c':
+            from systems.deck_runtime import load_pick
+            return load_pick(self.db,raw[1])
         parts = (result_id or "").split("|", 3)
         if len(parts) == 4 and parts[0] == "r3c":
             target_user_id = self._parse_inline_user_token(parts[2])
@@ -1965,6 +2022,10 @@ class BattleHandlersMixin:
         return None
 
     def _parse_inline_confirm_callback_data(self, data: str) -> Optional[tuple]:
+        raw=(data or "").split("|")
+        if len(raw)==2 and raw[0]=='r3i':
+            from systems.deck_runtime import load_pick
+            return load_pick(self.db,raw[1])
         parts = (data or "").split("|", 3)
         if len(parts) != 4 or parts[0] != "r3i":
             return None
@@ -2001,9 +2062,16 @@ class BattleHandlersMixin:
         return f"{ATTR_NAMES_FA.get(dom, dom)} · {effect_text}".strip(" ·")
 
     async def _record_round_card_selection(
-        self, context, fight_id: str, user_id: int, card_id: str
+        self, context, fight_id: str, user_id: int, card_id: str, expected_round=None
     ) -> tuple:
         """Validate and store one player's round card selection."""
+        if self._fight_arena_mode(fight_id)=='deck':
+            from systems.deck_runtime import record
+            try:role=record(self.db,fight_id,user_id,card_id,expected_round)
+            except ValueError as error:return False,None,str(error)
+            context.bot_data[f'r3_{fight_id}_{role}_card']=card_id
+            card=self.db.get_card_by_id_for_player(card_id,user_id) or self.db.get_card_by_id(card_id)
+            return True,card,role
         import json as _json
         import sqlite3 as _sq
 
@@ -2060,14 +2128,16 @@ class BattleHandlersMixin:
     async def _after_round_card_selected(
         self, context, fight_id: str, user_id: int, role: str, card
     ):
-        """Show a final Deck fallback pick immediately, then continue the round."""
-        media_key = f"r3_{fight_id}_{role}_media_sent"
-        if not context.bot_data.get(media_key) and self._fight_arena_mode(fight_id) == "deck":
-            deck_state = self.db.get_battle_deck_state(fight_id)
-            if deck_state.get("current_round") == 3:
-                await self._send_selected_round_card_media(context, fight_id, user_id, card)
-                context.bot_data[media_key] = True
-        await self._advance_round_card_turn_or_start_effects(context, fight_id)
+        """Advance a recorded choice; final Deck artwork waits for both players."""
+        import asyncio
+        locks=context.bot_data.setdefault('_deck_advance_locks',{})
+        record=locks.setdefault(fight_id,{'lock':asyncio.Lock(),'count':0});record['count']+=1
+        try:
+            async with record['lock']:
+                await self._advance_round_card_turn_or_start_effects(context, fight_id)
+        finally:
+            record['count']-=1
+            if not record['count']:locks.pop(fight_id,None)
 
     async def _send_round_effect_prompt(
         self, context, fight_id: str, user_id: int, role: str, card
@@ -2239,6 +2309,7 @@ class BattleHandlersMixin:
         import json as _json
         import sqlite3 as _sq
 
+        self._sync_deck_choices(context,fight_id)
         ch_card_id = context.bot_data.get(f"r3_{fight_id}_challenger_card")
         op_card_id = context.bot_data.get(f"r3_{fight_id}_opponent_card")
 
@@ -2608,7 +2679,7 @@ class BattleHandlersMixin:
             results.append(InlineQueryResultArticle(
                 id="no_valid_decks",
                 title="دک کامل نداری",
-                description="اول در PV یک دک ۳ کارته بساز",
+                description="اول در PV یک دک ۴ کارته بساز",
                 input_message_content=InputTextMessageContent("⚠️ دک کامل نداری.")
             ))
             await query.answer(results, cache_time=0, is_personal=True)
@@ -2727,8 +2798,12 @@ class BattleHandlersMixin:
             await query.answer(results, cache_time=0, is_personal=True)
             return
 
+        self._sync_deck_choices(context,fight_id)
+        if self._fight_arena_mode(fight_id)=='deck' and context.bot_data.get(f'r3_{fight_id}_{role}_card'):
+            await query.answer([],cache_time=0,is_personal=True)
+            return
         expected_role = context.bot_data.get(f"r3_{fight_id}_expected_role")
-        if expected_role in ("challenger", "opponent") and role != expected_role:
+        if (round_num!=3 or self._fight_arena_mode(fight_id)!="deck") and expected_role in ("challenger", "opponent") and role != expected_role:
             results.append(InlineQueryResultArticle(
                 id="not_your_turn",
                 title="هنوز نوبت تو نیست",
@@ -2741,10 +2816,9 @@ class BattleHandlersMixin:
         generic_message = f"🎴 انتخاب کارت {player_name} ثبت شد."
         final_deck_pick = (
             round_num == 3
-            and len(remaining) == 1
             and self._fight_arena_mode(fight_id) == "deck"
         )
-        hide_single_remaining_card = len(remaining) == 1 and not final_deck_pick
+        hide_single_remaining_card = final_deck_pick or len(remaining) == 1
 
         for card_id in remaining:
             card = (
@@ -2755,18 +2829,26 @@ class BattleHandlersMixin:
                 continue
 
             result_id = self._inline_card_result_id(fight_id, user_id, card_id)
+            confirm_id = self._inline_confirm_callback_data(fight_id,user_id,card_id)
+            if (self._fight_arena_mode(fight_id)=='deck'
+                    and callable(getattr(self.db,'get_battle_deck_state',None))
+                    and len(self.db.get_battle_deck_state(fight_id).get('challenger_deck_cards',[]))==4):
+                from systems.deck_runtime import pick_token
+                token=pick_token(self.db,fight_id,user_id,card_id,round_num)
+                result_id='r3c|'+token
+                confirm_id='r3i|'+token
             description = self._round_card_description(card, arena_id)
             caption = f"🎴 {card_label(card)}\nراوند {round_num} انتخاب شد."
             confirm_markup = InlineKeyboardMarkup([[
                 InlineKeyboardButton(
                     "✅",
-                    callback_data=self._inline_confirm_callback_data(fight_id, user_id, card_id),
+                    callback_data=confirm_id,
                 )
             ]])
             media_key = f"r3_{fight_id}_{user_id}_{card_id}_inline_media"
             # A visible final-round article is already a reveal even when no
             # cached sticker/photo is available; do not reveal it a second time.
-            context.bot_data[media_key] = final_deck_pick
+            context.bot_data[media_key] = False
             if final_deck_pick:
                 context.bot_data.pop(
                     f"r3_{fight_id}_{user_id}_{card_id}_explicit_confirm", None
@@ -2777,7 +2859,7 @@ class BattleHandlersMixin:
             if hide_single_remaining_card:
                 context.bot_data[
                     f"r3_{fight_id}_{user_id}_{card_id}_explicit_confirm"
-                ] = True
+                ] = not final_deck_pick
                 results.append(InlineQueryResultArticle(
                     id=result_id,
                     title=card_label(card),
@@ -2891,7 +2973,7 @@ class BattleHandlersMixin:
         parsed = self._parse_inline_card_result_id(chosen.result_id)
         if not parsed:
             return
-        fight_id, target_user_id, card_id = parsed
+        fight_id, target_user_id, card_id = parsed[:3]
         user_id = chosen.from_user.id
         if target_user_id is not None and user_id != target_user_id:
             logger.info(
@@ -2910,7 +2992,7 @@ class BattleHandlersMixin:
             )
             return
         ok, card, info = await self._record_round_card_selection(
-            context, fight_id, user_id, card_id
+            context, fight_id, user_id, card_id, **({'expected_round':parsed[3]} if len(parsed)>3 else {})
         )
         if not ok:
             logger.info(f"Ignored inline card selection: {info}")
@@ -3013,14 +3095,14 @@ class BattleHandlersMixin:
             await query.answer("❌ انتخاب نامعتبر است.", show_alert=True)
             return
 
-        fight_id, target_user_id, card_id = parsed
+        fight_id, target_user_id, card_id = parsed[:3]
         user_id = query.from_user.id
         if user_id != target_user_id:
             await query.answer("❌ این کارت مال تو نیست.", show_alert=True)
             return
 
         ok, card, info = await self._record_round_card_selection(
-            context, fight_id, user_id, card_id
+            context, fight_id, user_id, card_id, **({'expected_round':parsed[3]} if len(parsed)>3 else {})
         )
         if not ok:
             await query.answer(f"❌ {info}", show_alert=True)

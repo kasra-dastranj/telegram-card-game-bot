@@ -19,7 +19,7 @@ function render(){
  html+='</div>';
  if(mode==='deck'){
   html+='<h3>قوانین امتیاز دک</h3><p class="muted">فقط برای بازی‌های جدید؛ هر مقدار را می‌توانی صفر کنی. پیش‌نمایش دک از قواعد فعلی استفاده می‌کند و بازیِ شروع‌شده قواعد ثبت‌شدهٔ خودش را نگه می‌دارد.</p><div class="grid">';
-  for(const [key,label] of Object.entries({round_win:'برد هر راند',trait:'هر تریت مشترک بین هر سه کارت',collection:'هر مجموعهٔ مشترک بین هر سه کارت',same_type:'سه کارت هم‌نوع',different_types:'سه نوع متفاوت',normal:'سه نورمال',epic:'سه اپیک',legend:'سه لجند',rare:'سه ریر',each_rare:'بونس هر کارت ریر'}))html+=field('deck_scoring.'+key,label);
+  for(const [key,label] of Object.entries({round_win:'برد هر راند',trait:'هر تریت مشترک بین هر چهار کارت',collection:'هر مجموعهٔ مشترک بین هر چهار کارت',same_type:'چهار کارت هم‌نوع',different_types:'چهار نوع متفاوت',normal:'چهار نورمال',epic:'چهار اپیک',legend:'چهار لجند',rare:'چهار ریر',each_rare:'بونس هر کارت ریر'}))html+=field('deck_scoring.'+key,label);
   html+='</div>';
  }
  if(mode==='quick')html+='<h3>انتخاب کارت</h3>'+field(base+'.page_size',labels.page_size)+field(base+'.visual_enabled','انتخاب تصویری فعال باشد','checkbox')+field(base+'.visual_page_size',labels.visual_page_size);

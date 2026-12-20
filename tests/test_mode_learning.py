@@ -34,7 +34,7 @@ def reach(bot,mode):
 def complete(bot,mode):
     v=reach(bot,mode)
     if mode=='deck':
-        for action in ('card_0','card_1','card_2','confirm','next','next'):v=advance(bot,v,action)
+        for action in ('card_0','card_1','card_2','card_3','confirm','next','next'):v=advance(bot,v,action)
     for index in range(3):
         v=advance(bot,v,'card_'+str(index));assert s.phase(v)=='round_result'
         v=advance(bot,v,'next')
@@ -102,11 +102,11 @@ def test_reward_retries_are_atomic_and_early_claim_or_forged_token_fails(game):
     with pytest.raises(ValueError):s.claim_reward(bot.db,202,v['token'])
 
 
-def test_deck_has_three_unique_choices_non_reusable_cards_and_frozen_scoring(game):
+def test_deck_has_four_unique_choices_non_reusable_cards_and_frozen_scoring(game):
     bot,_,_=game;v=reach(bot,'deck')
     with pytest.raises(ValueError):advance(bot,v,'confirm')
-    for i in range(3):v=advance(bot,v,'card_'+str(i))
-    with pytest.raises(ValueError):advance(bot,v,'card_3')
+    for i in range(4):v=advance(bot,v,'card_'+str(i))
+    with pytest.raises(ValueError):advance(bot,v,'card_4')
     v=advance(bot,v,'confirm');frozen=copy.deepcopy(v['data']['rules'])
     with sqlite3.connect(bot.db.db_path) as c:
         changed={k:0 for k in frozen};c.execute('INSERT INTO foundation_settings VALUES(?,?)',('deck-scoring:v1',json.dumps(changed)))
@@ -179,7 +179,7 @@ def test_actual_guard_flow_wrong_choices_exit_and_restart(game):
     press('next')
     with pytest.raises(ApplicationHandlerStop):asyncio.run(ui.guard(bot,event('بتل مبارزه'),context))
     press('easy');assert s.phase(learning.state(bot.db,101))=='mode'
-    press('deck');press('normal');press('card_0');press('card_1');press('card_2');press('confirm')
+    press('deck');press('normal');press('card_0');press('card_1');press('card_2');press('card_3');press('confirm')
     press('next');press('next')
     for i in range(3):
         press('card_'+str(i));press('next')

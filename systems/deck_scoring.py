@@ -35,5 +35,5 @@ def read(db,key=None):
 
 
 def summary(rules):
-    return (f"قوانین فعلی امتیاز دک: برد هر راند {rules['round_win']}، هر تریت مشترک بین هر سه کارت {rules['trait']}، هر مجموعهٔ مشترک {rules['collection']}، سه کارت هم‌نوع {rules['same_type']}، سه نوع متفاوت {rules['different_types']}. "
-            f"سه نورمال {rules['normal']}، سه اپیک {rules['epic']}، سه لجند {rules['legend']}، سه Rare {rules['rare']}؛ هر Rare جداگانه {rules['each_rare']} امتیاز. مقدار صفر یعنی آن بونس خاموش است. مجموع بونس سقف ثابت ندارد.")
+    return (f"قوانین فعلی امتیاز دک: برد هر راند {rules['round_win']}، هر تریت مشترک بین هر چهار کارت {rules['trait']}، هر مجموعهٔ مشترک {rules['collection']}، چهار کارت هم‌نوع {rules['same_type']}، چهار نوع متفاوت {rules['different_types']}. "
+            f"چهار نورمال {rules['normal']}، چهار اپیک {rules['epic']}، چهار لجند {rules['legend']}، چهار Rare {rules['rare']}؛ هر Rare جداگانه {rules['each_rare']} امتیاز. مقدار صفر یعنی آن بونس خاموش است. مجموع بونس سقف ثابت ندارد.")

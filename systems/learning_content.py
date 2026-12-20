@@ -57,11 +57,13 @@ def read(db):
     from systems.mode_learning_content import entries
     present={item['id'] for item in result['entries']}
     result['entries'] += [item for item in entries() if item['id'] not in present]
+    from systems.mode_learning_content import refresh_stock
+    refresh_stock(result['entries'])
     # Refresh the exact obsolete stock paragraph, preserving authored text/media.
-    from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT
+    from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT, THREE_CARD_DECK_BONUS_TEXT, upgrade_deck_guide
     for item in result['entries']:
         if item['id'] == 'deck':
-            item['text'] = item['text'].replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT)
+            item['text'] = upgrade_deck_guide(item['text']).replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT).replace(THREE_CARD_DECK_BONUS_TEXT,DECK_BONUS_TEXT)
             from systems.deck_scoring import read as scoring_read,defaults as scoring_defaults,summary
             rules=scoring_read(db)
             if rules!=scoring_defaults():

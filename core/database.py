@@ -414,6 +414,7 @@ class DatabaseManager:
         # ==================== Migration: اضافه کردن ستون‌های جدید به جداول قدیمی ====================
         
         migrations = [
+            ('player_decks', 'card_id_4', 'TEXT'),
             ('player_cards', 'usage_count', 'INTEGER DEFAULT 0'),
             ('player_cards', 'is_favorite', 'INTEGER DEFAULT 0'),
             ('player_cards', 'rarity_override', 'TEXT'),
@@ -457,6 +458,9 @@ class DatabaseManager:
             except sqlite3.OperationalError:
                 pass  # ستون قبلاً وجود دارد
 
+        cursor.execute('UPDATE player_decks SET is_valid=0 WHERE card_id_4 IS NULL')
+        from systems.deck_runtime import ensure_in as ensure_deck_runtime
+        ensure_deck_runtime(conn)
         # Arena Registry is additive: legacy arena_id columns remain available
         # during the rollout while new matches can persist an immutable snapshot.
         from systems.arena_registry import ensure_arena_registry_schema
@@ -2337,7 +2341,7 @@ class DatabaseManager:
 
     def create_deck(self, player_id: int, deck_name: str,
                     card_id_1: str, card_id_2: str, card_id_3: str,
-                    victory_slogan: str = None) -> str:
+                    victory_slogan: str = None, *, card_id_4: str = None) -> str:
         """ایجاد دک جدید — deck_id جدید برمی‌گرداند"""
         deck_id = str(uuid.uuid4())[:8]
         now = datetime.now().isoformat()
@@ -2354,10 +2358,11 @@ class DatabaseManager:
                     raise ValueError('deck_capacity_exceeded')
             cursor.execute('''
                 INSERT INTO player_decks
-                    (deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3,
+                    (deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3, card_id_4,
                      is_valid, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-            ''', (deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3, now, now))
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3, card_id_4,
+                  int(card_id_4 is not None), now, now))
             if victory_slogan is not None:
                 from systems.deck_presentation import save_in
                 save_in(conn, deck_id, victory_slogan)
@@ -2372,7 +2377,7 @@ class DatabaseManager:
         cursor = conn.cursor()
         try:
             cursor.execute('''
-                SELECT deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3,
+                SELECT deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3, card_id_4,
                        is_valid, created_at, updated_at
                 FROM player_decks
                 WHERE player_id = ?
@@ -2380,7 +2385,7 @@ class DatabaseManager:
             ''', (player_id,))
             rows = cursor.fetchall()
             cols = ['deck_id', 'player_id', 'deck_name', 'card_id_1', 'card_id_2',
-                    'card_id_3', 'is_valid', 'created_at', 'updated_at']
+                    'card_id_3', 'card_id_4', 'is_valid', 'created_at', 'updated_at']
             from systems.deck_presentation import read_in
             return [dict(zip(cols, r), **read_in(conn, r[0])) for r in rows]
         finally:
@@ -2392,14 +2397,14 @@ class DatabaseManager:
         cursor = conn.cursor()
         try:
             cursor.execute('''
-                SELECT deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3,
+                SELECT deck_id, player_id, deck_name, card_id_1, card_id_2, card_id_3, card_id_4,
                        is_valid, created_at, updated_at
                 FROM player_decks WHERE deck_id = ?
             ''', (deck_id,))
             row = cursor.fetchone()
             if row:
                 cols = ['deck_id', 'player_id', 'deck_name', 'card_id_1', 'card_id_2',
-                        'card_id_3', 'is_valid', 'created_at', 'updated_at']
+                        'card_id_3', 'card_id_4', 'is_valid', 'created_at', 'updated_at']
                 from systems.deck_presentation import read_in
                 return dict(zip(cols, row), **read_in(conn, deck_id))
             return None
@@ -2409,7 +2414,7 @@ class DatabaseManager:
     def update_deck(self, deck_id: str, deck_name: str = None,
                     card_id_1: str = None, card_id_2: str = None,
                     card_id_3: str = None, is_valid: int = None,
-                    victory_slogan: str = None) -> bool:
+                    victory_slogan: str = None, *, card_id_4: str = None) -> bool:
         """آپدیت فیلدهای غیر-None یک دک"""
         updates = []
         values = []
@@ -2428,6 +2433,9 @@ class DatabaseManager:
         if is_valid is not None:
             updates.append('is_valid = ?')
             values.append(is_valid)
+        if card_id_4 is not None:
+            updates.append('card_id_4 = ?')
+            values.append(card_id_4)
         if not updates and victory_slogan is None:
             return False
         updates.append('updated_at = ?')

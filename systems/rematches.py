@@ -70,8 +70,8 @@ def create(modes, kind, key, user_id, clicked_chat_id):
             raise ValueError('یک دک معتبر لازم داری؛ در پیوی دکت را بساز یا اصلاح کن.')
         if kind == 'deck' and variant == 'random':
             from systems.shared_foundation import eligible_cards
-            if len(eligible_cards(modes.db, modes.db.get_player_cards(user_id), 'deck')) < 3:
-                raise ValueError('Deck Random حداقل سه کارت مجاز می‌خواهد؛ اول از پیوی کارت بگیر.')
+            if len(eligible_cards(modes.db, modes.db.get_player_cards(user_id), 'deck')) < 4:
+                raise ValueError('Deck Random حداقل چهار کارت مجاز می‌خواهد؛ اول از پیوی کارت بگیر.')
         target = next((uid for uid in players if uid != user_id), None)
         if kind != 'easy' and target is None:
             raise ValueError('حریف این بازی مشخص نیست؛ چالش تازه بساز.')

@@ -601,7 +601,7 @@ export const api = {
   async createDeck(name: string, cardIds: string[]): Promise<DeckData> {
     if (demoMode) {
       const cards = cardIds.map((id) => demoCards.find((card) => card.card_id === id)).filter(Boolean) as CardData[];
-      const deck: DeckData = { deck_id: `demo-deck-${Date.now()}`, deck_name: name || `دک ${demoDecks.length + 1}`, is_valid: cards.length === 3, total_points: cards.reduce((sum, card) => sum + (card.rarity === "legend" ? 3 : card.rarity === "normal" ? 1 : 2), 0), synergy: { score: 0, reasons: [] }, cards };
+      const deck: DeckData = { deck_id: `demo-deck-${Date.now()}`, deck_name: name || `دک ${demoDecks.length + 1}`, is_valid: cards.length === 4, total_points: cards.reduce((sum, card) => sum + (card.rarity === "legend" ? 3 : card.rarity === "normal" ? 1 : 2), 0), synergy: { score: 0, reasons: [] }, cards };
       demoDecks = [...demoDecks, deck];
       return deck;
     }

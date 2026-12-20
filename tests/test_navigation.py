@@ -187,7 +187,7 @@ def test_easy_rematch_requires_fresh_ready_and_keeps_round_count(scene):
 def test_deck_rematch_keeps_random_variant_after_fight_cleanup(scene):
     bot, _, _, _ = scene
     from core.models import Card, CardRarity
-    for cid in ('extra1', 'extra2'):
+    for cid in ('extra1', 'extra2', 'extra3'):
         bot.db.add_card(Card(cid, cid, CardRarity.NORMAL, 50, 50, 50, 50, []))
         for uid in (1, 2):
             bot.db.add_card_to_player(uid, cid)

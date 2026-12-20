@@ -184,12 +184,12 @@ class GameModeHandlersMixin:
                 await query.answer(str(error), show_alert=True)
                 return
             if mode == 'deck' and variant == 'normal' and not DeckSystem(self.db).get_valid_decks(query.from_user.id):
-                await query.edit_message_text('برای Deck Normal یک دک معتبر سه‌کارتی لازم داری؛ در پیوی دکت را بساز یا Random را انتخاب کن.',
+                await query.edit_message_text('برای Deck Normal یک دک معتبر چهارکارتی لازم داری؛ در پیوی دکت را بساز یا Random را انتخاب کن.',
                     reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🗂 ساخت دک در پیوی', url=private_link(context, 'nav_decks'))],
                         [InlineKeyboardButton('🎲 انتخاب Random', callback_data='gm_variant_deck_random')]]))
                 return
-            if mode == 'deck' and variant == 'random' and len(eligible_cards(self.db, self.db.get_player_cards(query.from_user.id), 'deck')) < 3:
-                await query.edit_message_text('Deck Random حداقل سه کارت مجاز و متفاوت می‌خواهد؛ از پیوی کارت بگیر.',
+            if mode == 'deck' and variant == 'random' and len(eligible_cards(self.db, self.db.get_player_cards(query.from_user.id), 'deck')) < 4:
+                await query.edit_message_text('Deck Random حداقل چهار کارت مجاز و متفاوت می‌خواهد؛ از پیوی کارت بگیر.',
                     reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🎁 کارت‌های من و دریافت کارت', url=private_link(context))]]))
                 return
             request = self.modes.create_group_challenge(
@@ -235,12 +235,12 @@ class GameModeHandlersMixin:
             return
 
         if mode == 'deck' and variant == 'normal' and not DeckSystem(self.db).get_valid_decks(query.from_user.id):
-            await query.edit_message_text('برای بازی با دک خودت، یک دک معتبر سه‌کارتی بساز یا دک قبلی را اصلاح کن.',
+            await query.edit_message_text('برای بازی با دک خودت، یک دک معتبر چهارکارتی بساز یا دک قبلی را اصلاح کن.',
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🗂 مدیریت دک‌ها', callback_data='deck_menu')],
                     [InlineKeyboardButton('🎲 انتخاب Random', callback_data='gm_variant_deck_random')]]))
             return
-        if mode == 'deck' and variant == 'random' and len(eligible_cards(self.db, self.db.get_player_cards(query.from_user.id), 'deck')) < 3:
-            await query.edit_message_text('Deck Random حداقل سه کارت مجاز و متفاوت می‌خواهد؛ اول کارت بگیر.',
+        if mode == 'deck' and variant == 'random' and len(eligible_cards(self.db, self.db.get_player_cards(query.from_user.id), 'deck')) < 4:
+            await query.edit_message_text('Deck Random حداقل چهار کارت مجاز و متفاوت می‌خواهد؛ اول کارت بگیر.',
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🎁 دریافت کارت', callback_data='daily_claim')]]))
             return
         keyboard = [[
@@ -325,7 +325,7 @@ class GameModeHandlersMixin:
                 continue
             if mode == "deck" and variant == "normal" and not deck_system.get_valid_decks(user_id):
                 continue
-            if mode == "deck" and variant == "random" and len(self.db.get_player_cards(user_id)) < 3:
+            if mode == "deck" and variant == "random" and len(self.db.get_player_cards(user_id)) < 4:
                 continue
             try:
                 request = self.modes.create_inline_private_challenge(user_id, mode, variant)
@@ -361,7 +361,7 @@ class GameModeHandlersMixin:
                 InlineQueryResultArticle(
                     id="game-deck-required",
                     title="دک یا کارت کافی نداری",
-                    description="برای Normal یک دک کامل و برای Random سه کارت لازم است",
+                    description="برای Normal یک دک کامل و برای Random چهار کارت لازم است",
                     input_message_content=InputTextMessageContent(
                         "⚠️ برای این حالت باید ابتدا کارت‌ها و دک خودت را کامل کنی."
                     ),
@@ -407,10 +407,10 @@ class GameModeHandlersMixin:
             if request["variant"] == "normal":
                 deck_system = DeckSystem(self.db)
                 if any(not deck_system.get_valid_decks(user_id) for user_id in player_ids):
-                    await query.answer("هر دو بازیکن باید یک دک کامل سه‌کارته داشته باشند.", show_alert=True)
+                    await query.answer("هر دو بازیکن باید یک دک کامل چهارکارته داشته باشند.", show_alert=True)
                     return
-            elif any(len(self.db.get_player_cards(user_id)) < 3 for user_id in player_ids):
-                await query.answer("هر دو بازیکن برای Random Deck حداقل سه کارت لازم دارند.", show_alert=True)
+            elif any(len(self.db.get_player_cards(user_id)) < 4 for user_id in player_ids):
+                await query.answer("هر دو بازیکن برای Random Deck حداقل چهار کارت لازم دارند.", show_alert=True)
                 return
 
         inline_message_id = query.inline_message_id
@@ -1011,7 +1011,7 @@ class GameModeHandlersMixin:
                 await self._edit_request_panel(
                     context,
                     request,
-                    "⚠️ یکی از بازیکنان دک کامل ندارد؛ ابتدا در پیوی یک دک سه‌کارته بسازید.",
+                    "⚠️ یکی از بازیکنان دک کامل ندارد؛ ابتدا در پیوی یک دک چهارکارته بسازید.",
                 )
                 self.db.delete_fight(fight_id)
                 return
@@ -1044,16 +1044,16 @@ class GameModeHandlersMixin:
 
         ch_cards = eligible_cards(self.db, self.db.get_player_cards(ch_id), "deck")
         op_cards = eligible_cards(self.db, self.db.get_player_cards(op_id), "deck")
-        if len(ch_cards) < 3 or len(op_cards) < 3:
+        if len(ch_cards) < 4 or len(op_cards) < 4:
             await self._edit_request_panel(
                 context,
                 request,
-                "⚠️ برای Random Deck هر بازیکن حداقل سه کارت لازم دارد.",
+                "⚠️ برای Random Deck هر بازیکن حداقل چهار کارت لازم دارد.",
             )
             self.db.delete_fight(fight_id)
             return
-        ch_ids = [card.card_id for card in random.sample(ch_cards, 3)]
-        op_ids = [card.card_id for card in random.sample(op_cards, 3)]
+        ch_ids = [card.card_id for card in random.sample(ch_cards, 4)]
+        op_ids = [card.card_id for card in random.sample(op_cards, 4)]
         self.db.update_fight(fight_id, challenger_card_id=ch_ids[0], opponent_card_id=op_ids[0])
         conn = self.modes._connect()
         conn.execute(
@@ -1072,6 +1072,8 @@ class GameModeHandlersMixin:
         self.db.update_battle_deck_state(fight_id, "challenger", ch_ids, selected=True)
         self.db.update_battle_deck_state(fight_id, "opponent", op_ids, selected=True)
         self.db.init_battle_deck_cards(fight_id, ch_ids, op_ids)
+        from systems.deck_runtime import freeze
+        freeze(self.db, self.modes, fight_id)
         fight = self.db.get_fight_by_id(fight_id)
         await self._init_3round_battle(context, fight_id, fight)
 

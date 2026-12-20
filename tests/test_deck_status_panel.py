@@ -192,7 +192,7 @@ def test_deck_final_card_is_not_auto_selected_and_requires_manual_confirmation()
 
     assert "r3_fight-1_challenger_card" not in context.bot_data
     assert "r3_fight-1_opponent_card" not in context.bot_data
-    assert context.bot_data["r3_fight-1_expected_role"] == "challenger"
+    assert context.bot_data["r3_fight-1_expected_role"] == "both"
     status_text = handler._upsert_deck_status_message.await_args.args[3]
     markup = handler._upsert_deck_status_message.await_args.args[4]
     assert "کارت آخر را انتخاب کنید" not in status_text
@@ -209,7 +209,7 @@ def test_deck_final_card_is_not_auto_selected_and_requires_manual_confirmation()
         )
     )
     assert "Blue Last" not in handler._upsert_deck_status_message.await_args.args[3]
-    assert context.bot_data['r3_fight-1_expected_role'] == 'opponent'
+    assert context.bot_data['r3_fight-1_expected_role'] == 'both'
 
 
 def test_deck_result_explains_different_forms_of_the_same_character(tmp_path):
@@ -273,7 +273,7 @@ def test_deck_result_explains_different_forms_of_the_same_character(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["deck", "three_round"])
-def test_final_inline_pick_reveals_immediately_only_in_deck(tmp_path, mode):
+def test_final_inline_pick_is_hidden_for_deck_and_three_round(tmp_path, mode):
     db_path = tmp_path / "deck-final-pick.sqlite"
     conn = sqlite3.connect(db_path)
     conn.execute(
@@ -331,12 +331,6 @@ def test_final_inline_pick_reveals_immediately_only_in_deck(tmp_path, mode):
 
     results = inline_query.answer.await_args.args[0]
     assert len(results) == 1
-    if mode == "deck":
-        assert isinstance(results[0], InlineQueryResultCachedSticker)
-        handler._get_inline_card_sticker_file_id.assert_awaited_once()
-        assert context.bot_data["r3_final123_1_secret-blue_inline_media"] is True
-        assert "r3_final123_1_secret-blue_explicit_confirm" not in context.bot_data
-        return
     assert isinstance(results[0], InlineQueryResultArticle)
     assert results[0].title == "Final Secret"
     assert "Final Secret" not in results[0].input_message_content.message_text
@@ -347,10 +341,10 @@ def test_final_inline_pick_reveals_immediately_only_in_deck(tmp_path, mode):
     ] is False
     assert context.bot_data[
         "r3_final123_1_secret-blue_explicit_confirm"
-    ] is True
+    ] is (mode != "deck")
 
 
-def test_deck_final_text_fallback_names_card_without_delayed_reveal(tmp_path):
+def test_deck_final_text_fallback_hides_card_until_both_commit(tmp_path):
     db_path = tmp_path / "deck-final-text.sqlite"
     with sqlite3.connect(db_path) as conn:
         conn.execute("""CREATE TABLE battle_states (
@@ -381,9 +375,9 @@ def test_deck_final_text_fallback_names_card_without_delayed_reveal(tmp_path):
 
     result = inline_query.answer.await_args.args[0][0]
     assert isinstance(result, InlineQueryResultArticle)
-    assert "Final Card" in result.input_message_content.message_text
-    assert context.bot_data["r3_final123_1_secret-blue_inline_media"] is True
-    assert "r3_final123_1_secret-blue_explicit_confirm" not in context.bot_data
+    assert "Final Card" not in result.input_message_content.message_text
+    assert context.bot_data["r3_final123_1_secret-blue_inline_media"] is False
+    assert context.bot_data["r3_final123_1_secret-blue_explicit_confirm"] is False
 
 
 def test_deck_final_visible_inline_pick_records_without_extra_confirmation():
@@ -411,7 +405,7 @@ def test_deck_final_visible_inline_pick_records_without_extra_confirmation():
 
 
 @pytest.mark.parametrize("already_visible", [False, True])
-def test_final_deck_fallback_reveals_each_confirmed_card_immediately(already_visible):
+def test_final_deck_fallback_does_not_reveal_before_both_choices(already_visible):
     handler = BattleHandlersMixin()
     handler._fight_arena_mode = Mock(return_value="deck")
     handler.db = SimpleNamespace(
@@ -425,13 +419,8 @@ def test_final_deck_fallback_reveals_each_confirmed_card_immediately(already_vis
 
     asyncio.run(handler._after_round_card_selected(context, "final123", 1, "challenger", card))
 
-    if already_visible:
-        handler._send_selected_round_card_media.assert_not_awaited()
-    else:
-        handler._send_selected_round_card_media.assert_awaited_once_with(
-            context, "final123", 1, card
-        )
-    assert context.bot_data[media_key] is True
+    handler._send_selected_round_card_media.assert_not_awaited()
+    assert bool(context.bot_data.get(media_key)) is already_visible
     handler._advance_round_card_turn_or_start_effects.assert_awaited_once_with(context, "final123")
 
 

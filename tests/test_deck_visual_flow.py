@@ -33,7 +33,7 @@ def flow(tmp_path, monkeypatch):
         Image.new('RGB', (90, 130), {'a':'red', 'b':'green', 'c':'blue', 'd':'orange'}[cid]).save(path)
         variant = bot.db.get_card_variant(cid, 'normal')
         bot.db.save_card_variant(cid, 'normal', dict(variant, image_path=str(path)))
-        bot.modes.set_card_metadata(cid, series='تسترها' if cid in 'abc' else 'متفاوت')
+        bot.modes.set_card_metadata(cid, series='تسترها')
     routes = []
     bot.setup_handlers(SimpleNamespace(add_handler=lambda handler, group=0: routes.append(handler) if group==0 else None))
     context = SimpleNamespace(user_data={}, bot_data={}, bot=SimpleNamespace(send_photo=AsyncMock(), send_message=AsyncMock()))
@@ -60,7 +60,7 @@ def flow(tmp_path, monkeypatch):
 def create(flow):
     bot, context, click, text, renderer = flow
     click('deck_create')
-    for cid in 'abc':
+    for cid in 'abcd':
         click('deck_build_pick_' + cid)
     text('تیم MH [1]')
     assert context.user_data['deck_build']['waiting_slogan']
@@ -79,9 +79,9 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     picture = context.bot.send_photo.await_args.kwargs
     assert picture['chat_id'] == 1
     assert 'تیم MH [1]' in picture['caption'] and '+7' in picture['caption']
-    assert 'سه کارت از \u2068تسترها\u2069' in picture['caption']
-    assert Image.open(BytesIO(picture['photo'].getvalue())).size == (1200, 760)
-    assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'C']
+    assert 'چهار کارت از \u2068تسترها\u2069' in picture['caption']
+    assert Image.open(BytesIO(picture['photo'].getvalue())).size == (1600, 900)
+    assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'C', 'D']
     assert all(item['image'] for item in renderer.call_args.args[0])
     # Real callback routing from a photo uses edit_caption, including back/category.
     query = click('deck_edit_' + deck_id, photo=True)
@@ -89,12 +89,12 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     query.edit_message_text.assert_not_awaited()
     click('deck_build_cat_normal_1', photo=True)
     click('deck_build_back_step1', photo=True)
-    for cid in 'abd':
+    for cid in 'abdc':
         click('deck_build_pick_' + cid, photo=True)
     assert bot.db.count_player_decks(1) == 1
     assert bot.db.get_deck_by_id(deck_id)['card_id_3'] == 'd'
-    assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'D']
-    assert '+6' in context.bot.send_photo.await_args.kwargs['caption']
+    assert [item['name'] for item in renderer.call_args.args[0]] == ['A', 'B', 'D', 'C']
+    assert '+7' in context.bot.send_photo.await_args.kwargs['caption']
     click('deck_rename_' + deck_id, photo=True)
     text('تیم جدید')
     assert 'تیم جدید' in context.bot.send_photo.await_args.kwargs['caption']
@@ -116,7 +116,7 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
 def test_invalid_slogan_retries_cancel_stale_buttons_and_owner_checks(flow):
     bot, context, click, text, _ = flow
     click('deck_create')
-    for cid in 'abc':
+    for cid in 'abcd':
         click('deck_build_pick_' + cid)
     text('x' * 21).reply_text.assert_awaited_once()
     assert context.user_data['deck_build']['waiting_name']
@@ -151,6 +151,8 @@ def test_legacy_deck_metadata_atomic_validation_cleanup_and_ownership(flow):
     deck_id = bot.db.create_deck(1, 'قدیمی', 'a', 'b', 'c')
     decks = DeckSystem(bot.db)
     assert not bot.db.get_deck_by_id(deck_id).get('victory_slogan')
+    assert not decks.get_valid_decks(1)
+    assert decks.update_deck(1, deck_id, card_ids=list('abcd'))[0]
     assert decks.get_valid_decks(1)[0]['deck_id'] == deck_id
     assert decks.update_deck(1, deck_id, victory_slogan='ما \u202e بردیم')[0]
     assert bot.db.get_deck_by_id(deck_id)['victory_slogan'] == 'ما بردیم'
@@ -221,7 +223,7 @@ def test_miniapp_deck_updates_preserve_optional_slogan_and_enforce_ownership(flo
     monkeypatch.setitem(miniapp.app.config, 'DEBUG', True)
     client = miniapp.app.test_client()
     headers = {'X-Debug-User-Id': '1'}
-    result = client.post('/api/v1/decks', json={'card_ids': list('abc'), 'name': 'API Deck', 'victory_slogan': 'ما بردیم!'}, headers=headers)
+    result = client.post('/api/v1/decks', json={'card_ids': list('abcd'), 'name': 'API Deck', 'victory_slogan': 'ما بردیم!'}, headers=headers)
     assert result.status_code == 201
     deck_id = result.get_json()['data']['deck_id']
     result = client.put('/api/v1/decks/' + deck_id, json={'name': 'API 2'}, headers=headers)
