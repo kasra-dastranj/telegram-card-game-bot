@@ -128,7 +128,49 @@ def test_easy_questions_are_distinct_signed_and_share_tie_ranks(game):
     assert [e['rank'] for e in entries]==[1,1,1] and [e['points'] for e in entries]==[3,3,3]
     v=advance(bot,v,'next');v=advance(bot,v,'card_0')
     assert all(e['hidden_value']<=0 for e in v['data']['history'][1]['entries'])
-    assert 'IQ' in ui.extra(v)
+    result=ui.extra(v)
+    assert 'IQ' in result  # The question is public, its evaluation is private.
+    assert 'IQ:' not in result and 'hidden_value' not in result
+    assert 'رتبه 1' in result and '+3 امتیاز' in result
+
+
+def test_easy_result_templates_never_receive_hidden_components_and_are_editable(game):
+    bot,context,_=game
+    v=reach(bot,'easy');v=advance(bot,v,'card_0')
+    # A unique sentinel in the saved evaluation must never reach the display.
+    for row in v['data']['history'][0]['entries']:
+        row['hidden_value']=918273
+        row['components']={'iq':918273,'speed':718293}
+    assert '918273' not in ui.extra(v) and '718293' not in ui.extra(v)
+    catalog=content.read(bot.db)
+    row=next(i for i in catalog['entries'] if i['id']=='mode-easy-template-result_row')
+    row['text']='CHOICE: {player} / {card} / {rank} / {points}'
+    question=next(i for i in catalog['entries'] if i['id']=='mode-easy-template-question_fast')
+    question['text']='Who is the fastest?'
+    content.save(bot.db,catalog)
+    asyncio.run(ui.render(bot,context,101,v))
+    text=context.bot.send_message.await_args.kwargs['text']
+    assert 'Who is the fastest?' in text and 'CHOICE:' in text
+    assert '918273' not in text and '718293' not in text
+    assert ' / 1 / 3' in text
+
+
+def test_saved_stock_easy_explanations_refresh_without_losing_custom_copy(game):
+    bot,_,_=game
+    from systems.mode_learning_content import LEGACY_EASY_TEXTS,STEPS
+    saved=content.read(bot.db)
+    saved['entries']=[i for i in saved['entries'] if not i['id'].startswith('mode-easy-template-')]
+    for item in saved['entries']:
+        phase=item['id'].removeprefix('mode-easy-')
+        if phase in LEGACY_EASY_TEXTS:item['text']=LEGACY_EASY_TEXTS[phase]
+        if item['id']=='mode-easy-ready':item['text']='My own Ready message'
+    with sqlite3.connect(bot.db.db_path) as c:
+        c.execute('INSERT INTO learning_catalog VALUES(1,1,?)',(json.dumps(saved),))
+    migrated={i['id']:i for i in content.read(bot.db)['entries']}
+    assert migrated['mode-easy-round_result']['text']==STEPS['easy']['round_result'][1]
+    assert migrated['mode-easy-summary']['text']==STEPS['easy']['summary'][1]
+    assert migrated['mode-easy-ready']['text']=='My own Ready message'
+    assert 'mode-easy-template-result_row' in migrated
 
 
 def test_missing_inventory_uses_virtual_cards_and_new_course_cannot_replace_active_one(game):
