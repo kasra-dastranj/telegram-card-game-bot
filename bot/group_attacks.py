@@ -184,9 +184,10 @@ async def handle(bot,update,context):
     from bot.battle_visual_delivery import limited_cache
     buckets=limited_cache(context,'_attack_clicks',256)
     recent=[t for t in buckets.get(user,[]) if time.monotonic()-t<10]
-    if len(recent)>=10:
+    playing=query.data.startswith(('ga_join:','ga_card:','ga_ability:','ga_stat:','ga_page:'))
+    if len(recent)>=10 and not playing:
         await query.answer('یه لحظه صبر کن، بعد دوباره بزن.');return
-    buckets[user]=recent+[time.monotonic()]
+    if not playing:buckets[user]=recent+[time.monotonic()]
     try:
         parts=query.data.split(':');action,event_id=parts[:2]
         event=engine(bot).get(event_id)
@@ -201,7 +202,10 @@ async def handle(bot,update,context):
         if action=='ga_status':return await query.answer('این نبرد قبلاً انتخاب شده یا تموم شده.',show_alert=True)
         if action=='ga_report':
             if query.message.chat_id!=event['chat_id'] or not await member(context,event,user):raise ValueError('attack_not_found')
-            await context.bot.send_message(chat_id=user,text=details_text(event,user),parse_mode=None)
+            from bot.detail_delivery import send_once
+            # This shared group button opens a different private report for each
+            # participant, so it remains available to the other participants.
+            await send_once(bot,update,context,lambda:context.bot.send_message(chat_id=user,text=details_text(event,user),parse_mode=None),personal=True)
             return await query.answer('جزئیات حسابت رو توی پیوی فرستادم.')
         if query.message.chat_id!=user:raise ValueError('attack_choice_locked')
         if action=='ga_detail':

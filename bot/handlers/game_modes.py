@@ -993,7 +993,8 @@ class GameModeHandlersMixin:
                     if reward.get("hearts_lost"):
                         parts.append(f"-{reward['hearts_lost']} ❤️")
                     lines.append("🎁 " + " · ".join(f"\u2066{part}\u2069" for part in parts) if parts else "🎁 بدون پاداش")
-            await context.bot.send_message(chat_id=query.from_user.id, text="\n".join(lines))
+            from bot.detail_delivery import send_once
+            await send_once(self,update,context,lambda:context.bot.send_message(chat_id=query.from_user.id, text="\n".join(lines)))
 
     # -------------------- Deck Mode --------------------
 

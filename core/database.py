@@ -461,6 +461,8 @@ class DatabaseManager:
         cursor.execute('UPDATE player_decks SET is_valid=0 WHERE card_id_4 IS NULL')
         from systems.deck_runtime import ensure_in as ensure_deck_runtime
         ensure_deck_runtime(conn)
+        cursor.execute('''CREATE TABLE IF NOT EXISTS bot_detail_deliveries(
+            scope TEXT PRIMARY KEY,token TEXT NOT NULL,state TEXT NOT NULL,changed REAL NOT NULL)''')
         # Arena Registry is additive: legacy arena_id columns remain available
         # during the rollout while new matches can persist an immutable snapshot.
         from systems.arena_registry import ensure_arena_registry_schema

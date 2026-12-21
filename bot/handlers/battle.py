@@ -1663,7 +1663,8 @@ class BattleHandlersMixin:
             return
         await query.answer()
         try:
-            await context.bot.send_message(chat_id=query.from_user.id, text=detail_text(report))
+            from bot.detail_delivery import send_once
+            await send_once(self,update,context,lambda:context.bot.send_message(chat_id=query.from_user.id, text=detail_text(report)))
         except Exception as exc:
             logger.warning('Could not send private Deck report for %s: %s', fight_id, exc)
 
