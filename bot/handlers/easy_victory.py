@@ -27,12 +27,26 @@ def details_parts(report, db, limit=4000):
     """Keep the report readable within Telegram's UTF-16 text limit."""
     from bot.card_reward_presentation import text_chunks
     from systems.easy_questions import ranking_key
+    from systems.progression_match_rewards import shared_ranks
     def units(value):
         return sum(2 if ord(character) > 0xFFFF else 1 for character in value)
     parts = []
     current = '📋 جزئیات Easy Mode'
-    players = [int(user_id) for user_id in report.get('scores', {})]
+    scores = report.get('scores', {})
+    players = [int(user_id) for user_id in scores]
     rank_names = {1: '🥇 اول', 2: '🥈 دوم', 3: '🥉 سوم'}
+    if scores:
+        ranks = shared_ranks(scores)
+        current += '\n\n🏆 رتبه‌بندی نهایی'
+        for user_id in sorted(scores, key=scores.get, reverse=True):
+            rank = ranks[user_id]
+            place = rank_names.get(rank, f'رتبهٔ {rank}')
+            name = isolate(db.get_or_create_player(int(user_id)).first_name)
+            line = f'{place} · {name}'
+            if units(current) + units(line) + 1 > limit:
+                parts.append(current)
+                current = '🏆 ادامهٔ رتبه‌بندی نهایی'
+            current += '\n' + line
     for played in report.get('round_history', []):
         question = played.get('question', {}).get('text', '')
         heading = f"🎯 راند {played['round']}: {question}"
