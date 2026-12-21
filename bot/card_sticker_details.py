@@ -32,11 +32,13 @@ def button(card):
 
 def details(card):
     """Keep the mixed-direction name on the button. Let Telegram wrap one RTL paragraph."""
+    from systems.game_mode_system import QUICK_CARD_TYPE_LABELS, normalize_quick_card_type
+    card_type = QUICK_CARD_TYPE_LABELS.get(normalize_quick_card_type(card.card_type), 'نامشخص')
     # Nonbreaking spaces keep each number with its label on narrow screens.
     return (
         f'آمار پایهٔ کارت {ALERT_FORMS[card.rarity.value]} — '
         f'قدرت\u00a0{card.power}، سرعت\u00a0{card.speed}، '
-        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}'
+        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}\nنوع کارت: {card_type}'
     ).translate(PERSIAN_DIGITS)
 
 

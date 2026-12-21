@@ -89,20 +89,20 @@ def test_telegram_limits_bidi_and_rare_form(scene):
     assert button(card) is None
 
 
-@pytest.mark.parametrize('rarity,form', [
-    (CardRarity.NORMAL, 'نرمال'), (CardRarity.EPIC, 'اپیک'),
-    (CardRarity.LEGEND, 'لجند'), (CardRarity.RARE, 'ریر'),
+@pytest.mark.parametrize('rarity,form,card_type,type_label', [
+    (CardRarity.NORMAL, 'نرمال', 'POWER_TYPE', 'قدرتی'), (CardRarity.EPIC, 'اپیک', 'SPEED_TYPE', 'سرعتی'),
+    (CardRarity.LEGEND, 'لجند', 'IQ_TYPE', 'هوشی'), (CardRarity.RARE, 'ریر', 'POPULARITY_TYPE', 'محبوبیتی'),
 ])
-def test_mobile_alert_is_one_persian_paragraph_regardless_of_name(rarity, form):
-    card = Card('cj', 'Cj', rarity, 5, 5, 4, 6, [])
+def test_mobile_alert_shows_fixed_card_type_regardless_of_name_or_stats(rarity, form, card_type, type_label):
+    card = Card('cj', 'Cj', rarity, 5, 5, 4, 6, [], card_type=card_type)
     assert button(card).inline_keyboard[0][0].callback_data == f'card_stats:{rarity.value}:cj'
     assert details(card) == (
-        f'آمار پایهٔ کارت {form} — قدرت\u00a0۵، سرعت\u00a0۵، هوش\u00a0۴، محبوبیت\u00a0۶'
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۵، سرعت\u00a0۵، هوش\u00a0۴، محبوبیت\u00a0۶\nنوع کارت: {type_label}'
     )
     card.name = 'شخصیت\n\u2068MH\u2069' * 40
     card.power, card.speed, card.iq, card.popularity = 100, 98, 97, 100
     assert details(card) == (
-        f'آمار پایهٔ کارت {form} — قدرت\u00a0۱۰۰، سرعت\u00a0۹۸، هوش\u00a0۹۷، محبوبیت\u00a0۱۰۰'
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۱۰۰، سرعت\u00a0۹۸، هوش\u00a0۹۷، محبوبیت\u00a0۱۰۰\nنوع کارت: {type_label}'
     )
 
 
