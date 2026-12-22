@@ -227,7 +227,7 @@ class CustomCards:
                 previous=conn.execute('SELECT active FROM custom_grants WHERE card_id=? AND user_id=?',(card,user)).fetchone()
                 conn.execute('INSERT INTO custom_grants VALUES(?,?,1,?,?,?) ON CONFLICT(card_id,user_id) DO UPDATE SET active=1,order_id=excluded.order_id,actor=excluded.actor,updated_at=excluded.updated_at',(card,user,data['order_id'],actor,now()))
                 if not previous or not previous[0]:
-                    queue_in(conn,user,card)
+                    queue_in(conn,user,card,compact=str(actor).startswith('easter:'))
                     notification_users.append(user)
             return {'card_id':card,'users':users,'notification_users':notification_users}
         if action=='revoke':

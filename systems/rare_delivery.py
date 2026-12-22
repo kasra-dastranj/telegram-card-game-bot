@@ -25,7 +25,10 @@ def issue_in(conn, user, card, operation, source, *, encounter=None):
     conn.execute('INSERT INTO rare_card_instances VALUES(?,?,?,?,?,?)',
                  (card, serial, user, operation, source, datetime.now(timezone.utc).isoformat()))
     CardInventorySystem.grant_in(conn, user, card, 'rare')
-    queue_rare_in(conn, user, card, serial)
+    if source=='easter_egg':
+        queue_rare_in(conn, user, card, serial, compact=True)
+    else:
+        queue_rare_in(conn, user, card, serial)
     return serial
 
 

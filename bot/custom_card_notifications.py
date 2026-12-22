@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 def text(payload):
     rare = payload.get('delivery_kind') == 'rare'
     label=payload['name']+(' #'+str(payload['serial']) if rare else '')
+    if payload.get('compact_reward'):
+        return '🎴 1 کارت '+isolate(label+' ('+payload['rarity'].title()+')')+' به موجودیت اضافه شد!'
     lines = ['🎉 مبارکت باشه! یه کارت Rare به موجودیت اضافه شد.' if rare else '🎉 مبارکت باشه! کارت شخصی‌سازی‌شده‌ت آماده‌ست.', '',
              '🎴 '+isolate(label)+' '+isolate('('+payload['rarity'].title()+')'), '',
              '📊 آمار کارت:']
