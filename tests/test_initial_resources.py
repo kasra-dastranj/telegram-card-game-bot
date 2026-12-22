@@ -8,6 +8,7 @@ import pytest
 
 from core.database import DatabaseManager
 from systems.game_mode_system import ABILITY_DEFINITIONS, GameModeSystem
+from systems.player_identity import TELEGRAM_SYSTEM_IDS
 from systems import initial_resources as resources
 from tests.test_onboarding import scene as onboarding_scene
 from tests.test_learning import game
@@ -99,6 +100,21 @@ def test_unregistered_identity_cannot_receive_or_reserve_a_gift(database):
     assert not resources.grant(database,True)['ok']
     database.get_or_create_player(101)
     assert resources.grant(database,101)['ok']
+
+
+def test_legacy_system_sender_rows_never_receive_starter_resources(database):
+    with sqlite3.connect(database.db_path) as conn:
+        conn.executemany("INSERT INTO players(user_id,created_at,coins) VALUES(?,'2026-01-01',25)",
+                         [(uid,) for uid in TELEGRAM_SYSTEM_IDS])
+    database.get_or_create_player(101)
+    assert resources.grant_all(database)==1
+    assert resources.grant_all(database)==0
+    for uid in TELEGRAM_SYSTEM_IDS:
+        assert not resources.grant(database,uid)['ok']
+        assert balances(database,uid)==(25,{})
+    with sqlite3.connect(database.db_path) as conn:
+        assert conn.execute('SELECT user_id FROM reward_ledger WHERE operation_id=?',
+                            (resources.OPERATION,)).fetchall()==[(101,)]
 
 
 def test_old_player_with_a_completed_card_pack_receives_resources_without_more_character_cards(game):
