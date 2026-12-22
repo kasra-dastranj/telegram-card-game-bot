@@ -118,6 +118,10 @@ def test_rare_supply_and_all_rewards_rollback_together(custom):
     assert rare_delivery.catalog(db)[0]['issued'] == 1
     with sqlite3.connect(db.db_path) as conn:
         assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == before_coins + 12345
+        notice = json.loads(conn.execute("SELECT value_json FROM foundation_settings WHERE key LIKE 'rare-card-notice:1:rare:%'").fetchone()[0])
+        from bot.custom_card_notifications import text
+        assert '#1' in text(notice['payload']) and 'به موجودیت اضافه شد!' in text(notice['payload'])
+        assert 'آمار کارت' not in text(notice['payload'])
 
 
 @pytest.mark.parametrize('v2', [False, True])
@@ -273,23 +277,63 @@ def test_response_delivery_replies_to_sender_and_retry_never_reawards(custom):
     eggs.save(db, 'admin', None, None, rule(responses=[{'text': 'تبریک', 'media_id': media_id}]))
     message = NS(message_id=10, text='پیو HESOYAM', reply_text=AsyncMock(), reply_to_message=NS(from_user=NS(id=2)))
     update = NS(message=message, effective_user=NS(id=1, is_bot=False), effective_chat=NS(id=-100, type='supergroup'))
-    context = NS(user_data={}, bot=NS(send_message=AsyncMock(), send_photo=AsyncMock(side_effect=RuntimeError('offline'))))
+    context = NS(user_data={}, bot=NS(send_message=AsyncMock(), send_sticker=AsyncMock(), send_photo=AsyncMock(side_effect=RuntimeError('offline'))))
     assert asyncio.run(delivery.handle(NS(db=db), update, context))
     assert CardInventorySystem(db).counts(1, 'official')['epic'] == 1
     assert 'epic' not in CardInventorySystem(db).counts(2, 'official')
+    assert context.bot.send_message.await_count == 2  # Private receipt survives a failed group photo.
     with sqlite3.connect(db.db_path) as conn:
         event_id, state = conn.execute('SELECT event_id,delivery_json FROM easter_events').fetchone()
         state = json.loads(state); state['next_attempt'] = 0
         conn.execute('UPDATE easter_events SET delivery_json=?', (json.dumps(state),))
     context.bot.send_photo.side_effect = None
     asyncio.run(delivery.drain(NS(db=db), context))
-    assert context.bot.send_message.await_count == 1
+    assert context.bot.send_message.await_count == 2
+    first, second = context.bot.send_message.await_args_list
+    assert first.kwargs['chat_id'] == -100 and first.kwargs['text'] == 'تبریک'
+    assert second.kwargs['chat_id'] == 1 and 'به موجودیت اضافه شد!' in second.kwargs['text']
     assert context.bot.send_photo.await_args.kwargs['reply_to_message_id'] == 10
     assert context.bot.send_photo.await_args.kwargs['chat_id'] == -100
     assert asyncio.run(delivery.handle(NS(db=db), update, context))
     assert count(db, 'easter_events') == 1
     assert CardInventorySystem(db).counts(1, 'official')['epic'] == 1
     assert eggs.claim_delivery(db, event_id) is None
+
+
+def test_reward_receipts_and_stickers_are_private_and_resume_after_text_failure(custom, monkeypatch):
+    db = custom[0]
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("UPDATE foundation_settings SET value_json='true' WHERE key='progression_v2_enabled'")
+    db.set_card_variant_media_file_id('official', 'epic', 'epic-sticker', 'sticker')
+    monkeypatch.setattr('systems.item_presentation.sticker', lambda db, item: (b'ability', 'ability.webp'))
+    eggs.save(db, 'admin', None, None, rule(responses=[{'text': 'رمز فعال شد!'}], rewards=[
+        {'kind': 'coins', 'quantity': 200}, {'kind': 'silver_claim', 'quantity': 1},
+        {'kind': 'ability', 'ability_key': 'reveal_opponent', 'quantity': 5},
+        {'kind': 'card', 'card_id': 'official', 'rarity': 'epic', 'quantity': 1}]))
+    sent = []
+    async def send_message(**kwargs):
+        if kwargs['text'] == '1 سیلور کلیم به موجودیت اضافه شد!' and not any(x == 'retry' for x in sent):
+            sent.append('retry')
+            raise RuntimeError('offline')
+        sent.append(kwargs)
+    context = NS(bot=NS(send_message=AsyncMock(side_effect=send_message), send_sticker=AsyncMock()), bot_data={})
+    result = fire(db)
+    event = eggs.claim_delivery(db, result['event_id'])
+    asyncio.run(delivery.deliver(NS(db=db), context, event))
+    assert context.bot.send_sticker.await_count == 1
+    with sqlite3.connect(db.db_path) as conn:
+        state = json.loads(conn.execute('SELECT delivery_json FROM easter_events').fetchone()[0])
+        state['next_attempt'] = 0
+        conn.execute('UPDATE easter_events SET delivery_json=?', (json.dumps(state),))
+    asyncio.run(delivery.drain(NS(db=db), context))
+    assert [entry['text'] for entry in sent if entry != 'retry' and entry['chat_id'] == -100] == ['رمز فعال شد!']
+    private = [entry['text'] for entry in sent if entry != 'retry' and entry['chat_id'] == 1]
+    assert private[:2] == ['200 سکه به موجودیت اضافه شد! 💰', '1 سیلور کلیم به موجودیت اضافه شد!']
+    assert private[2].startswith('5 ابیلیتی کارت ') and private[3].startswith('1 کارت ')
+    assert len(private) == 4 and context.bot.send_sticker.await_count == 3
+    assert all(call.kwargs['chat_id'] == 1 for call in context.bot.send_sticker.await_args_list)
+    assert CardInventorySystem(db).counts(1, 'official')['epic'] == 1
+    assert eggs.claim_delivery(db, result['event_id']) is None
 
 
 def test_full_admin_authority_required_when_arena_has_separate_token(custom, monkeypatch):

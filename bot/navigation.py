@@ -8,6 +8,8 @@ from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup as Mar
 
 from bot.game_help import catalog, mode_guide
 
+MISSION_ACTIONS = ('ماموریت', 'مأموریت', 'ماموریت ها', 'مأموریت ها')
+
 
 async def open_text_menu(query, text, **kwargs):
     """Open a text menu from a photo or update the current text menu."""
@@ -113,6 +115,7 @@ async def home(bot, update, context):
         entry=miniapp_button(bot)
         if entry:rows.insert(0,[entry])
         rows.append([Button('🎭 ظاهر و برد', callback_data='style_menu')])
+        rows.append([Button('🎯 مأموریت‌ها', callback_data='v2_missions')])
         rows.append([Button('🎁 دعوت دوستان', callback_data='referral_menu')])
     if active_location(bot.db, update.effective_user.id):
         rows.insert(0, [Button('▶️ ادامهٔ بازی فعال', callback_data='bn_resume')])
@@ -147,6 +150,13 @@ async def text(bot, update, context):
         await bot.claim_command(update, context)
     elif action == 'شاپ':
         await bot.shop_command(update, context)
+    elif action in MISSION_ACTIONS:
+        if update.effective_chat.type == 'private':
+            from bot.handlers.progression import show_menu
+            await show_menu(bot, update, context, 'missions')
+        else:
+            await update.effective_message.reply_text('🎯 مأموریت‌هایت را در پیوی ببین.',
+                reply_markup=Markup([[Button('مأموریت‌ها', url=private_link(context, 'nav_missions'))]]))
     elif action == 'راهنما':
         await guide(bot, update, context)
     elif not action:
@@ -253,12 +263,15 @@ async def resume(bot, update, context):
         if isinstance(group_panel, dict):
             group_panel = group_panel.get('message_id')
         link = message_link(location.get('origin_chat_id'), group_panel) or link
-        if panel:
+        group_deck = location.get('mode') == 'deck' and (location.get('origin_chat_id') or 0) < 0
+        if panel or context.bot_data.get(f'deck_{fight_id}_group_picker') or group_deck:
             decks = bot.db.get_battle_deck_state(fight_id)
             fight = bot.db.get_fight_by_id(fight_id)
             role = 'challenger' if fight and fight.challenger_id == user_id else 'opponent'
-            if fight and not decks.get(role + '_deck_selected'):
+            if (fight and user_id in (fight.challenger_id, fight.opponent_id) and fight.opponent_id
+                    and not decks.get(role + '_deck_selected') and not bot.db.cancel_fight_if_expired(fight_id)):
                 await bot._send_deck_selection(context, fight_id, user_id)
+                return
     if link:
         rows.append([Button('📍 ادامه در پیام بازی', url=link)])
     await update.effective_message.reply_text('▶️ بازی فعلی؛ انتخاب ثبت‌شده تغییر نمی‌کند و مهلت از نو شروع نمی‌شود.'

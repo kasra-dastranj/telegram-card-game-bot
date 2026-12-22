@@ -14,7 +14,7 @@ from systems.account_safety import NOTICE as SAFETY_PREFIX
 LEASE_SECONDS = 180
 
 
-def queue_in(conn, user_id, card_id):
+def queue_in(conn, user_id, card_id, *, compact=False):
     row = conn.execute("SELECT d.payload_json,c.abilities FROM custom_definitions d JOIN cards c USING(card_id) WHERE card_id=? AND d.status='active'", (card_id,)).fetchone()
     if not row:
         raise ValueError('active_custom_card_required')
@@ -22,6 +22,7 @@ def queue_in(conn, user_id, card_id):
     payload = json.loads(row[0])
     payload['abilities'] = json.loads(row[1])
     payload['traits'] = payload.get('metadata', {}).get('traits', payload.get('traits', []))
+    if compact:payload['compact_reward']=True
     notice = {'user_id':user_id, 'card_id':card_id, 'generation':uuid.uuid4().hex,
               'payload':payload, 'state':'pending', 'photo_done':False,
               'text_next':0, 'attempts':0, 'next_attempt':0, 'lease_until':0, 'lease':None}
@@ -78,7 +79,7 @@ def wake_user(db, user_id):
             conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(value), key))
 
 
-def queue_rare_in(conn, user_id, card_id, serial, *, transfer_key=None):
+def queue_rare_in(conn, user_id, card_id, serial, *, transfer_key=None, compact=False):
     """One immutable receipt per issued serial, committed with its ownership."""
     row = conn.execute("""SELECT name,power,speed,iq,popularity,biography,abilities FROM cards
         WHERE card_id=? AND origin='official' AND rarity='rare'""", (card_id,)).fetchone()
@@ -88,6 +89,7 @@ def queue_rare_in(conn, user_id, card_id, serial, *, transfer_key=None):
     payload.update(rarity='rare', delivery_kind='rare', serial=serial,
                    abilities=json.loads(row[6] or '[]'))
     if transfer_key:payload['transferred']=True
+    if compact:payload['compact_reward']=True
     from systems.card_trait_registry import variant_traits
     payload['traits'] = variant_traits(conn, card_id, 'rare')
     notice = {'user_id':user_id, 'card_id':card_id, 'serial':serial, 'kind':'rare',

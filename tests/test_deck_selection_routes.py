@@ -40,7 +40,7 @@ def deck_ui(tmp_path):
     handler._init_3round_battle = AsyncMock()
     context = SimpleNamespace(bot_data={}, bot=SimpleNamespace(
         send_message=AsyncMock(side_effect=[SimpleNamespace(message_id=51), SimpleNamespace(message_id=52)]),
-        edit_message_text=AsyncMock(), edit_message_reply_markup=AsyncMock()))
+        edit_message_text=AsyncMock(), edit_message_reply_markup=AsyncMock(), username='TestBot'))
     return handler, context, decks
 
 
@@ -64,31 +64,37 @@ def _query(data, uid):
 
 
 @pytest.mark.parametrize('order', [(1, 2), (2, 1)])
-def test_group_deck_has_only_independent_bot_dm_pickers_and_starts_once(deck_ui, order):
+def test_group_deck_has_independent_personal_inline_pickers_and_starts_once(deck_ui, order):
     handler, context, decks = deck_ui
     _, key = _launch(handler, context, 'group_challenge')
-    assert [c.kwargs['chat_id'] for c in context.bot.send_message.await_args_list] == [1, 2]
-    for uid, call in zip((1, 2), context.bot.send_message.await_args_list):
-        rows = call.kwargs['reply_markup'].inline_keyboard
-        assert rows[0][0].callback_data == f'pvp_deck_{key}_{decks[uid]}'
-        assert all(button.switch_inline_query_current_chat is None for row in rows for button in row)
-    assert context.bot.edit_message_text.await_args.kwargs['chat_id'] == -100123
-    assert 'گفت‌وگوی خصوصی با ربات' in context.bot.edit_message_text.await_args.kwargs['text']
-    initial_edits = context.bot.edit_message_text.await_count
+    context.bot.send_message.assert_not_awaited()
+    panel = context.bot.edit_message_text.await_args.kwargs
+    assert panel['chat_id'] == -100123 and panel['message_id'] == 77
+    rows = panel['reply_markup'].inline_keyboard
+    assert [button.switch_inline_query_current_chat for button in rows[0]] == [f'pvpdeck {key} 1', f'pvpdeck {key} 2']
+    assert rows[1][0].url == 'https://t.me/TestBot?start=nav_resume'
 
     first, second = order
-    query = _query(f'pvp_deck_{key}_{decks[first]}', first)
-    asyncio.run(handler.pvp_deck_select_handler(SimpleNamespace(callback_query=query), context))
+    query = SimpleNamespace(query=f'pvpdeck {key} {first}', from_user=SimpleNamespace(id=first), answer=AsyncMock())
+    asyncio.run(handler._answer_pvp_deck_inline_query(SimpleNamespace(inline_query=query), context))
+    result = query.answer.await_args.args[0][0]
+    assert query.answer.await_args.kwargs['is_personal']
+    assert result.id == handler._inline_deck_result_id(key, first, decks[first])
+    assert 'Alpha' in result.description and 'Alpha' not in result.input_message_content.message_text
+    chosen = SimpleNamespace(result_id=result.id, from_user=SimpleNamespace(id=first), inline_message_id='first-choice')
+    asyncio.run(handler.r3_chosen_inline_card_handler(SimpleNamespace(chosen_inline_result=chosen), context))
     handler._init_3round_battle.assert_not_awaited()
     assert f'pvp_{key}_deck_expected_user' not in context.bot_data
-    # No shared panel is sent to the group or to either player's DM after a choice.
-    assert context.bot.send_message.await_count == 2
-    assert context.bot.edit_message_text.await_count == initial_edits
+    context.bot.send_message.assert_not_awaited()
+    panel = context.bot.edit_message_text.await_args.kwargs
+    assert panel['message_id'] == 77
+    assert panel['reply_markup'].inline_keyboard[0][first-1].callback_data == 'noop'
+    assert panel['reply_markup'].inline_keyboard[0][second-1].switch_inline_query_current_chat == f'pvpdeck {key} {second}'
     duplicate = asyncio.run(handler._record_pvp_deck_selection(context, key, first, decks[first]))
     assert duplicate[0] is False
 
-    query = _query(f'pvp_deck_{key}_{decks[second]}', second)
-    asyncio.run(handler.pvp_deck_select_handler(SimpleNamespace(callback_query=query), context))
+    query = _query(handler._inline_deck_result_id(key, second, decks[second]), second)
+    asyncio.run(handler.pvp_inline_deck_confirm_handler(SimpleNamespace(callback_query=query), context))
     handler._init_3round_battle.assert_awaited_once()
     assert handler.db.get_battle_deck_state(key)['challenger_deck_selected']
     assert handler.db.get_battle_deck_state(key)['opponent_deck_selected']
@@ -98,7 +104,7 @@ def test_group_deck_has_only_independent_bot_dm_pickers_and_starts_once(deck_ui,
         report = load_in(conn, key)
     assert report['decks']['1']['deck_id'] == decks[1]
     assert report['decks']['2']['deck_id'] == decks[2]
-    assert context.bot.send_message.await_count == 2
+    context.bot.send_message.assert_not_awaited()
     handler._cancel_mode_job.assert_called_once_with(context, f'gm-deck-selection-{key}')
 
 
@@ -144,12 +150,55 @@ def test_peer_private_deck_only_updates_shared_invitation_and_keeps_turns(deck_u
     assert context.bot_data[f'deck_{key}_inline_message_id'] == 'friend-invitation'
 
 
-def test_group_stale_inline_deck_button_no_longer_offers_an_extra_picker(deck_ui):
-    handler, context, _ = deck_ui
+def test_group_deck_picker_rejects_wrong_user_and_selected_decks(deck_ui):
+    handler, context, decks = deck_ui
     _, key = _launch(handler, context, 'group_challenge')
-    query = SimpleNamespace(query=f'pvpdeck {key} 1', from_user=SimpleNamespace(id=1), answer=AsyncMock())
+    query = SimpleNamespace(query=f'pvpdeck {key} 1', from_user=SimpleNamespace(id=2), answer=AsyncMock())
+    asyncio.run(handler._answer_pvp_deck_inline_query(SimpleNamespace(inline_query=query), context))
+    assert query.answer.await_args.args[0][0].id == 'locked_deck_picker'
+    assert asyncio.run(handler._record_pvp_deck_selection(context, key, 1, decks[1]))[0]
+    query.from_user.id = 1
+    query.answer.reset_mock()
     asyncio.run(handler._answer_pvp_deck_inline_query(SimpleNamespace(inline_query=query), context))
     query.answer.assert_awaited_once_with([], cache_time=0, is_personal=True)
+
+
+def test_group_deck_can_resume_in_private_without_restart_or_extra_group_message(deck_ui):
+    from bot.navigation import resume
+    handler, context, decks = deck_ui
+    _, key = _launch(handler, context, 'group_challenge')
+    update = SimpleNamespace(effective_chat=SimpleNamespace(type='private'),
+        effective_user=SimpleNamespace(id=1), effective_message=SimpleNamespace(reply_text=AsyncMock()))
+    asyncio.run(resume(handler, update, context))
+    context.bot.send_message.assert_awaited_once()
+    call = context.bot.send_message.await_args.kwargs
+    assert call['chat_id'] == 1 and call['reply_markup'].inline_keyboard[0][0].callback_data == f'pvp_deck_{key}_{decks[1]}'
+    update.effective_message.reply_text.assert_not_awaited()
+    assert handler._schedule_mode_job.call_count == 1
+    asyncio.run(handler.pvp_deck_select_handler(SimpleNamespace(callback_query=_query(f'pvp_deck_{key}_{decks[1]}', 1)), context))
+    assert context.bot.edit_message_text.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data == 'noop'
+
+
+def test_two_simultaneous_group_deck_choices_do_not_overwrite_round_panel(deck_ui):
+    handler, context, decks = deck_ui
+    _, key = _launch(handler, context, 'group_challenge')
+
+    async def choose():
+        first_edit = asyncio.Event()
+        release_edit = asyncio.Event()
+        async def edit(**kwargs):
+            first_edit.set()
+            await release_edit.wait()
+        context.bot.edit_message_text.side_effect = edit
+        first = asyncio.create_task(handler._record_pvp_deck_selection(context, key, 1, decks[1]))
+        await first_edit.wait()
+        second = asyncio.create_task(handler._record_pvp_deck_selection(context, key, 2, decks[2]))
+        await asyncio.sleep(0)
+        handler._init_3round_battle.assert_not_awaited()
+        release_edit.set()
+        assert all(result[0] for result in await asyncio.gather(first, second))
+    asyncio.run(choose())
+    handler._init_3round_battle.assert_awaited_once()
 
 
 @pytest.mark.parametrize('source', ['group_challenge', 'inline_private'])
@@ -165,7 +214,7 @@ def test_deck_timeout_closes_only_the_panels_for_its_route(deck_ui, source):
         assert len(edits) == 1 and edits[0].kwargs['inline_message_id'] == 'friend-invitation'
         context.bot.send_message.assert_not_awaited()
     else:
-        assert [c.kwargs['chat_id'] for c in edits] == [-100123, 1, 2]
+        assert [c.kwargs['chat_id'] for c in edits] == [-100123]
     assert not any(k.startswith('deck_selection_panel_') for k in context.bot_data)
     assert f'pvp_{key}_deck_expected_user' not in context.bot_data
     assert not asyncio.run(handler._record_pvp_deck_selection(context, key, 1, decks[1]))[0]

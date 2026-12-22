@@ -114,6 +114,9 @@ class BasicHandlersMixin:
                 elif args[0] == 'nav_decks':
                     await update.effective_message.reply_text('🗂 دک‌هایت را در همین پیوی مدیریت کن.',
                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🗂 مدیریت دک‌ها', callback_data='deck_menu')]]))
+                elif args[0] == 'nav_missions':
+                    from bot.handlers.progression import show_menu
+                    await show_menu(self, update, context, 'missions')
                 else:
                     await home(self, update, context)
                 return
@@ -148,6 +151,7 @@ class BasicHandlersMixin:
                  InlineKeyboardButton("🛒 شاپ", callback_data="shop_menu")],
                 [InlineKeyboardButton('👤 پروفایل من', callback_data='easy_profile'),
                  InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
+                [InlineKeyboardButton('🎯 مأموریت‌ها', callback_data='v2_missions')],
                 [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
                 [InlineKeyboardButton('🎁 دعوت دوستان', callback_data='referral_menu')],
             ]
@@ -676,61 +680,44 @@ class BasicHandlersMixin:
     async def leaderboard_display_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """نمایش لیدربورد با فیلتر"""
         query = update.callback_query
+        # Derive the scope from the real chat, including old forwarded buttons.
+        parts = query.data.split('_')
+        if len(parts) != 4 or parts[2] not in ('weekly', 'monthly', 'all') or parts[3] not in ('10', '50', '100'):
+            await query.answer()
+            return
+        chat = getattr(query.message, 'chat', None)
+        if not chat or chat.type not in ('private', 'group', 'supergroup'):
+            await query.answer()
+            return
+        is_group = chat.type in ('group', 'supergroup')
+        expected_scope = 'group' if is_group else 'global'
+        if parts[1] != expected_scope:
+            await query.answer()
+            return
+        timeframe, limit = parts[2], int(parts[3])
         await query.answer()
-        
-        # Parse callback_data: lb_{scope}_{timeframe}_{limit}
-        parts = query.data.split("_")
-        scope = parts[1]  # "global" or "group"
-        timeframe = parts[2]  # "weekly", "monthly", "all"
-        limit = int(parts[3]) if len(parts) > 3 else 10
-        
-        chat_id = query.message.chat.id if scope == "group" else None
-        is_group = scope == "group"
-        
-        # اگه گروهه، اول لیست اعضای گروه رو بگیر
-        group_member_ids = set()
         if is_group:
-            try:
-                # دریافت اعضای گروه از Telegram API
-                async for member in context.bot.get_chat_administrators(chat_id):
-                    group_member_ids.add(member.user.id)
-                
-                # دریافت تعداد اعضای گروه (محدود به 200 نفر اول)
-                member_count = await context.bot.get_chat_member_count(chat_id)
-                if member_count <= 200:  # فقط برای گروه‌های کوچک
-                    # این API محدود هست، فقط برای گروه‌های کوچک کار می‌کنه
-                    try:
-                        # متاسفانه Telegram API برای دریافت همه اعضا محدودیت داره
-                        # پس فقط admin ها رو می‌گیریم و بقیه رو از دیتابیس
-                        pass
-                    except Exception:
-                        pass
-            except Exception as e:
-                logger.warning(f"Could not get group members for chat {chat_id}: {e}")
-        
-        # دریافت لیدربورد
-        leaderboard = self.db.get_leaderboard_by_timeframe(
-            timeframe=timeframe,
-            limit=limit if not is_group else 1000,
-            chat_id=chat_id if is_group and timeframe == 'all' else None
-        )
-        
-        # اگه گروهه، فقط اعضای گروه که بازی کردن رو نگه دار
-        if is_group and timeframe != 'all':
-            # چون نمی‌تونیم همه اعضای گروه رو بگیریم، از روش دیگه استفاده می‌کنیم:
-            # فقط کسایی که در این گروه فعالیت داشتن (fight کردن) رو نشون میدیم
-            filtered_leaderboard = []
-            
-            # دریافت user_id هایی که در این گروه fight کردن
-            group_fighters = self.db.get_group_fighters(chat_id)
-            group_fighter_ids = {fighter['user_id'] for fighter in group_fighters}
-            
-            for player in leaderboard:
-                if player['user_id'] in group_fighter_ids:
-                    filtered_leaderboard.append(player)
-            
-            leaderboard = filtered_leaderboard
-        
+            from systems.group_ranking import standings
+            from systems.progression_match_rewards import shared_ranks
+            from bot.group_identity import visible_members
+            rows = standings(self.db, chat.id, timeframe)
+            visible = await visible_members(self, context, chat.id, [row['user_id'] for row in rows])
+            if visible is None:
+                await query.edit_message_text('بررسی اعضای گروه انجام نشد؛ دوباره امتحان کن.',
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('تلاش دوباره',callback_data=query.data)],[InlineKeyboardButton('🔙 بازگشت',callback_data='leaderboard')]]))
+                return
+            scores = {row['user_id']: row['score'] for row in rows if row['user_id'] in visible}
+            ranks = shared_ranks(scores)
+            leaderboard = []
+            for user_id, score in scores.items():
+                item = {'user_id':user_id, 'period_score':score, 'rank':ranks[user_id]}
+                if len(leaderboard) < min(limit,30):
+                    player = self.db.get_or_create_player(user_id)
+                    item.update(first_name=player.first_name, username=player.username)
+                leaderboard.append(item)
+        else:
+            leaderboard = self.db.get_leaderboard_by_timeframe(timeframe=timeframe, limit=limit)
+
         # عنوان
         timeframe_names = {
             "daily": "روزانه",
@@ -1160,6 +1147,7 @@ class BasicHandlersMixin:
              InlineKeyboardButton("🛒 شاپ", callback_data="shop_menu")],
             [InlineKeyboardButton('👤 پروفایل من', callback_data='easy_profile'),
              InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
+            [InlineKeyboardButton('🎯 مأموریت‌ها', callback_data='v2_missions')],
             [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
         ]
         

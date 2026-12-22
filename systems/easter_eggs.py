@@ -213,7 +213,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
     from systems.game_mode_system import ABILITY_DEFINITIONS
     from systems.item_presentation import title_in
     version, config = config_in(conn)
-    lines, inventory, hearts_delta, coins_delta = [], {}, 0, 0
+    lines, notices, inventory, hearts_delta, coins_delta = [], [], {}, 0, 0
     for reward_index, item in enumerate(rewards):
         kind, qty = item['kind'], item['quantity']
         if kind == 'coins':
@@ -223,6 +223,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
             conn.execute('UPDATE players SET coins=? WHERE user_id=?', (balance + qty, user_id))
             coins_delta += qty
             lines.append(f'🪙 {qty:,} سکه')
+            notices.append({'text': f'{qty:,} سکه به موجودیت اضافه شد! 💰'})
         elif kind == 'card':
             card_id, rarity = item['card_id'], item['rarity']
             origin = card_in(conn, card_id, rarity)
@@ -241,6 +242,8 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
                     issue_in(conn, user_id, card_id, f'easter:{event_id}:{reward_index}:{index}', 'easter_egg')
             else:
                 Inventory.grant_in(conn, user_id, card_id, rarity, qty)
+                notices.append({'card_id': card_id, 'rarity': rarity,
+                    'text': f'{qty} کارت {name} ({rarity.title()}) به موجودیت اضافه شد!'})
             inventory[card_id + ':' + rarity] = inventory.get(card_id + ':' + rarity, 0) + qty
             lines.append(f'🎴 {name} · {rarity.title()} ×{qty}')
         elif kind == 'ability':
@@ -248,12 +251,16 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
             conn.execute('INSERT INTO player_ability_inventory VALUES(?,?,?) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+excluded.quantity', (user_id, key, qty))
             inventory['ability:' + key] = inventory.get('ability:' + key, 0) + qty
             lines.append('⚡ ' + title_in(conn,'ability:'+key) + f' ×{qty}')
+            notices.append({'item': 'ability:'+key,
+                'text': f'{qty} ابیلیتی کارت {title_in(conn,"ability:"+key)} به موجودیت اضافه شد!'})
         elif kind == 'silver_claim':
             if not enabled_in(conn):
                 raise ValueError('سیلور کلیم در این نسخهٔ اقتصاد هنوز فعال نیست؛ سهمیه مصرف نشد.')
             items_in(conn, user_id, 'free_silver_claim', qty)
             inventory['free_silver_claim'] = inventory.get('free_silver_claim', 0) + qty
             lines.append(f'🎟 سیلور کلیم ×{qty}')
+            notices.append({'silver_sticker': 'silver-claim.webp',
+                'text': f'{qty} سیلور کلیم به موجودیت اضافه شد!'})
         elif kind == 'refill_hearts':
             if enabled_in(conn):
                 maximum = capacities_in(conn, user_id, config)['max_hearts']
@@ -265,6 +272,7 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
                 conn.execute('UPDATE players SET hearts=?,max_hearts=? WHERE user_id=?', (maximum, maximum, user_id))
                 hearts_delta += delta
                 lines.append('❤️ جون‌هات پر شد')
+                notices.append({'text': '❤️ جون‌هات پر شد!'})
         elif kind == 'daily_claim':
             from systems.progression_economy import ProgressionEconomy
             if enabled_in(conn):
@@ -281,17 +289,23 @@ def _award_in(db, conn, user_id, rewards, event_id, rule_id, actor):
                 items_in(conn, user_id, 'silver_ticket', 1)
                 inventory['silver_ticket'] = inventory.get('silver_ticket', 0) + 1
                 lines.append('🎟 کلیم اضافه: یک سیلور تیکت')
+                notices.append({'silver_sticker': 'silver-ticket.webp',
+                    'text': '1 سیلور تیکت به موجودیت اضافه شد!'})
             else:
                 Inventory.grant_in(conn, user_id, card, 'normal')
                 inventory[card + ':normal'] = inventory.get(card + ':normal', 0) + 1
                 conn.execute("INSERT INTO claim_receipts VALUES(?,'daily',?,1) ON CONFLICT(user_id,claim_type,card_id) DO UPDATE SET received=received+1", (user_id, card))
                 name = conn.execute('SELECT name FROM cards WHERE card_id=?', (card,)).fetchone()[0]
                 lines.append('🎁 کلیم روزانهٔ اضافه: ' + name + ' · Normal')
+                notices.append({'card_id': card, 'rarity': 'normal',
+                    'text': f'1 کارت {name} (Normal) به موجودیت اضافه شد!'})
             ability = random.choice(tuple(ABILITY_DEFINITIONS))
             conn.execute('INSERT INTO player_ability_inventory VALUES(?,?,1) ON CONFLICT(user_id,ability_key) DO UPDATE SET quantity=quantity+1', (user_id, ability))
             inventory['ability:' + ability] = inventory.get('ability:' + ability, 0) + 1
             lines.append('⚡ ' + title_in(conn,'ability:'+ability))
-    return lines, inventory, hearts_delta, coins_delta, version
+            notices.append({'item': 'ability:'+ability,
+                'text': f'1 ابیلیتی کارت {title_in(conn,"ability:"+ability)} به موجودیت اضافه شد!'})
+    return lines, notices, inventory, hearts_delta, coins_delta, version
 
 
 def execute(db, user_id, chat_id, message_id, phrase, chat_type):
@@ -332,11 +346,11 @@ def execute(db, user_id, chat_id, message_id, phrase, chat_type):
             from systems.match_activity import require_free_in
             require_free_in(conn, user_id)
         event_id = uuid.uuid4().hex
-        lines, inventory, hearts, coins, version = _award_in(db, conn, user_id, rule['rewards'], event_id, rule_id, actor) if rule['rewards'] else ([], {}, 0, 0, None)
+        lines, notices, inventory, hearts, coins, version = _award_in(db, conn, user_id, rule['rewards'], event_id, rule_id, actor) if rule['rewards'] else ([], [], {}, 0, 0, None)
         if rule['rewards'] and not inventory and not hearts and not coins:
             return {'matched': True, 'notice': 'این مورد را از قبل داری یا جون‌هات پر است؛ سهمیه‌ات مصرف نشد.'}
         answer = random.choice(rule['responses']) if rule['responses'] else {'text': '', 'media_id': None}
-        receipt = {'rule_id': rule_id, 'revision': revision, 'response': answer, 'rewards': lines,
+        receipt = {'rule_id': rule_id, 'revision': revision, 'response': answer, 'rewards': lines, 'reward_notices': notices,
                    'show_reward_receipt': rule['show_reward_receipt'], 'uses': uses[0] + 1,
                    'remaining': None if rule['per_user_limit'] is None else rule['per_user_limit'] - uses[0] - 1}
         conn.execute('INSERT INTO easter_events(event_id,rule_id,user_id,chat_id,message_id,receipt_json,created_at) VALUES(?,?,?,?,?,?,?)',
@@ -409,6 +423,7 @@ def claim_delivery(db, event_id=None):
 
 
 def delivery_checkpoint(db, event, **changes):
+    import time
     with closing(sqlite3.connect(db.db_path, timeout=30)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT delivery_json FROM easter_events WHERE event_id=?', (event['event_id'],)).fetchone()
@@ -418,6 +433,8 @@ def delivery_checkpoint(db, event, **changes):
         if state.get('lease') != event['delivery']['lease'] or state.get('done'):
             return False
         state.update(changes)
+        if 'lease_until' not in changes:
+            state['lease_until'] = time.time() + 90
         conn.execute('UPDATE easter_events SET delivery_json=? WHERE event_id=?', (json.dumps(state), event['event_id']))
         event['delivery'] = state
         return True

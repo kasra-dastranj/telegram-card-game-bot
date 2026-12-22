@@ -1030,7 +1030,10 @@ class DatabaseManager:
                 last_mining_claim=_to_dt(result[12], None),
             )
         else:
-            from systems.player_identity import PINNED_USERNAMES
+            from systems.player_identity import PINNED_USERNAMES, TELEGRAM_SYSTEM_IDS
+            if user_id<=0 or user_id in TELEGRAM_SYSTEM_IDS:
+                conn.close()
+                raise ValueError('invalid_player_identity')
             player = Player(
                 user_id=user_id,
                 username=PINNED_USERNAMES.get(user_id,username or ""),
@@ -1996,16 +1999,16 @@ class DatabaseManager:
     
     def get_leaderboard_by_timeframe(self, timeframe: str = "all", limit: int = 10, chat_id: int = None) -> List[Dict]:
         """دریافت لیدربورد با فیلتر زمانی و گروه
-        
+
         Args:
             timeframe: "weekly", "monthly", "all"
             limit: تعداد نتایج (برای جهانی)
             chat_id: اگه مقدار داشته باشه، فقط اعضای این گروه رو نشون میده
         """
-        if chat_id is not None and timeframe == 'all':
+        if chat_id is not None:
             from systems.group_ranking import standings
             entries = []
-            for item in standings(self, chat_id)[:limit]:
+            for item in standings(self, chat_id, timeframe)[:limit]:
                 player = self.get_or_create_player(item['user_id'])
                 entries.append(dict(item, period_score=item['score'], total_score=player.total_score,
                                     first_name=player.first_name, username=player.username,
@@ -2016,10 +2019,10 @@ class DatabaseManager:
             from systems.progression_leaderboard import ProgressionLeaderboard
             return ProgressionLeaderboard(self).view(timeframe, limit)
         from datetime import datetime, timedelta
-        
+
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
-        
+
         # محاسبه تاریخ شروع بر اساس timeframe
         now = datetime.now()
         if timeframe == "weekly":
@@ -2028,79 +2031,45 @@ class DatabaseManager:
             start_date = (now - timedelta(days=30)).isoformat()
         else:  # all
             start_date = "1970-01-01"
-        
-        if chat_id:
-            # لیدربورد گروه - ساده‌تر: همه بازیکنان که امتیاز دارن
-            # (فعلا group-specific tracking نداریم، پس همه رو نشون میدیم)
-            if timeframe == "all":
-                cursor.execute('''
-                    SELECT 
-                        p.user_id,
-                        p.username,
-                        p.first_name,
-                        p.total_score,
-                        COUNT(DISTINCT pc.card_id) as card_count,
-                        p.total_score as period_score
-                    FROM players p
-                    LEFT JOIN player_cards pc ON p.user_id = pc.user_id
-                    WHERE p.total_score > 0
-                    GROUP BY p.user_id
-                    ORDER BY p.total_score DESC
-                ''')
-            else:
-                # برای گروه: محاسبه امتیاز دوره‌ای از fight_history
-                cursor.execute('''
-                    SELECT 
-                        p.user_id,
-                        p.username,
-                        p.first_name,
-                        p.total_score,
-                        (SELECT COUNT(DISTINCT pc.card_id) FROM player_cards pc WHERE pc.user_id = p.user_id) as card_count,
-                        (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) as period_score
-                    FROM players p
-                    WHERE p.user_id IN (SELECT DISTINCT user_id FROM fight_history WHERE fought_at >= ?)
-                    AND (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) > 0
-                    ORDER BY period_score DESC
-                ''', (start_date, start_date, start_date))
+
+        if timeframe == "all":
+            # برای "all" از total_score استفاده کن
+            cursor.execute('''
+                SELECT
+                    p.user_id,
+                    p.username,
+                    p.first_name,
+                    p.total_score,
+                    COUNT(DISTINCT pc.card_id) as card_count,
+                    p.total_score as period_score
+                FROM players p
+                LEFT JOIN player_cards pc ON p.user_id = pc.user_id
+                WHERE p.total_score > 0 AND p.user_id>0 AND p.user_id NOT IN (1087968824,136817688,777000)
+                GROUP BY p.user_id
+                ORDER BY p.total_score DESC
+                LIMIT ?
+            ''', (limit,))
         else:
-            # لیدربورد جهانی
-            if timeframe == "all":
-                # برای "all" از total_score استفاده کن
-                cursor.execute('''
-                    SELECT 
-                        p.user_id,
-                        p.username,
-                        p.first_name,
-                        p.total_score,
-                        COUNT(DISTINCT pc.card_id) as card_count,
-                        p.total_score as period_score
-                    FROM players p
-                    LEFT JOIN player_cards pc ON p.user_id = pc.user_id
-                    WHERE p.total_score > 0
-                    GROUP BY p.user_id
-                    ORDER BY p.total_score DESC
-                    LIMIT ?
-                ''', (limit,))
-            else:
-                # برای جهانی: محاسبه امتیاز دوره‌ای از fight_history
-                cursor.execute('''
-                    SELECT 
-                        p.user_id,
-                        p.username,
-                        p.first_name,
-                        p.total_score,
-                        (SELECT COUNT(DISTINCT pc.card_id) FROM player_cards pc WHERE pc.user_id = p.user_id) as card_count,
-                        (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) as period_score
-                    FROM players p
-                    WHERE p.user_id IN (SELECT DISTINCT user_id FROM fight_history WHERE fought_at >= ?)
-                    AND (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) > 0
-                    ORDER BY period_score DESC
-                    LIMIT ?
-                ''', (start_date, start_date, start_date, limit))
-        
+            # برای جهانی: محاسبه امتیاز دوره‌ای از fight_history
+            cursor.execute('''
+                SELECT
+                    p.user_id,
+                    p.username,
+                    p.first_name,
+                    p.total_score,
+                    (SELECT COUNT(DISTINCT pc.card_id) FROM player_cards pc WHERE pc.user_id = p.user_id) as card_count,
+                    (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) as period_score
+                FROM players p
+                WHERE p.user_id>0 AND p.user_id NOT IN (1087968824,136817688,777000)
+                    AND p.user_id IN (SELECT DISTINCT user_id FROM fight_history WHERE fought_at >= ?)
+                AND (SELECT COALESCE(SUM(fh.score_gained), 0) FROM fight_history fh WHERE fh.user_id = p.user_id AND fh.fought_at >= ?) > 0
+                ORDER BY period_score DESC
+                LIMIT ?
+            ''', (start_date, start_date, start_date, limit))
+
         results = cursor.fetchall()
         conn.close()
-        
+
         leaderboard = []
         for result in results:
             leaderboard.append({
@@ -2111,9 +2080,9 @@ class DatabaseManager:
                 'card_count': result[4],
                 'period_score': result[5]
             })
-        
+
         return leaderboard
-    
+
     def recalculate_all_total_scores(self):
         """محاسبه مجدد total_score همه بازیکنان از fight_history"""
         conn = sqlite3.connect(self.db_path)

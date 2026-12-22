@@ -72,6 +72,7 @@ def test_navigation_has_webapp_entry_in_private_only(configured,kind):
     buttons=message.reply_text.await_args.kwargs['reply_markup'].inline_keyboard
     entries=[button for row in buttons for button in row if button.web_app]
     assert len(entries)==(1 if kind=='private' else 0)
+    assert any(button.callback_data=='v2_missions' for row in buttons for button in row)==(kind=='private')
     if entries:assert entries[0].web_app.url==bot.config['miniapp_url']
 
 
@@ -91,3 +92,4 @@ def test_private_start_refreshes_menu_and_uses_same_new_welcome_label(game,monke
     buttons=[b for call in context.bot.send_message.await_args_list
              for row in (getattr(call.kwargs.get('reply_markup'),'inline_keyboard',[]) or []) for b in row]
     assert any(b.text=='🎮 '+entry.TITLE and b.web_app.url==bot.config['miniapp_url'] for b in buttons if b.web_app)
+    assert any(b.callback_data=='v2_missions' for b in buttons)

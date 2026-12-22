@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from systems.progression_config import config_in, period_bounds, enabled_in
 from systems.progression_match_rewards import shared_ranks
 from systems.reward_ledger import apply_in
+from systems.player_identity import TELEGRAM_SYSTEM_IDS
 
 
 def leaderboard_in(conn,start=None,end=None):
@@ -14,6 +15,7 @@ def leaderboard_in(conn,start=None,end=None):
     else:
         # Legacy history is retained in the first v2 calendar window, not copied or reset.
         rows=conn.execute("SELECT user_id,SUM(score_gained) FROM fight_history WHERE score_gained>0 AND julianday(fought_at)>=julianday(?) AND julianday(fought_at)<julianday(?) GROUP BY user_id HAVING SUM(score_gained)>0 ORDER BY SUM(score_gained) DESC,user_id",(start.isoformat(),end.isoformat())).fetchall()
+    rows=[(user,score) for user,score in rows if user>0 and user not in TELEGRAM_SYSTEM_IDS]
     ranks=shared_ranks(dict(rows));result=[]
     for user,score in rows:
         player=conn.execute('SELECT username,first_name,total_score FROM players WHERE user_id=?',(user,)).fetchone()

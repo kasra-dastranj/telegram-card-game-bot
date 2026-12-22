@@ -1,6 +1,7 @@
 """All-time group points from settled matches, keyed by match and player."""
 import sqlite3
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 
 
 def ensure_in(conn):
@@ -45,11 +46,24 @@ def record_in(conn, request_id, awards):
                          (request_id, int(user_id), chat_id, int(award['score']), row[0]))
 
 
-def standings(db, chat_id):
+def standings(db, chat_id, timeframe='all'):
     with closing(sqlite3.connect(db.db_path)) as conn, conn:
         ensure_in(conn)
+        since = until = None
+        if timeframe in ('weekly','monthly'):
+            from systems.progression_config import enabled_in, config_in, period_bounds
+            if _table(conn,'foundation_settings') and enabled_in(conn):
+                _, config = config_in(conn)
+                start, end, _ = period_bounds(config,timeframe)
+                since, until = start.isoformat(), end.isoformat()
+            else:
+                days = 7 if timeframe=='weekly' else 30
+                since = (datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
         rows = conn.execute('''SELECT user_id,SUM(score) AS points FROM group_score_events
-            WHERE chat_id=? GROUP BY user_id HAVING SUM(score)>0 ORDER BY points DESC,user_id''', (chat_id,)).fetchall()
+            WHERE chat_id=? AND user_id>0 AND user_id NOT IN (1087968824,136817688,777000)
+              AND (? IS NULL OR julianday(awarded_at)>=julianday(?))
+              AND (? IS NULL OR julianday(awarded_at)<julianday(?))
+            GROUP BY user_id HAVING SUM(score)>0 ORDER BY points DESC,user_id''', (chat_id,since,since,until,until)).fetchall()
     result, previous_points, position = [], None, 0
     for index, (user_id, points) in enumerate(rows, 1):
         if points != previous_points:

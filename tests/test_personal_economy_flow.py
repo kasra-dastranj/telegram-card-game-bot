@@ -251,6 +251,36 @@ def test_missions_paginate_all_entries_and_claim_has_own_back_button(scene):
     assert scalar(bot.db,'SELECT coins FROM players WHERE user_id=1')==balance
 
 
+def test_mission_shortcut_opens_personal_board_and_omits_clock(scene):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from bot import navigation
+    from bot.request_guard import classify
+    from systems.mission_board import MissionBoard
+    from tests.test_mission_board import draft
+    bot,update,context=scene
+    board=MissionBoard(bot.db)
+    data,key=draft(board)
+    saved=board.save(data,'test')
+    board.publish(key,saved['revision'],'test')
+    end=datetime.fromisoformat(board.list(1)[0]['expires_at']).astimezone(ZoneInfo('Asia/Tehran'))
+    query=update.callback_query
+    update.callback_query=None
+    update.effective_chat=query.message.chat
+    query.message.text='بتل ماموریت'
+    assert classify(update,context)[0]=='rewards'
+    assert asyncio.run(navigation.text(bot,update,context))
+    panel=query.message.reply_text.await_args
+    assert 'Two wins' in panel.args[0] and end.strftime('%Y/%m/%d') in panel.args[0]
+    assert end.strftime('%H:%M') not in panel.args[0]
+    update.effective_chat=NS(type='supergroup')
+    context.bot.username='TestBot'
+    assert asyncio.run(navigation.text(bot,update,context))
+    panel=query.message.reply_text.await_args
+    assert 'Two wins' not in panel.args[0]
+    assert panel.kwargs['reply_markup'].inline_keyboard[0][0].url=='https://t.me/TestBot?start=nav_missions'
+
+
 def test_favorite_refresh_does_not_resend_sticker(scene):
     bot,update,context=scene
     update.callback_query.data='toggle_fav_hero'
