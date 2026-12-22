@@ -37,7 +37,7 @@ def classify(update,context=None):
     if query:
         raw=query.data if isinstance(query.data,str) else ''
         # Match decisions have only exact-duplicate protection, not menu budgets.
-        critical=('gm_qcard_','qv|','gm_qability_','gm_qstat_','ez|','r3_stat_',
+        critical=('anon:','gm_qcard_','qv|','gm_qability_','gm_qstat_','ez|','r3_stat_',
                   'gm_mode_','gm_variant_','gm_source_','gm_erounds_',
                   'r3_ability_','r3_effect_','r3i|','r3e|','pvpd|','pvp_deck_',
                   'r3_card_','arena_shift_pick_','arena_pick_','gm_accept_',

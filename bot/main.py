@@ -487,6 +487,8 @@ class TelegramCardBot(
             finally:after(context)
         async def learning_guard(update, context):
             from bot.request_guard import before,after
+            from bot.group_identity import guard as group_identity_guard
+            await group_identity_guard(self,update,context)
             await before(self,update,context)
             try:
                 await guarded_update(update,context)
@@ -514,6 +516,10 @@ class TelegramCardBot(
         app.add_handler(ChatMemberHandler(group_welcome, ChatMemberHandler.MY_CHAT_MEMBER))
         # دستورات اصلی
         app.add_handler(CommandHandler("start", self.start_command))
+        async def anonymous_confirm(update,context):
+            from bot.group_identity import confirm
+            await confirm(self,update,context)
+        app.add_handler(CallbackQueryHandler(anonymous_confirm,pattern='^anon:'))
         async def referral_menu(update,context):
             from bot.referrals import menu
             await menu(self,update,context)

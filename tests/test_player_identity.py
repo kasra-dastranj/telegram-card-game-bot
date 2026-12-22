@@ -64,7 +64,7 @@ def test_both_pinned_handles_follow_numeric_ids_while_their_names_refresh(db):
     # Startup also corrects the requested display handles on existing accounts.
     with sqlite3.connect(db.db_path) as c:c.execute("UPDATE players SET username='different' WHERE user_id=?",(5048409291,))
     DatabaseManager(db.db_path)
-    assert identity(db,5048409291)==('mh_nmd','Fresh display name')
+    assert identity(db,5048409291)==('varansalam','Fresh display name')
 
 
 def test_stale_resource_object_cannot_revert_new_identity(db):
