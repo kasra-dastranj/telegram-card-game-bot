@@ -887,6 +887,8 @@ function arenaArt(url?: string | null): string {
   return url ? `<img class="arena-art" src="${safe(url)}" alt="" aria-hidden="true">` : "";
 }
 
+const SHOW_QUICK_MODE_ENTRY = false;
+
 function lobbyTemplate(): string {
   const p = state.profile;
   const featured = state.featuredCards.length ? state.featuredCards : [undefined, undefined, undefined];
@@ -921,11 +923,11 @@ function lobbyTemplate(): string {
       </div>
       <div class="battle-console">
         <div class="battle-mode-list">
-          <button class="battle-mode battle-mode--quick" data-action="enter-quick" ${state.loading ? "disabled" : ""}>
+          ${SHOW_QUICK_MODE_ENTRY ? `<button class="battle-mode battle-mode--quick" data-action="enter-quick" ${state.loading ? "disabled" : ""}>
             <span class="battle-mode__icon">${lobbyIcon("quick")}</span>
             <span class="battle-mode__copy"><strong>ورود به نبرد</strong><small>حریف واقعی · یک راند · یک انتخاب</small></span>
             <span class="battle-mode__meta"><em>${lobbyIcon("arrow")}</em></span>
-          </button>
+          </button>` : ""}
           <button class="battle-mode battle-mode--solo" data-action="enter-three" ${state.loading ? "disabled" : ""}>
             <span class="battle-mode__icon">${lobbyIcon("solo")}</span>
             <span class="battle-mode__copy"><strong>نبرد سه‌راندی</strong><small>حریف واقعی یا تمرین با ASO</small></span>
