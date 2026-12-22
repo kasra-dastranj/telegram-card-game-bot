@@ -2614,7 +2614,7 @@ class BattleHandlersMixin:
         await query.answer(results, cache_time=0, is_personal=True)
 
     async def _answer_pvp_deck_inline_query(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """Personal inline picker used only by a shared peer-private invitation."""
+        """Personal deck picker for a shared invitation or group battle."""
         query = update.inline_query
         raw_query = (query.query or "").strip()
         user_id = query.from_user.id
@@ -2631,7 +2631,7 @@ class BattleHandlersMixin:
             return
 
         fight_id = query_parts[1].strip()[:8]
-        if not context.bot_data.get(f"deck_{fight_id}_inline_message_id"):
+        if not (context.bot_data.get(f"deck_{fight_id}_inline_message_id") or context.bot_data.get(f'deck_{fight_id}_group_picker')):
             await query.answer([], cache_time=0, is_personal=True)
             return
         target_user_id = self._parse_inline_user_token(query_parts[2].strip())
@@ -2661,6 +2661,11 @@ class BattleHandlersMixin:
                 input_message_content=InputTextMessageContent("❌ این فایت مال تو نیست.")
             ))
             await query.answer(results, cache_time=0, is_personal=True)
+            return
+
+        role = 'challenger' if user_id == fight.challenger_id else 'opponent'
+        if self.db.get_battle_deck_state(fight_id).get(role+'_deck_selected'):
+            await query.answer([], cache_time=0, is_personal=True)
             return
 
         expected_user_id = context.bot_data.get(f"pvp_{fight_id}_deck_expected_user")

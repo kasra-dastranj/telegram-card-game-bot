@@ -1016,12 +1016,19 @@ class GameModeHandlersMixin:
                 )
                 self.db.delete_fight(fight_id)
                 return
-            if not inline_message_id:
+            if not inline_message_id and chat_id < 0:
+                context.bot_data[f'deck_{fight_id}_group_picker'] = True
+                if request.get('origin_message_id'):
+                    context.bot_data[f'deck_{fight_id}_status_message'] = {
+                        'chat_id': chat_id, 'message_id': request['origin_message_id']}
+            elif not inline_message_id:
+                from bot.navigation import private_link
                 await self._edit_request_panel(
                     context,
                     request,
                     "🃏 هر دو بازیکن دک خود را در گفت‌وگوی خصوصی با ربات انتخاب کنند.\n"
                     f"⏳ مهلت انتخاب: {mode_settings.duration(self._mode_option('fight:'+fight_id,'deck','selection_seconds'))}",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('انتخاب در پیوی', url=private_link(context,'nav_resume'))]]),
                 )
             self.db.update_fight(
                 fight_id,
@@ -1079,6 +1086,11 @@ class GameModeHandlersMixin:
         await self._init_3round_battle(context, fight_id, fight)
 
     async def deck_selection_timeout_job(self, context: ContextTypes.DEFAULT_TYPE):
+        from bot.handlers.pvp import deck_selection_lock
+        async with deck_selection_lock(context, context.job.data['fight_id']):
+            await self._expire_deck_selection(context)
+
+    async def _expire_deck_selection(self, context):
         fight_id = context.job.data["fight_id"]
         deck_state = self.db.get_battle_deck_state(fight_id)
         if deck_state.get("challenger_deck_selected") and deck_state.get("opponent_deck_selected"):
@@ -1092,7 +1104,9 @@ class GameModeHandlersMixin:
 
         expired_text = "⏳ وقت انتخاب دک تموم شد و بازی لغو شد؛ برای بازی تازه /fight بزن."
         request = self.modes.get_request(context.job.data["request_id"])
-        if request:
+        if context.bot_data.pop(f'deck_{fight_id}_group_picker', False) and context.bot_data.get(f'deck_{fight_id}_status_message'):
+            await self._upsert_deck_status_message(context, fight_id, fight.chat_id, expired_text, allow_create=False)
+        elif request:
             await self._edit_request_panel(context, request, expired_text)
         for user_id in context.job.data.get("player_ids", []):
             message_id = context.bot_data.pop(

@@ -5,6 +5,8 @@ PvP Fight Handlers
 """
 
 import json
+import asyncio
+from contextlib import asynccontextmanager
 import os
 import logging
 import random
@@ -31,6 +33,20 @@ from systems.card_missions_system import CardMissionsSystem, MISSION_TYPES
 from systems.skins_system import SkinsSystem, SKIN_TYPES
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def deck_selection_lock(context, fight_id):
+    locks = context.bot_data.setdefault('_deck_selection_locks', {})
+    entry = locks.setdefault(fight_id, {'lock': asyncio.Lock(), 'count': 0})
+    entry['count'] += 1
+    try:
+        async with entry['lock']:
+            yield
+    finally:
+        entry['count'] -= 1
+        if not entry['count']:
+            locks.pop(fight_id, None)
 
 from bot.utils import (check_user_started_bot, handle_user_not_started, ensure_text_content, get_self_invite_message, handle_active_match,
     get_card_image_path, get_victory_dialog, send_card_image_safely, ensure_not_expired,
@@ -1601,15 +1617,38 @@ class PvPHandlersMixin:
     # ==================== DECK SELECTION HANDLERS ====================
 
     async def _send_deck_selection_panels(self, context, fight_id: str, challenger_id: int, opponent_id: int):
-        """Use the peer invitation or each player's bot DM, never both."""
+        """Use the shared invitation or private fallback, never both."""
         if context.bot_data.get(f"deck_{fight_id}_inline_message_id"):
             await self._send_inline_deck_selection(
                 context, fight_id, challenger_id, opponent_id, expected_user_id=challenger_id
             )
+        elif context.bot_data.get(f'deck_{fight_id}_group_picker'):
+            await self._send_group_deck_selection(context, fight_id)
         else:
             context.bot_data.pop(f"pvp_{fight_id}_deck_expected_user", None)
             await self._send_deck_selection(context, fight_id, challenger_id)
             await self._send_deck_selection(context, fight_id, opponent_id)
+
+    async def _send_group_deck_selection(self, context, fight_id):
+        from bot.navigation import private_link
+        from systems import mode_settings
+        fight = self.db.get_fight_by_id(fight_id)
+        if not fight or not fight.chat_id or fight.status in (FightStatus.COMPLETED, FightStatus.CANCELLED):
+            return
+        state = self.db.get_battle_deck_state(fight_id)
+        buttons = []
+        for role, uid, color in (('challenger', fight.challenger_id, '🔵'), ('opponent', fight.opponent_id, '🔴')):
+            name = self._battle_player_name(uid)[:30]
+            if state.get(role+'_deck_selected'):
+                buttons.append(InlineKeyboardButton('✅ '+name, callback_data='noop'))
+            else:
+                buttons.append(InlineKeyboardButton(color+' '+name+' · انتخاب دک',
+                    switch_inline_query_current_chat=f'pvpdeck {fight_id} {self._inline_user_token(uid)}'))
+        username = getattr(context.bot, 'username', None) or 'TelBattleBot'
+        rows = [buttons, [InlineKeyboardButton('انتخاب در پیوی @'+username, url=private_link(context,'nav_resume'))]]
+        duration = mode_settings.duration(self._mode_option('fight:'+fight_id,'deck','selection_seconds'))
+        await self._upsert_deck_status_message(context, fight_id, fight.chat_id,
+            f'🗂️ دک خودت را انتخاب کن.\n⏳ مهلت انتخاب: {duration}', reply_markup=InlineKeyboardMarkup(rows))
 
     async def _send_inline_deck_selection(
         self, context, fight_id: str, challenger_id: int, opponent_id: int,
@@ -1695,7 +1734,9 @@ class PvPHandlersMixin:
                     f"🃏 {deck['deck_name']}  ({card_names})",
                     callback_data=f"pvp_deck_{fight_id}_{deck['deck_id']}"
                 )])
-            keyboard.append([InlineKeyboardButton("⏱ مهلت: ۱ دقیقه", callback_data="noop")])
+            from systems import mode_settings
+            duration = mode_settings.duration(mode_settings.value_for(self.db,'fight:'+fight_id,'deck','selection_seconds'))
+            keyboard.append([InlineKeyboardButton(f"⏱ مهلت: {duration}", callback_data="noop")])
 
         try:
             panel = await context.bot.send_message(
@@ -1714,8 +1755,12 @@ class PvPHandlersMixin:
         self, context, fight_id: str, user_id: int, deck_id: str
     ) -> tuple:
         """Validate/store deck selection and start battle when both players are ready."""
+        async with deck_selection_lock(context, fight_id):
+            return await self._record_pvp_deck_selection_locked(context, fight_id, user_id, deck_id)
+
+    async def _record_pvp_deck_selection_locked(self, context, fight_id, user_id, deck_id):
         if self.db.cancel_fight_if_expired(fight_id):
-            return False, "مهلت یک‌دقیقه‌ای انتخاب دک تمام شده است", False
+            return False, "مهلت انتخاب دک تمام شده است", False
         active_fight = self.db.get_fight_by_id(fight_id)
         if not active_fight or active_fight.status in (
             FightStatus.COMPLETED,
@@ -1802,6 +1847,7 @@ class PvPHandlersMixin:
         deck_state = self.db.get_battle_deck_state(fight_id)
         if deck_state.get('challenger_deck_selected') and deck_state.get('opponent_deck_selected'):
             context.bot_data.pop(f"pvp_{fight_id}_deck_expected_user", None)
+            context.bot_data.pop(f'deck_{fight_id}_group_picker', None)
             cancel_job = getattr(self, "_cancel_mode_job", None)
             if callable(cancel_job):
                 cancel_job(context, f"gm-deck-selection-{fight_id}")
@@ -1838,6 +1884,8 @@ class PvPHandlersMixin:
             await self._send_inline_deck_selection(
                 context, fight_id, ch_id, op_id, expected_user_id=next_user_id
             )
+        elif context.bot_data.get(f'deck_{fight_id}_group_picker'):
+            await self._send_group_deck_selection(context, fight_id)
         return True, "دک انتخاب شد", False
 
     async def pvp_deck_select_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):

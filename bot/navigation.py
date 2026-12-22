@@ -263,12 +263,15 @@ async def resume(bot, update, context):
         if isinstance(group_panel, dict):
             group_panel = group_panel.get('message_id')
         link = message_link(location.get('origin_chat_id'), group_panel) or link
-        if panel:
+        group_deck = location.get('mode') == 'deck' and (location.get('origin_chat_id') or 0) < 0
+        if panel or context.bot_data.get(f'deck_{fight_id}_group_picker') or group_deck:
             decks = bot.db.get_battle_deck_state(fight_id)
             fight = bot.db.get_fight_by_id(fight_id)
             role = 'challenger' if fight and fight.challenger_id == user_id else 'opponent'
-            if fight and not decks.get(role + '_deck_selected'):
+            if (fight and user_id in (fight.challenger_id, fight.opponent_id) and fight.opponent_id
+                    and not decks.get(role + '_deck_selected') and not bot.db.cancel_fight_if_expired(fight_id)):
                 await bot._send_deck_selection(context, fight_id, user_id)
+                return
     if link:
         rows.append([Button('📍 ادامه در پیام بازی', url=link)])
     await update.effective_message.reply_text('▶️ بازی فعلی؛ انتخاب ثبت‌شده تغییر نمی‌کند و مهلت از نو شروع نمی‌شود.'
