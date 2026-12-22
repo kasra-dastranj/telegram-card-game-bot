@@ -9,6 +9,7 @@ import logging
 from typing import List, Dict, Optional, Tuple
 
 from core.models import Card, CardRarity
+from systems.deck_runtime import CARD_COUNT, CARD_KEYS
 from systems.shared_foundation import is_card_eligible, MatchContext
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ MAX_DECK_POINTS = 5
 
 # پیام‌های خطا
 ERR_MAX_DECKS       = "حداکثر ۵۰ دک مجاز است. یک دک را حذف کنید."
-ERR_CARD_COUNT      = "دک باید دقیقاً ۳ کارت داشته باشد."
+ERR_CARD_COUNT      = "دک باید دقیقاً ۴ کارت داشته باشد."
 ERR_DUPLICATE_CARD  = "کارت‌های تکراری در دک مجاز نیست."
 ERR_NOT_OWNED       = "کارت «{name}» در کلکسیون شما نیست."
 ERR_NAME_TOO_LONG   = "نام دک حداکثر ۲۰ کاراکتر می‌تواند باشد."
@@ -39,7 +40,7 @@ class DeckSystem:
     """سیستم مدیریت دک‌های بازیکنان"""
 
     MAX_DECKS         = 50
-    MAX_CARDS_PER_DECK = 3
+    MAX_CARDS_PER_DECK = CARD_COUNT
     MAX_NAME_LENGTH   = 20
 
     def __init__(self, db):
@@ -135,7 +136,7 @@ class DeckSystem:
         try:
             deck_id = self.db.create_deck(
                 player_id, name,
-                card_ids[0], card_ids[1], card_ids[2], victory_slogan=victory_slogan
+                card_ids[0], card_ids[1], card_ids[2], card_id_4=card_ids[3], victory_slogan=victory_slogan
             )
         except ValueError as error:
             return False, str(error)
@@ -177,6 +178,7 @@ class DeckSystem:
                 card_id_1=card_ids[0],
                 card_id_2=card_ids[1],
                 card_id_3=card_ids[2],
+                card_id_4=card_ids[3],
                 is_valid=1,
                 victory_slogan=victory_slogan
             )
@@ -207,7 +209,7 @@ class DeckSystem:
     def get_player_decks(self, player_id: int) -> List[Dict]:
         """همه دک‌های یک بازیکن با اطلاعات کامل کارت‌ها.
         Returns: لیست dict با کلیدهای:
-          deck_id, deck_name, is_valid, total_points, cards: [Card, Card, Card]
+          deck_id, deck_name, is_valid, total_points, cards: four Card objects
         """
         raw_decks = self.db.get_player_decks(player_id)
         result = []
@@ -215,16 +217,18 @@ class DeckSystem:
         for d in raw_decks:
             cards = self._load_deck_cards(player_id, d)
             total_pts = self._calc_points(cards)
+            valid=bool(d['is_valid']) and len(cards)==CARD_COUNT and len({c.card_id for c in cards})==CARD_COUNT
+            missing=any(d.get(key) and d[key] not in owned_ids for key in CARD_KEYS)
             result.append({
                 'deck_id':     d['deck_id'],
                 'deck_name':   d['deck_name'],
                 'victory_slogan': d.get('victory_slogan', ''),
-                'is_valid':    bool(d['is_valid']),
+                'is_valid':    valid,
                 'total_points': total_pts,
                 'cards':       cards,
-                'invalid_reason': ('یک یا چند کارت این دک دیگر در کلکسیون نیست؛ کارت جایگزین انتخاب کن.'
-                                   if any(d[key] not in owned_ids for key in ('card_id_1','card_id_2','card_id_3'))
-                                   else '' if d['is_valid'] else 'این دک نیاز به بازبینی دارد.'),
+                'invalid_reason': ('یک یا چند کارت این دک دیگر در کلکسیون نیست؛ کارت جایگزین انتخاب کن.' if missing
+                                   else 'برای دک قدیمی کارت چهارم را انتخاب کن.' if not d.get('card_id_4')
+                                   else '' if valid else 'این دک نیاز به بازبینی دارد.'),
             })
         return result
 
@@ -245,7 +249,7 @@ class DeckSystem:
         return self._load_deck_cards(player_id, deck)
 
     def validate_deck_integrity(self, player_id: int, deck_id: str) -> bool:
-        """بررسی اینکه هر ۳ کارت هنوز در کلکسیون هستند.
+        """بررسی اینکه هر ۴ کارت هنوز در کلکسیون هستند.
         اگر ناقص باشد is_valid=0 می‌کند و False برمی‌گرداند.
         """
         deck = self.db.get_deck_by_id(deck_id)
@@ -255,14 +259,14 @@ class DeckSystem:
             return False
 
         owned_ids = {c.card_id for c in self.db.get_player_cards(player_id)}
-        card_ids = [deck['card_id_1'], deck['card_id_2'], deck['card_id_3']]
+        card_ids = [deck.get(key) for key in CARD_KEYS]
 
         eligible_ids = {c.card_id for c in self.db.get_player_cards(player_id)
                         if is_card_eligible(c, MatchContext("deck"))}
         if any(cid in owned_ids and cid not in eligible_ids for cid in card_ids):
             return False  # Eligibility does not rewrite legacy ownership/decks.
 
-        if all(cid in owned_ids for cid in card_ids):
+        if len(set(card_ids))==CARD_COUNT and all(cid in owned_ids for cid in card_ids):
             return True
 
         # دک ناقص — علامت‌گذاری
@@ -275,7 +279,7 @@ class DeckSystem:
     def _load_deck_cards(self, player_id: int, deck_row: Dict) -> List[Card]:
         """بارگذاری Card objects از card_id های دک"""
         cards = []
-        for key in ('card_id_1', 'card_id_2', 'card_id_3'):
+        for key in CARD_KEYS:
             cid = deck_row.get(key)
             if cid:
                 card = (
@@ -301,7 +305,7 @@ class DeckSystem:
         for d in raw_decks:
             if not d['is_valid']:
                 continue  # قبلاً ناقص شناخته شده
-            card_ids = [d['card_id_1'], d['card_id_2'], d['card_id_3']]
+            card_ids = [d.get(key) for key in CARD_KEYS]
             if not all(cid in owned_ids for cid in card_ids):
                 self.db.update_deck(d['deck_id'], is_valid=0)
                 logger.info(f"Deck {d['deck_id']} invalidated during refresh")

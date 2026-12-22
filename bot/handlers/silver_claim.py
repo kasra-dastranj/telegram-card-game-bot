@@ -4,7 +4,7 @@ import uuid
 from html import escape
 
 from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup
-from telegram.error import TelegramError
+from telegram.error import TelegramError,BadRequest
 
 from bot.silver_claim_art import send_silver_sticker, silver_claim_picture
 from bot.card_reward_presentation import send_silver_claim_card
@@ -47,6 +47,9 @@ async def show_menu(bot, update, context, notice=None, receipt_action=None):
     markup = InlineKeyboardMarkup(keyboard)
     try:
         await update.callback_query.edit_message_text(text, reply_markup=markup)
+    except BadRequest as error:
+        if 'message is not modified' in str(error).lower():return
+        await update.effective_message.reply_text(text, reply_markup=markup)
     except TelegramError:
         # A deleted/old panel must not hide an already committed receipt.
         await update.effective_message.reply_text(text, reply_markup=markup)

@@ -1678,7 +1678,7 @@ class PvPHandlersMixin:
                 f"{prefix_text}"
                 f"🗂️ **انتخاب دک**\n\n"
                 f"⚠️ هیچ دک کاملی ندارید!\n"
-                f"لطفاً ابتدا یک دک ۳ کارته بسازید."
+                f"لطفاً ابتدا یک دک ۴ کارته بسازید."
             )
             keyboard = [
                 [InlineKeyboardButton("➕ ساخت دک جدید", callback_data="deck_create")],
@@ -1731,7 +1731,7 @@ class PvPHandlersMixin:
 
         # بارگذاری کارت‌های دک
         deck_cards = deck_system.get_deck_cards(deck_id, user_id)
-        if not deck_cards or len(deck_cards) != 3:
+        if not deck_cards or len(deck_cards) != 4:
             return False, "دک یافت نشد یا ناقص است", False
 
         card_ids = [c.card_id for c in deck_cards]
@@ -1824,6 +1824,8 @@ class PvPHandlersMixin:
 
             # ذخیره کامل deck_cards در battle_states
             self.db.init_battle_deck_cards(fight_id, ch_cards_ids, op_cards_ids)
+            from systems.deck_runtime import freeze
+            freeze(self.db, self.modes, fight_id)
 
             # شروع نبرد
             fight = self.db.get_fight_by_id(fight_id)

@@ -25,7 +25,7 @@ def test_random_normal_pack_is_complete_and_repeat_safe(tmp_path):
     assert len(db.get_player_cards(101)) == 10
     decks = DeckSystem(db).get_valid_decks(101)
     assert len(decks) == 1
-    assert [card.name for card in decks[0]["cards"]] == granted[:3]
+    assert [card.name for card in decks[0]["cards"]] == granted[:4]
     assert grant_starter_cards(db, 101) == []
     assert len(db.get_player_cards(101)) == 10
     assert len(db.get_player_decks(101)) == 1

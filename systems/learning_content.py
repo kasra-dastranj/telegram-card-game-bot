@@ -57,11 +57,20 @@ def read(db):
     from systems.mode_learning_content import entries
     present={item['id'] for item in result['entries']}
     result['entries'] += [item for item in entries() if item['id'] not in present]
+    from systems.mode_learning_content import refresh_stock
+    refresh_stock(result['entries'])
     # Refresh the exact obsolete stock paragraph, preserving authored text/media.
-    from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT
+    from bot.game_help import LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT, THREE_CARD_DECK_BONUS_TEXT, upgrade_deck_guide
     for item in result['entries']:
+        if item['id']=='easy':
+            from bot.game_help import GUIDES
+            old='📊 پاسخ‌ها با ویژگی‌ها و قانون همان سؤال امتیاز می‌گیرند؛ صرفاً Power بالاتر همیشه برنده نیست. در سؤال تریت یا مجموعه، کارت متناسب بر کارت نامتناسب اولویت دارد. سه جایگاه اول هر راند به‌ترتیب ۳، ۲ و ۱ امتیاز می‌گیرند؛ بقیه و کسی که انتخاب نکرده صفر می‌گیرند. پاسخ مساوی امتیاز مشترک می‌گیرد. امتیاز راندها جمع می‌شود و بیشترین مجموع، رتبهٔ اول است؛ امتیاز مساوی رتبهٔ مساوی دارد.'
+            paragraph=next(part for part in GUIDES['easy'].split('\n\n') if part.startswith('📊'))
+            item['text']=item['text'].replace(old,paragraph)
+        if item['kind']=='guide':
+            item['text']=item['text'].replace('ویژگی‌های مخفی ایزی مستقل از عددهای روی کارت‌اند.','در ایزی، شخصیتی را انتخاب کن که بیشتر به سؤال می‌خورد.')
         if item['id'] == 'deck':
-            item['text'] = item['text'].replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT)
+            item['text'] = upgrade_deck_guide(item['text']).replace(LEGACY_DECK_BONUS_TEXT, DECK_BONUS_TEXT).replace(THREE_CARD_DECK_BONUS_TEXT,DECK_BONUS_TEXT)
             from systems.deck_scoring import read as scoring_read,defaults as scoring_defaults,summary
             rules=scoring_read(db)
             if rules!=scoring_defaults():
@@ -104,6 +113,7 @@ def save(db, value):
             if not isinstance(item.get('title'), str) or not 1 <= len(item['title'].strip()) <= 80:raise ValueError('عنوان معتبر لازم است.')
             if not isinstance(item.get('text'), str) or not 1 <= len(item['text'].strip()) <= 20000:raise ValueError('متن بخش خالی یا بیش از حد بلند است.')
             media = item.get('media', [])
+            if key.startswith('mode-easy-template-') and media:raise ValueError('این بخش فقط برای ویرایش متن است.')
             if not isinstance(media, list) or len(media) > (1 if kind != 'guide' else 10):raise ValueError('تعداد رسانه‌های این بخش بیش از حد مجاز است.')
             for mid in media:
                 if not isinstance(mid,str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}',mid):raise ValueError('شناسهٔ رسانه معتبر نیست.')

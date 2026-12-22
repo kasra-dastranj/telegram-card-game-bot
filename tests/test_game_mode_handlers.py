@@ -225,7 +225,7 @@ def test_inline_private_quick_query_builds_an_accept_invitation(tmp_path, varian
 
 def test_inline_private_blank_or_whitespace_query_shows_all_game_modes(tmp_path):
     handler = GameModeHandlersMixin()
-    cards = [SimpleNamespace(), SimpleNamespace(), SimpleNamespace()]
+    cards = [SimpleNamespace() for _ in range(4)]
     handler.db = SimpleNamespace(get_player_cards=Mock(return_value=cards))
     from core.database import DatabaseManager
     handler.db.db_path = DatabaseManager(str(tmp_path/'inline.db')).db_path
@@ -559,7 +559,7 @@ def test_quick_group_details_are_delivered_privately_to_clicking_player():
         from_user=SimpleNamespace(id=1),
         answer=AsyncMock(),
     )
-    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()), bot_data={})
 
     asyncio.run(
         handler.game_report_handler(SimpleNamespace(callback_query=query), context)
@@ -600,7 +600,7 @@ def test_quick_report_explains_both_components_and_effects():
     )
     handler.db = SimpleNamespace(get_or_create_player=Mock(return_value=SimpleNamespace(first_name="Ali")))
     query = SimpleNamespace(data="gm_report_sum-report", from_user=SimpleNamespace(id=1), answer=AsyncMock())
-    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()), bot_data={})
 
     asyncio.run(handler.game_report_handler(SimpleNamespace(callback_query=query), context))
     raw_text = context.bot.send_message.await_args.kwargs["text"]
@@ -633,7 +633,7 @@ def test_quick_private_details_include_non_win_results_and_rewards(outcome):
     handler.modes = SimpleNamespace(get_report=Mock(return_value=report))
     handler.db = SimpleNamespace(get_or_create_player=Mock(side_effect=lambda uid: SimpleNamespace(first_name={1: 'MH', 2: 'ßoozad'}[uid])))
     query = SimpleNamespace(data='gm_report_finished', from_user=SimpleNamespace(id=2), answer=AsyncMock())
-    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()), bot_data={})
     asyncio.run(handler.game_report_handler(SimpleNamespace(callback_query=query), context))
     sent = context.bot.send_message.await_args.kwargs
     assert sent['chat_id'] == 2
@@ -658,7 +658,7 @@ def test_quick_details_keep_changed_arena_duplicate_stat_and_friendly_cost_priva
     handler.modes = SimpleNamespace(get_report=Mock(return_value=report), _arena=Mock(side_effect=AssertionError('use snapshot')))
     handler.db = SimpleNamespace(get_or_create_player=Mock(side_effect=lambda uid: SimpleNamespace(first_name=f'P{uid}')))
     query = SimpleNamespace(data='gm_report_friendly', from_user=SimpleNamespace(id=1), answer=AsyncMock())
-    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()), bot_data={})
     asyncio.run(handler.game_report_handler(SimpleNamespace(callback_query=query), context))
     text = _readable_text(context.bot.send_message.await_args.kwargs['text'])
     assert '🏜️' not in text and '🏙️' not in text

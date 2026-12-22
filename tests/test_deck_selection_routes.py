@@ -24,14 +24,14 @@ def deck_ui(tmp_path):
     handler.db = DatabaseManager(str(tmp_path / 'deck-routes.db'))
     for uid, name in [(1, 'MH'), (2, 'Varan'), (3, 'Other')]:
         handler.db.get_or_create_player(uid, first_name=name)
-    for cid in ('alpha', 'beta', 'gamma'):
+    for cid in ('alpha', 'beta', 'gamma', 'delta'):
         handler.db.add_card(Card(card_id=cid, name=cid.title(), rarity=CardRarity.NORMAL,
                                  power=60, speed=40, iq=50, popularity=30, abilities=[]))
         for uid in (1, 2, 3):
             handler.db.add_card_to_player(uid, cid)
     decks = {}
     for uid in (1, 2, 3):
-        ok, deck_id = DeckSystem(handler.db).create_deck(uid, ['alpha', 'beta', 'gamma'])
+        ok, deck_id = DeckSystem(handler.db).create_deck(uid, ['alpha', 'beta', 'gamma', 'delta'])
         assert ok
         decks[uid] = deck_id
     handler.modes = GameModeSystem(handler.db)
@@ -182,7 +182,7 @@ def test_random_deck_keeps_automatic_selection_without_any_picker(deck_ui, sourc
     handler._schedule_mode_job.assert_not_called()
     state = handler.db.get_battle_deck_state(key)
     assert state['challenger_deck_selected'] and state['opponent_deck_selected']
-    assert len(state['challenger_remaining_cards']) == len(state['opponent_remaining_cards']) == 3
+    assert len(state['challenger_remaining_cards']) == len(state['opponent_remaining_cards']) == 4
 
 
 def test_group_deck_rejects_another_players_deck_and_expired_choices(deck_ui):

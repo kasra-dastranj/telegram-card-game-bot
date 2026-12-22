@@ -5,10 +5,9 @@ from io import BytesIO
 from telegram import InlineKeyboardButton as Button,InlineKeyboardMarkup as Markup
 from telegram.ext import ApplicationHandlerStop
 from systems import learning,learning_content as content,mode_learning as service
-from systems.mode_learning_content import TITLES
+from systems.mode_learning_content import TITLES,EASY_TEMPLATES
 
 logger=logging.getLogger(__name__)
-NAMES=('تو','بازیکن تمرینی ۱','بازیکن تمرینی ۲')
 STATS={'power':'قدرت','speed':'سرعت','iq':'IQ','popularity':'محبوبیت'}
 
 
@@ -27,17 +26,37 @@ def controls(user,value):
         indices=list(range(len(data['pool'])))
         if step=='round' and mode=='deck':indices=[i for i in data['deck'] if i not in [h['mine'] for h in data['history']]]
         rows=[[make(('✅ ' if step=='build' and i in data['deck'] else '')+data['pool'][i]['name']+' · '+data['pool'][i]['rarity'].title(),'card_'+str(i))] for i in indices]
-        if step=='build':rows.append([make('تأیید دک · '+str(len(data['deck']))+' از ۳','confirm')])
+        if step=='build':rows.append([make('تأیید دک · '+str(len(data['deck']))+' از ۴','confirm')])
     elif step=='complete':return [[make('🎁 دریافت جایزهٔ سیلور کلیم','gift')],[Button('📖 راهنما',callback_data='bn_help')]]
     elif step in ('reward','already'):return [[Button('🎮 منوی اصلی',callback_data='back_to_main')],[Button('📖 راهنما',callback_data='bn_help')]]
     else:rows=[[make('ادامهٔ آموزش','next')]]
     return rows+[[make('⏭ خروج از آموزش','skip')]]
 
 
-def totals(data):
+def easy_text(templates,key,**values):
+    import re
+    text=(templates or {}).get(key,EASY_TEMPLATES[key][1])
+    return re.sub(r'\{([a-z_]+)\}',lambda match:str(values.get(match[1],match[0])),text)
+
+
+def easy_names(templates):
+    return tuple(easy_text(templates,key) for key in ('player_self','player_one','player_two'))
+
+
+def easy_question(question,templates):
+    key='question_'+question.get('id','').removeprefix('practice_')
+    if key not in EASY_TEMPLATES:return question['text']
+    return easy_text(templates,key,trait=question.get('trait',''))
+
+
+def totals(data,templates=None):
     if data['lesson_mode']=='easy':
         scores=data['scores'];best=max(scores)
-        return '🏁 جمع امتیازها\n'+'\n'.join(name+': '+str(score) for name,score in zip(NAMES,scores))+'\n🏆 '+ '، '.join(name for name,score in zip(NAMES,scores) if score==best)
+        names=easy_names(templates)
+        lines=[easy_text(templates,'summary_heading')]
+        lines.extend(easy_text(templates,'summary_row',player=name,points=score) for name,score in zip(names,scores))
+        lines.append(easy_text(templates,'winner',winners='، '.join(name for name,score in zip(names,scores) if score==best)))
+        return '\n'.join(lines)
     own=data['wins'][0]*data['rules']['round_win']+data['bonus']['score']
     other=data['wins'][1]*data['rules']['round_win']+data['rival_bonus']['score']
     lines=['🏁 نتیجهٔ تمرین دک']
@@ -47,7 +66,7 @@ def totals(data):
     return '\n'.join(lines)
 
 
-def extra(value):
+def extra(value,templates=None):
     data=value['data'];step=service.phase(value);mode=service.mode_of(value)
     if step=='build':
         lines=['🎴 کارت‌های تمرینی']
@@ -65,7 +84,8 @@ def extra(value):
         from bot.battle_visuals import rule_lines
         arena=data['arenas'][data['round']-1]
         return f'راند {data["round"]} از ۳\n'+str(arena.get('name_fa') or arena.get('name') or '')+'\n'+'\n'.join(rule_lines(arena,'deck'))
-    if mode=='easy' and step=='round':return f'❓ راند {data["round"]} از ۳\n'+data['questions'][data['round']-1]['text']
+    if mode=='easy' and step=='round':
+        return easy_text(templates,'round_heading',round=data['round'],question=easy_question(data['questions'][data['round']-1],templates))
     if step=='round_result':
         history=data['history'][-1]
         if mode=='deck':
@@ -76,12 +96,12 @@ def extra(value):
             elif outcome['reason']=='stat':lines.append('معیار عددی '+STATS.get(outcome['compare_stat'],outcome['compare_stat'])+': '+str(outcome['challenger_value'])+' در برابر '+str(outcome['opponent_value']))
             else:lines.append('برتری تریتی مشخص نشد و معیار عددی دوم هم بسته بود.')
             return '\n'.join(lines)
-        lines=['❓ '+history['question']['text']]
+        names=easy_names(templates)
+        lines=[easy_text(templates,'result_heading',question=easy_question(history['question'],templates))]
         for entry in history['entries']:
-            values='، '.join(STATS.get(k,k)+': '+str(v) for k,v in entry['components'].items())
-            lines.append(f'{NAMES[entry["player"]]} · {entry["card_name"]}\n{values} · رتبه {entry["rank"]} · +{entry["points"]} امتیاز'+(' · خارج از شرط سؤال' if not entry['eligible'] else ''))
+            lines.append(easy_text(templates,'result_row',player=names[entry['player']],card=entry['card_name'],rank=entry['rank'],points=entry['points']))
         return '\n'.join(lines)
-    if step in ('manage','summary','complete'):return totals(data)
+    if step in ('manage','summary','complete'):return totals(data,templates)
     return ''
 
 
@@ -108,9 +128,11 @@ async def picture(bot,context,value):
 
 async def render(bot,context,user,value,*,page=0,edit=None,notice='',destination=None):
     mode=service.mode_of(value);step=service.phase(value)
-    item=content.entry(bot.db,'mode-'+mode+'-'+step)
+    entries={item['id']:item for item in content.read(bot.db)['entries'] if item['active']}
+    item=entries['mode-'+mode+'-'+step]
+    templates={key:entries['mode-easy-template-'+key]['text'] for key in EASY_TEMPLATES} if mode=='easy' else None
     text=(notice+'\n\n' if notice else '')+item['text']
-    details=extra(value)
+    details=extra(value,templates)
     if details:text+='\n\n'+details
     asset=content.media(bot.db,item['media'][0]) if item['media'] else None
     generated=None

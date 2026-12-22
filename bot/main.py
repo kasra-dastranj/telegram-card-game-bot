@@ -415,7 +415,7 @@ class TelegramCardBot(
 
     # ==================== CHANNEL MEMBERSHIP CHECK ====================
 
-    async def is_user_in_channel(self, user_id: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    async def is_user_in_channel(self, user_id: int, context: ContextTypes.DEFAULT_TYPE, *, fresh=False) -> bool:
         """بررسی عضویت کاربر در کانال الزامی"""
         try:
             from systems.channel_lock import read
@@ -423,10 +423,20 @@ class TelegramCardBot(
             if not settings['enabled']:
                 return True
             channel=settings['channel']
+            import time
+            from collections import OrderedDict
+            from bot.request_guard import settings as request_settings
+            data=getattr(context,'bot_data',None)
+            cache=data.setdefault('_membership_cache',OrderedDict()) if isinstance(data,dict) else OrderedDict()
+            ttl=request_settings(self,context)['membership_cache_seconds'] if isinstance(data,dict) else 0
+            key=(channel,user_id)
+            saved=cache.get(key)
+            if not fresh and saved and time.monotonic()-saved[0]<ttl:return saved[1]
             member = await context.bot.get_chat_member(int(channel) if channel.startswith('-') else channel, user_id)
-            if member.status in ["member", "administrator", "creator"]:
-                return True
-            return False
+            allowed=member.status in ["member", "administrator", "creator"]
+            cache[key]=(time.monotonic(),allowed);cache.move_to_end(key)
+            while len(cache)>4096:cache.popitem(last=False)
+            return allowed
         except telegram.error.BadRequest as e:
             logger.error(f"Error checking membership for user {user_id}: {e}")
             return False
@@ -472,8 +482,18 @@ class TelegramCardBot(
         from telegram.ext import TypeHandler
         from bot.analytics import before as analytics_before,after as analytics_after
         async def activity_after(update,context):
-            await analytics_after(self,update,context)
+            from bot.request_guard import after
+            try:await analytics_after(self,update,context)
+            finally:after(context)
         async def learning_guard(update, context):
+            from bot.request_guard import before,after
+            await before(self,update,context)
+            try:
+                await guarded_update(update,context)
+            except BaseException:
+                after(context)
+                raise
+        async def guarded_update(update, context):
             from bot.account_safety import guard as safety_guard
             await safety_guard(self,update,context)
             await analytics_before(self,update,context)
@@ -640,7 +660,7 @@ class TelegramCardBot(
         app.add_handler(CallbackQueryHandler(self.deck_menu_handler, pattern="^deck_menu$"))
         app.add_handler(CallbackQueryHandler(self.deck_create_start_handler, pattern="^deck_create$"))
         app.add_handler(CallbackQueryHandler(self.deck_build_category_handler, pattern="^deck_build_cat_"))
-        app.add_handler(CallbackQueryHandler(self.deck_build_back_handler, pattern="^deck_build_back_step[1-3]$"))
+        app.add_handler(CallbackQueryHandler(self.deck_build_back_handler, pattern="^deck_build_back_step[1-4]$"))
         app.add_handler(CallbackQueryHandler(self.deck_build_pick_handler, pattern="^deck_build_pick_"))
         app.add_handler(CallbackQueryHandler(self.deck_build_skip_name_handler, pattern="^deck_build_skip_name$"))
         app.add_handler(CallbackQueryHandler(self.deck_build_skip_slogan_handler, pattern="^deck_build_skip_slogan$"))
@@ -710,6 +730,8 @@ class TelegramCardBot(
 
     async def error_handler(self, update: object, context: ContextTypes.DEFAULT_TYPE):
         """هندلر خطاها"""
+        from bot.request_guard import after as release_request
+        release_request(context)
         from bot.analytics import after
         await after(self,update,context,error=True)
         logger.error(f"Exception while handling an update: {context.error}", exc_info=context.error)

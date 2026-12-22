@@ -221,7 +221,7 @@ class Replacement:
         self.affected_users = sorted({r['user_id'] for table in ('player_cards', 'player_card_stacks')
                                       for r in rows(self.conn, table) if r['card_id'] in removed_ids})
         self.affected_decks = [r['deck_id'] for r in rows(self.conn, 'player_decks')
-                               if any(r[k] in removed_ids for k in ('card_id_1', 'card_id_2', 'card_id_3'))]
+                               if any(r[k] in removed_ids for k in ('card_id_1', 'card_id_2', 'card_id_3', 'card_id_4'))]
         self.card_map = {}
         for old in self.removed:
             # Deterministic replacement by type; delegated selection is reported.
@@ -402,7 +402,7 @@ class Replacement:
                      'active_skins', 'rare_cards_info')
         for old in self.removed:
             cid = old['card_id']
-            for row in self.conn.execute('SELECT deck_id FROM player_decks WHERE card_id_1=? OR card_id_2=? OR card_id_3=?', (cid, cid, cid)).fetchall():
+            for row in self.conn.execute('SELECT deck_id FROM player_decks WHERE card_id_1=? OR card_id_2=? OR card_id_3=? OR card_id_4=?', (cid, cid, cid, cid)).fetchall():
                 self.delete('player_decks', 'deck_id', row[0])
                 self.delete('foundation_settings', 'key', 'deck_presentation:' + row[0])
             for row in self.conn.execute('SELECT skin_id FROM skins WHERE card_id=?', (cid,)).fetchall():
@@ -451,7 +451,7 @@ class Replacement:
                  'rare_card_instances', 'rare_cards_info', 'rare_cards_log', 'card_avatars',
                  'player_avatar_choices', 'avatar_face_metadata', 'retired_card_catalog',
                  # Match snapshots retain the original card identity and metadata.
-                 'objective_cards'}
+                 'objective_cards','deck_pick_tokens','deck_round_choices'}
         # Older installations can still have these unused tables. Leave their
         # schema intact and require a separate review if either contains data.
         for table in ('ability_cooldowns', 'card_wins'):

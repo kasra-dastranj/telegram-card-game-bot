@@ -437,6 +437,13 @@ def test_easy_details_keep_tied_places_and_all_rounds_within_message_limit(scene
     parts = easy_victory.details_parts(report, bot.db, limit=110)
     combined = readable('\n'.join(parts))
     assert len(parts) > 1 and all(len(part) <= 110 for part in parts)
+    standings, rounds = combined.split('🎯 راند 1:', 1)
+    assert '🏆 رتبه‌بندی نهایی' in standings
+    assert '🥇 اول · MH_*' in standings
+    assert '🥇 اول · Varan' in standings
+    assert '🥉 سوم · کسری' in standings
+    assert 'رتبهٔ 4 · چهارم' in standings
+    assert standings.index('🥇 اول · MH_*') < standings.index('🥉 سوم · کسری') < standings.index('رتبهٔ 4 · چهارم')
     assert '🎯 راند 1: کدام قوی‌تر است؟' in combined
     assert '🎯 راند 2: کدام قوی‌تر است؟' in combined
     assert '🥇 اول · Varan: دیگری' in combined

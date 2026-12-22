@@ -1199,15 +1199,18 @@ class GameModeSystem:
     def calculate_deck_synergy(self, card_ids: Iterable, user_id: Optional[int] = None, *, rules=None) -> Dict[str, Any]:
         """One scoring source for previews and settlement, using actual forms.
 
-        Every trait/collection must be shared by all three distinct cards.
+        Every trait/collection must be shared by the whole four-card roster.
+        Three-card snapshots remain supported for matches already in progress.
         Collections have no cap; printed card types, not highest stats, count.
         """
         cards = [item if hasattr(item, 'card_id') else
                  self.db.get_card_by_id_for_player(item, user_id) if user_id is not None else
                  self.db.get_card_by_id(item) for item in card_ids]
         cards = [card for card in cards if card]
-        if len(cards) != 3 or len({card.card_id for card in cards}) != 3:
+        count=len(cards)
+        if count not in (3,4) or len({card.card_id for card in cards}) != count:
             return {"score": 0, "reasons": []}
+        group='چهار' if count==4 else 'سه'  # Three-card snapshots may finish after rollout.
         from systems.deck_scoring import read as scoring_read
         rules=rules if rules is not None else scoring_read(self.db)
         metadata = [self.metadata_for_card(card) for card in cards]
@@ -1219,27 +1222,27 @@ class GameModeSystem:
             if not points:continue
             names = [collection_names(item) if field == "collections" else item.get("traits", []) for item in metadata]
             maps = [{name.strip().casefold(): name.strip() for name in values if name.strip()} for values in names]
-            common = set(maps[0]).intersection(maps[1], maps[2])
+            common = set(maps[0]).intersection(*maps[1:])
             for key in sorted(common):
                 score += points
                 name = bidi_isolate(maps[0][key])
-                reasons.append(f"سه کارت از {name}: +{points}" if field == "collections" else f"تریت مشترک هر سه کارت، {name}: +{points}")
+                reasons.append(f"{group} کارت از {name}: +{points}" if field == "collections" else f"تریت مشترک هر {group} کارت، {name}: +{points}")
 
         types = [normalize_quick_card_type(card.card_type) for card in cards]
         if all(types):
             if len(set(types)) == 1:
                 score += rules["same_type"]
-                if rules['same_type']:reasons.append(f"سه کارت {QUICK_CARD_TYPE_LABELS[types[0]]}: +{rules['same_type']}")
-            elif len(set(types)) == 3:
+                if rules['same_type']:reasons.append(f"{group} کارت {QUICK_CARD_TYPE_LABELS[types[0]]}: +{rules['same_type']}")
+            elif len(set(types)) == count:
                 score += rules["different_types"]
-                if rules['different_types']:reasons.append(f"سه نوع متفاوت کارت: +{rules['different_types']}")
+                if rules['different_types']:reasons.append(f"{group} نوع متفاوت کارت: +{rules['different_types']}")
 
         rarities = [str(getattr(card.rarity, 'value', card.rarity)).strip().casefold() for card in cards]
         if len(set(rarities)) == 1:
             bonus = rules.get(rarities[0], 0)
             if bonus:
                 score += bonus
-                reasons.append(f"سه کارت {rarities[0].title()}: +{bonus}")
+                reasons.append(f"{group} کارت {rarities[0].title()}: +{bonus}")
         rare_count = rarities.count('rare')
         if rare_count and rules['each_rare']:
             score += rare_count * rules["each_rare"]

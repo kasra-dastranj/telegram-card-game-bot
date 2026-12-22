@@ -67,10 +67,10 @@ def test_deck_group_invite_keeps_accept_button_and_short_copy(tmp_path, variant)
     handler = GameModeHandlersMixin()
     handler.db = DatabaseManager(str(tmp_path / 'invite.db'))
     handler.db.get_or_create_player(1, first_name='MH')
-    for cid in ('a', 'b', 'c'):
+    for cid in ('a', 'b', 'c', 'd'):
         handler.db.add_card(Card(cid, cid.upper(), CardRarity.NORMAL, 50, 50, 50, 50, []))
         handler.db.add_card_to_player(1, cid)
-    handler.db.create_deck(1, 'Test deck', 'a', 'b', 'c')
+    handler.db.create_deck(1, 'Test deck', 'a', 'b', 'c', card_id_4='d')
     handler.modes = GameModeSystem(handler.db)
     handler._schedule_mode_job = Mock()
     query = SimpleNamespace(data=f'gm_variant_deck_{variant}', from_user=SimpleNamespace(id=1, first_name='MH'),

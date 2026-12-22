@@ -54,6 +54,7 @@ def begin(db,user,mode,modes):
     data={'lesson_mode':mode,'pool':pool(db,user,modes),'deck':[],'history':[],
           'round':1,'wins':[0,0],'scores':[0,0,0],'rules':deck_scoring.read(db)}
     if mode=='deck':
+        if len(data['pool'])<4:raise ValueError('برای تمرین دک حداقل چهار شخصیت مجاز در فهرست بازی لازم است.')
         arenas=[]
         for item in modes.arena_registry.list_arenas(False):
             runtime=modes.arena_registry.runtime(item['arena_id'],'deck','telegram')
@@ -64,7 +65,7 @@ def begin(db,user,mode,modes):
             arenas=[{'id':'lesson_deck','arena_id':'lesson_deck','name_fa':'زمین تمرینی دک',
                 'trait_ranks':[[t] for t in traits[:3]],'compare_stat':'power','stat_tiebreak_enabled':True}]
         data['arenas']=[copy.deepcopy(arenas[i%len(arenas)]) for i in range(3)]
-        data['rival_deck']=list(range(len(data['pool'])-3,len(data['pool'])))
+        data['rival_deck']=list(range(len(data['pool'])-4,len(data['pool'])))
         data['rival_bonus']=modes.calculate_deck_synergy([card(data,i) for i in data['rival_deck']],rules=data['rules'])
     else:
         trait=next((t for p in data['pool'] for t in p['_metadata'].get('traits',[])),None)
@@ -111,10 +112,10 @@ def advance(db,user,token,action,modes):
             index=int(action[5:])
             if not 0<=index<len(data['pool']):raise ValueError('کارت معتبر انتخاب کن.')
             if index in data['deck']:data['deck'].remove(index)
-            elif len(data['deck'])<3:data['deck'].append(index)
-            else:raise ValueError('سه کارت انتخاب کردی؛ برای تعویض، اول یکی را بردار.')
+            elif len(data['deck'])<4:data['deck'].append(index)
+            else:raise ValueError('چهار کارت انتخاب کردی؛ برای تعویض، اول یکی را بردار.')
             target='build'
-        elif action=='confirm' and len(data['deck'])==3:
+        elif action=='confirm' and len(data['deck'])==4:
             data['bonus']=modes.calculate_deck_synergy([card(data,i) for i in data['deck']],rules=data['rules'])
             target='bonus'
     elif step=='round' and action.startswith('card_') and action[5:].isdigit():

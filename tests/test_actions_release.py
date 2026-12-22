@@ -308,6 +308,19 @@ def test_isolated_preflight_accepts_current_startup_and_rejects_migration_on_cop
     prepare_safety_and_lessons(copy)
     prepared = subprocess.run(command, cwd=str(tmp_path), env=env, capture_output=True)
     assert prepared.returncode == 0, prepared.stderr.decode('utf-8', errors='replace')
+    # Four-card Deck storage must be prepared before activating the new code.
+    for _ in range(2):
+        with sqlite3.connect(str(copy)) as legacy:
+            legacy.execute('ALTER TABLE player_decks DROP COLUMN card_id_4')
+            legacy.execute('DROP TABLE bot_detail_deliveries')
+        if _ == 0:
+            rejected = subprocess.run(command, cwd=str(tmp_path), env=env, capture_output=True)
+            assert rejected.returncode != 0
+    from migrations.migrate_deck_four_cards import apply_migration as prepare_four_card_decks
+    prepare_four_card_decks(copy)
+    prepare_four_card_decks(copy)
+    prepared = subprocess.run(command, cwd=str(tmp_path), env=env, capture_output=True)
+    assert prepared.returncode == 0, prepared.stderr.decode('utf-8', errors='replace')
     with (release / "core/database.py").open("a", encoding="utf-8") as changed:
         changed.write("\nimport os\nwith sqlite3.connect(os.environ['DATABASE_PATH']) as c:\n    c.execute('CREATE TABLE unreviewed_migration (value INTEGER)')\n")
     failed = subprocess.run(command, cwd=str(tmp_path), env=env, capture_output=True)

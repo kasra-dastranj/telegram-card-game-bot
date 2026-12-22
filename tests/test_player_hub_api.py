@@ -137,18 +137,18 @@ def test_deck_crud_uses_owned_cards_and_returns_synergy(hub_client):
     card_ids = [card.card_id for card in db.get_player_cards(101)]
     created = client.post(
         "/api/v1/decks",
-        json={"name": "تیم اصلی", "card_ids": card_ids[:3]},
+        json={"name": "تیم اصلی", "card_ids": card_ids[:4]},
         headers=_headers(101),
     )
     assert created.status_code == 201
     deck = created.get_json()["data"]
     assert deck["deck_name"] == "تیم اصلی"
-    assert len(deck["cards"]) == 3
+    assert len(deck["cards"]) == 4
     assert "score" in deck["synergy"]
 
     updated = client.put(
         f"/api/v1/decks/{deck['deck_id']}",
-        json={"name": "تیم دوم", "card_ids": card_ids[1:4]},
+        json={"name": "تیم دوم", "card_ids": list(reversed(card_ids[:4]))},
         headers=_headers(101),
     )
     assert updated.status_code == 200
@@ -167,7 +167,7 @@ def test_deck_api_uses_new_uncapped_score_and_current_owned_forms(hub_client):
     from systems.card_inventory_system import CardInventorySystem
     client, db = hub_client
     modes = GameModeSystem(db)
-    ids = ['score-a','score-b','score-c']
+    ids = ['score-a','score-b','score-c','score-d']
     for cid in ids:
         db.add_card(Card(cid,cid,CardRarity.NORMAL,5,4,3,2,[],card_type='POWER_TYPE'))
         db.add_card_to_player(101,cid)
@@ -193,14 +193,14 @@ def test_deck_creation_rejects_duplicate_and_foreign_cards(hub_client):
     owned = [card.card_id for card in db.get_player_cards(101)]
     duplicate = client.post(
         "/api/v1/decks",
-        json={"card_ids": [owned[0], owned[0], owned[1]]},
+        json={"card_ids": [owned[0], owned[0], owned[1], owned[2]]},
         headers=_headers(101),
     )
     assert duplicate.status_code == 400
 
     foreign = client.post(
         "/api/v1/decks",
-        json={"card_ids": owned[:3]},
+        json={"card_ids": owned[:4]},
         headers=_headers(202),
     )
     assert foreign.status_code == 400
@@ -267,7 +267,7 @@ def test_fusion_preview_and_execute_consume_two_cards_atomically(hub_client):
     card_ids = [card.card_id for card in cards]
     for card_id in card_ids:
         db.set_player_card_rarity_override(101, card_id, "normal")
-    ok, deck_id = miniapp.DeckSystem(db).create_deck(101, card_ids, "Fusion Deck")
+    ok, deck_id = miniapp.DeckSystem(db).create_deck(101, card_ids+[db.get_player_cards(101)[3].card_id], "Fusion Deck")
     assert ok
 
     preview = client.post(

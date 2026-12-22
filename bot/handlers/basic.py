@@ -226,7 +226,7 @@ class BasicHandlersMixin:
         
         user = query.from_user
         
-        if await self.is_user_in_channel(user.id, context):
+        if await self.is_user_in_channel(user.id, context, fresh=True):
             await self.start_command(update, context)
         else:
             # هنوز عضو نشده
@@ -969,11 +969,9 @@ class BasicHandlersMixin:
             keyboard = [[InlineKeyboardButton("🏆 Leaderboard", callback_data="leaderboard")]]
             reply_markup = InlineKeyboardMarkup(keyboard)
 
-            await context.bot.send_message(
-                chat_id=query.message.chat_id,
-                text=text,
-                reply_markup=reply_markup
-            )
+            from bot.detail_delivery import send_once
+            await send_once(self,update,context,lambda:context.bot.send_message(
+                chat_id=query.message.chat_id,text=text,reply_markup=reply_markup))
 
         except Exception as e:
             logger.error(f"Error in match_info_handler for fight {fight_id}: {e}", exc_info=True)

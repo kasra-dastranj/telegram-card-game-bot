@@ -110,7 +110,7 @@ def _grant_in(db, conn, user_id):
     if not conn.execute('SELECT 1 FROM player_decks WHERE player_id=? LIMIT 1', (user_id,)).fetchone():
         now = datetime.now(timezone.utc).isoformat()
         conn.execute('''INSERT INTO player_decks
-            (deck_id,player_id,deck_name,card_id_1,card_id_2,card_id_3,is_valid,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,1,?,?)''', (str(uuid.uuid4()), user_id, 'دک آغازین',
-                selected[0].card_id, selected[1].card_id, selected[2].card_id, now, now))
+            (deck_id,player_id,deck_name,card_id_1,card_id_2,card_id_3,card_id_4,is_valid,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,1,?,?)''', (str(uuid.uuid4()), user_id, 'دک آغازین',
+                selected[0].card_id, selected[1].card_id, selected[2].card_id, selected[3].card_id, now, now))
     return result

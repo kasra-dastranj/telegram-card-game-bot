@@ -224,7 +224,17 @@ async def deck_picture(handler, context, fight_id, fight, cards, scores, winner_
             items = []
             played = [item.get('cards', {}).get(str(uid)) for item in (report or {}).get('rounds', [])]
             played = [item for item in played if item]
-            if played:
+            roster=(report or {}).get('rosters',{}).get(str(uid),[])
+            if len(roster)==4:
+                from core.models import Card
+                for item in roster:
+                    card=Card.from_dict(item)
+                    used=next((round_['round'] for round_ in report.get('rounds',[])
+                               if round_.get('cards',{}).get(str(uid),{}).get('card_id')==card.card_id),None)
+                    items.append({'name':item.get('display_name',card.name),'rarity':card.rarity.value,
+                        'serial':item.get('serial'),'played_round':used,
+                        'image':await card_art(handler,context,card,preserve_alpha=True)})
+            elif played:
                 for item in played[:3]:
                     cid = item.get('card_id')
                     card = handler.db.get_card_by_id_for_rarity(cid, item['rarity']) if cid else None

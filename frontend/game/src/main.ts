@@ -609,7 +609,7 @@ function decksTemplate(): string {
     ${resourceHud()}
     <div class="hub-scroll">
       <header class="hub-title"><div><p class="eyebrow">DECK LAB</p><h1>دک‌های من</h1></div><button class="compact-cta" data-action="new-deck">دک جدید</button></header>
-      <p class="section-note">سه کارت انتخاب کن؛ ترکیبی بساز که نقطه‌ضعف‌های هم را پوشش بدهند.</p>
+      <p class="section-note">چهار کارت انتخاب کن؛ ترکیبی بساز که نقطه‌ضعف‌های هم را پوشش بدهند.</p>
       <div class="deck-list">${state.loading ? skeletons() : decks || `<div class="empty-deck"><div class="empty-deck__cards" aria-hidden="true"><i></i><i>${lobbyIcon("decks")}</i><i></i></div><h2>ترکیب برنده‌ات را بساز</h2><p>هنوز دکی نساختی.</p><button class="secondary-button" data-action="new-deck">ساخت اولین دک</button></div>`}</div>
     </div>
     ${bottomNav("decks")}
@@ -623,9 +623,9 @@ function deckEditorSheet(): string {
   return `<div class="sheet-backdrop" data-action="close-deck-editor"></div><aside class="deck-editor glass-panel" role="dialog" aria-modal="true" aria-label="ویرایش دک">
     <header><div><p class="eyebrow">${editor.deckId ? "EDIT DECK" : "NEW DECK"}</p><h2>${editor.deckId ? "ویرایش دک" : "ساخت دک"}</h2></div><button class="sheet-close" data-action="close-deck-editor" aria-label="بستن">×</button></header>
     <label class="deck-name-field"><span>نام دک</span><input id="deck-name" maxlength="20" value="${escapeHtml(editor.name)}" placeholder="مثلاً تیم اصلی"></label>
-    <div class="selection-counter"><strong>${editor.cardIds.length} / 3</strong><span>سه کارت متفاوت انتخاب کن</span></div>
+    <div class="selection-counter"><strong>${editor.cardIds.length} / 4</strong><span>چهار کارت متفاوت انتخاب کن</span></div>
     <div class="deck-picker">${state.cards.filter(card=>card.origin!=="custom").map((card) => `<button class="deck-pick ${editor.cardIds.includes(card.card_id) ? "is-selected" : ""}" data-action="toggle-deck-card" data-id="${escapeHtml(card.card_id)}" aria-pressed="${editor.cardIds.includes(card.card_id)}"><span style="background-image:url('${escapeHtml(card.image_url)}')"></span><b dir="auto">${escapeHtml(card.display_name || card.name)}</b><small dir="ltr">${escapeHtml(card.rarity.toUpperCase())}</small></button>`).join("")}</div>
-    <button class="primary-button" data-action="save-deck" ${editor.cardIds.length !== 3 || state.loading ? "disabled" : ""}>${state.loading ? "در حال ذخیره…" : "ذخیره دک"}</button>
+    <button class="primary-button" data-action="save-deck" ${editor.cardIds.length !== 4 || state.loading ? "disabled" : ""}>${state.loading ? "در حال ذخیره…" : "ذخیره دک"}</button>
   </aside>`;
 }
 
@@ -1470,7 +1470,7 @@ function editDeck(deckId?: string): void {
 
 async function saveDeck(): Promise<void> {
   const editor = state.deckEditor;
-  if (!editor || editor.cardIds.length !== 3 || state.loading) return;
+  if (!editor || editor.cardIds.length !== 4 || state.loading) return;
   state.loading = true;
   render();
   try {
@@ -2104,8 +2104,8 @@ ui.addEventListener("click", (event) => {
   if (action === "toggle-deck-card" && state.deckEditor) {
     const cardId = button.dataset.id || "";
     const selected = state.deckEditor.cardIds.includes(cardId);
-    state.deckEditor.cardIds = selected ? state.deckEditor.cardIds.filter((id) => id !== cardId) : state.deckEditor.cardIds.length < 3 ? [...state.deckEditor.cardIds, cardId] : state.deckEditor.cardIds;
-    if (!selected && state.deckEditor.cardIds.length === 3 && !state.deckEditor.cardIds.includes(cardId)) showToast("هر دک فقط سه کارت دارد");
+    state.deckEditor.cardIds = selected ? state.deckEditor.cardIds.filter((id) => id !== cardId) : state.deckEditor.cardIds.length < 4 ? [...state.deckEditor.cardIds, cardId] : state.deckEditor.cardIds;
+    if (!selected && state.deckEditor.cardIds.length === 4 && !state.deckEditor.cardIds.includes(cardId)) showToast("هر دک فقط چهار کارت دارد");
     render();
   }
   if (action === "save-deck") void saveDeck();

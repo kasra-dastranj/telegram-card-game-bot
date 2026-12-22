@@ -111,8 +111,8 @@ class CardInventorySystem:
         if not counts:
             conn.execute("DELETE FROM player_cards WHERE user_id=? AND card_id=?", (user_id, card_id))
             conn.execute("""UPDATE player_decks SET is_valid=0 WHERE player_id=?
-                AND (card_id_1=? OR card_id_2=? OR card_id_3=?)""",
-                (user_id, card_id, card_id, card_id),
+                AND (card_id_1=? OR card_id_2=? OR card_id_3=? OR card_id_4=?)""",
+                (user_id, card_id, card_id, card_id, card_id),
             )
             return
         row = conn.execute(

@@ -207,7 +207,10 @@ async def _action(bot, update, context, current, action):
             for effect,title in [(p.get('passive'),'پسیو'),(p.get('opponent_ability_effect'),'ابیلیتی حریف')]:
                 if effect:changes.append(title+' '+STAT_NAMES[effect['stat']]+' '+f"{effect['delta']:+d}")
             if changes:lines.append(' · '.join(changes))
-        await query.answer();await context.bot.send_message(chat_id=user,text='\n'.join(lines),parse_mode=None);return
+        await query.answer()
+        from bot.detail_delivery import send_once
+        await send_once(bot,update,context,lambda:context.bot.send_message(chat_id=user,text='\n'.join(lines),parse_mode=None))
+        return
     elif phase in ('complete','reward','already_rewarded') and action=='reward':
         result=lessons.claim_reward(bot.db,user,token)
         await query.answer()
