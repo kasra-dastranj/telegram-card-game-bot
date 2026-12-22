@@ -27,6 +27,14 @@ def ensure_in(conn):
         UNIQUE(fight_id,user_id,card_id,round_number))''')
 
 
+def prepare_storage_in(conn):
+    columns = {column[1] for column in conn.execute('PRAGMA table_info(player_decks)')}
+    if 'card_id_4' not in columns:
+        conn.execute('ALTER TABLE player_decks ADD COLUMN card_id_4 TEXT')
+    conn.execute('UPDATE player_decks SET is_valid=0 WHERE card_id_4 IS NULL AND is_valid IS NOT 0')
+    ensure_in(conn)
+
+
 def snapshot(db, fight_id):
     with closing(sqlite3.connect(db.db_path)) as conn:
         row=conn.execute('SELECT payload_json FROM deck_match_snapshots WHERE fight_id=?',(fight_id,)).fetchone()

@@ -38,7 +38,7 @@ def details(card):
     return (
         f'آمار پایهٔ کارت {ALERT_FORMS[card.rarity.value]} — '
         f'قدرت\u00a0{card.power}، سرعت\u00a0{card.speed}، '
-        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}\nنوع کارت: {card_type}'
+        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}، نوع کارت {card_type}'
     ).translate(PERSIAN_DIGITS)
 
 

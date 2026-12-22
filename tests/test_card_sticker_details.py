@@ -97,12 +97,12 @@ def test_mobile_alert_shows_fixed_card_type_regardless_of_name_or_stats(rarity, 
     card = Card('cj', 'Cj', rarity, 5, 5, 4, 6, [], card_type=card_type)
     assert button(card).inline_keyboard[0][0].callback_data == f'card_stats:{rarity.value}:cj'
     assert details(card) == (
-        f'آمار پایهٔ کارت {form} — قدرت\u00a0۵، سرعت\u00a0۵، هوش\u00a0۴، محبوبیت\u00a0۶\nنوع کارت: {type_label}'
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۵، سرعت\u00a0۵، هوش\u00a0۴، محبوبیت\u00a0۶، نوع کارت {type_label}'
     )
     card.name = 'شخصیت\n\u2068MH\u2069' * 40
     card.power, card.speed, card.iq, card.popularity = 100, 98, 97, 100
     assert details(card) == (
-        f'آمار پایهٔ کارت {form} — قدرت\u00a0۱۰۰، سرعت\u00a0۹۸، هوش\u00a0۹۷، محبوبیت\u00a0۱۰۰\nنوع کارت: {type_label}'
+        f'آمار پایهٔ کارت {form} — قدرت\u00a0۱۰۰، سرعت\u00a0۹۸، هوش\u00a0۹۷، محبوبیت\u00a0۱۰۰، نوع کارت {type_label}'
     )
 
 

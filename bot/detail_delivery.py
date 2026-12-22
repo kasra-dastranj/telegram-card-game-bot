@@ -6,6 +6,11 @@ from contextlib import closing
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 
+def ensure_in(conn):
+    conn.execute('''CREATE TABLE IF NOT EXISTS bot_detail_deliveries(
+        scope TEXT PRIMARY KEY,token TEXT NOT NULL,state TEXT NOT NULL,changed REAL NOT NULL)''')
+
+
 async def remove_button(query):
     message=getattr(query,'message',None);markup=getattr(message,'reply_markup',None)
     if not markup:

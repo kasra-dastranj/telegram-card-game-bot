@@ -414,7 +414,6 @@ class DatabaseManager:
         # ==================== Migration: اضافه کردن ستون‌های جدید به جداول قدیمی ====================
         
         migrations = [
-            ('player_decks', 'card_id_4', 'TEXT'),
             ('player_cards', 'usage_count', 'INTEGER DEFAULT 0'),
             ('player_cards', 'is_favorite', 'INTEGER DEFAULT 0'),
             ('player_cards', 'rarity_override', 'TEXT'),
@@ -458,11 +457,10 @@ class DatabaseManager:
             except sqlite3.OperationalError:
                 pass  # ستون قبلاً وجود دارد
 
-        cursor.execute('UPDATE player_decks SET is_valid=0 WHERE card_id_4 IS NULL')
-        from systems.deck_runtime import ensure_in as ensure_deck_runtime
-        ensure_deck_runtime(conn)
-        cursor.execute('''CREATE TABLE IF NOT EXISTS bot_detail_deliveries(
-            scope TEXT PRIMARY KEY,token TEXT NOT NULL,state TEXT NOT NULL,changed REAL NOT NULL)''')
+        from systems.deck_runtime import prepare_storage_in as prepare_deck_storage
+        from bot.detail_delivery import ensure_in as ensure_detail_receipts
+        prepare_deck_storage(conn)
+        ensure_detail_receipts(conn)
         # Arena Registry is additive: legacy arena_id columns remain available
         # during the rollout while new matches can persist an immutable snapshot.
         from systems.arena_registry import ensure_arena_registry_schema
