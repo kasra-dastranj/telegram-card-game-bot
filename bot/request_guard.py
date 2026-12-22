@@ -74,7 +74,7 @@ def classify(update,context=None):
         return category,raw,False
     message=getattr(update,'effective_message',None)
     if not message or not getattr(message,'text',None):return None
-    from bot.navigation import normalize
+    from bot.navigation import normalize, MISSION_ACTIONS
     raw=normalize(message.text);command=raw.split(maxsplit=1)[0].split('@')[0].casefold()
     direct={'/claim':'claim','/start':'start','/profile':'profile','/cards':'cards','/mycards':'cards',
             '/leaderboard':'leaderboard','/fight':'fight','/help':'help','/shop':'shop',
@@ -90,7 +90,7 @@ def classify(update,context=None):
     if raw=='بتل' or raw.startswith('بتل '):
         categories={'کلیم':'claim','من':'profile','این':'profile','رتبه':'leaderboard','مبارزه':'fight',
                     'شاپ':'shop','راهنما':'help','دک':'guides','کوییک':'guides','کوئیک':'guides','کوییک مود':'guides','ایزی':'guides','':'menu'}
-        return categories.get(action,'other'),raw,False
+        return ('rewards' if action in MISSION_ACTIONS else categories.get(action,'other')),raw,False
     chat=getattr(update,'effective_chat',None)
     if chat and chat.type not in ('private',):return None  # Ignore ordinary group conversation.
     return 'other',raw,False

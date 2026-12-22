@@ -24,6 +24,8 @@ def action_button(context,title,action):
 
 async def show_menu(bot,update,context,section='shop',page=0):
     if not await require_private(update):return
+    if section=='missions' and not enabled(bot.db):
+        await update.effective_message.reply_text('مأموریت‌ها هنوز فعال نیستند.');return
     if section=='shop':
         from bot.shop_presentation import show_catalog
         return await show_catalog(bot,update,context)
@@ -50,14 +52,16 @@ async def show_menu(bot,update,context,section='shop',page=0):
         for item in selected:
             status='✅ پاداش رو گرفتی' if item['reward_claimed'] else '🎁 آمادهٔ دریافت' if item['can_claim'] else '⏳ در حال انجام'
             filled=min(5,int(5*item['current_progress']/max(1,item['target'])))
-            block=isolate(str(item['name'])[:100])+'\n'+status+' · '+ratio(item['current_progress'],item['target'])+'\n'+'▰'*filled+'▱'*(5-filled)
+            block=isolate(str(item['name'])[:100])+'\n'+status+' · '+ratio(item['current_progress'],item['target'])+'  '+'▰'*filled+'▱'*(5-filled)
             if item.get('description'):block+='\n'+isolate(str(item['description'])[:220])
             if item.get('reward_text'):block+='\n🎁 '+isolate(item['reward_text'][:180]+('…' if len(item['reward_text'])>180 else ''))
-            if item.get('expires_at'):block+='\n⏳ پایان تهران: '+isolate(datetime.fromisoformat(item['expires_at']).astimezone(ZoneInfo('Asia/Tehran')).strftime('%Y/%m/%d %H:%M'))
+            if item.get('expires_at') and not item['reward_claimed']:
+                deadline='امروز' if item['mission_id']=='objdaily:main' else datetime.fromisoformat(item['expires_at']).astimezone(ZoneInfo('Asia/Tehran')).strftime('%Y/%m/%d')
+                block+='\n📅 مهلت: '+isolate(deadline)
             if ('xp_reward' in item or 'coin_reward' in item) and not item.get('reward_text'):
                 block+='\n⭐ '+signed(item.get('xp_reward',0),'XP')+' · 💰 '+isolate(item.get('coin_reward',0))+' سکه'
             blocks.append(block)
-        text='🎯 مأموریت‌هات\nپیش برو و پاداش هر مأموریت رو همین‌جا بگیر.\n\n'+('\n\n'.join(blocks) or 'فعلاً مأموریتی نداری؛ بعداً دوباره سر بزن.')
+        text='🎯 مأموریت‌ها\n\n'+('\n\n'.join(blocks) or 'فعلاً مأموریتی نداری.')
         for item in selected:
             if item['can_claim']:keyboard.append([action_button(context,'دریافت '+item['name'],{'kind':'mission','mission_id':item['mission_id']})])
             if item.get('goals'):keyboard.append([action_button(context,'جزئیات '+item['name'],{'kind':'mission_details','mission_id':item['mission_id'],'page':0})])
@@ -65,9 +69,12 @@ async def show_menu(bot,update,context,section='shop',page=0):
         if page:navigation.append(Button('قبلی',callback_data='v2_missions_'+str(page-1)))
         if (page+1)*5<len(missions):navigation.append(Button('بعدی',callback_data='v2_missions_'+str(page+1)))
         if navigation:keyboard.append(navigation)
-        keyboard.append([Button('👤 پروفایل',callback_data='easy_profile')])
     keyboard.append([Button('🔙 منوی اصلی',callback_data='back_to_main')])
-    await open_text_menu(update.callback_query, text, reply_markup=InlineKeyboardMarkup(keyboard))
+    markup=InlineKeyboardMarkup(keyboard)
+    if update.callback_query:
+        await open_text_menu(update.callback_query, text, reply_markup=markup)
+    else:
+        await update.effective_message.reply_text(text, reply_markup=markup)
 
 
 async def handle(bot,update,context):

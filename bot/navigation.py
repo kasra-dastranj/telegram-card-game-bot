@@ -8,6 +8,8 @@ from telegram import InlineKeyboardButton as Button, InlineKeyboardMarkup as Mar
 
 from bot.game_help import catalog, mode_guide
 
+MISSION_ACTIONS = ('ماموریت', 'مأموریت', 'ماموریت ها', 'مأموریت ها')
+
 
 async def open_text_menu(query, text, **kwargs):
     """Open a text menu from a photo or update the current text menu."""
@@ -113,6 +115,7 @@ async def home(bot, update, context):
         entry=miniapp_button(bot)
         if entry:rows.insert(0,[entry])
         rows.append([Button('🎭 ظاهر و برد', callback_data='style_menu')])
+        rows.append([Button('🎯 مأموریت‌ها', callback_data='v2_missions')])
         rows.append([Button('🎁 دعوت دوستان', callback_data='referral_menu')])
     if active_location(bot.db, update.effective_user.id):
         rows.insert(0, [Button('▶️ ادامهٔ بازی فعال', callback_data='bn_resume')])
@@ -147,6 +150,13 @@ async def text(bot, update, context):
         await bot.claim_command(update, context)
     elif action == 'شاپ':
         await bot.shop_command(update, context)
+    elif action in MISSION_ACTIONS:
+        if update.effective_chat.type == 'private':
+            from bot.handlers.progression import show_menu
+            await show_menu(bot, update, context, 'missions')
+        else:
+            await update.effective_message.reply_text('🎯 مأموریت‌هایت را در پیوی ببین.',
+                reply_markup=Markup([[Button('مأموریت‌ها', url=private_link(context, 'nav_missions'))]]))
     elif action == 'راهنما':
         await guide(bot, update, context)
     elif not action:

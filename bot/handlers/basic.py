@@ -114,6 +114,9 @@ class BasicHandlersMixin:
                 elif args[0] == 'nav_decks':
                     await update.effective_message.reply_text('🗂 دک‌هایت را در همین پیوی مدیریت کن.',
                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('🗂 مدیریت دک‌ها', callback_data='deck_menu')]]))
+                elif args[0] == 'nav_missions':
+                    from bot.handlers.progression import show_menu
+                    await show_menu(self, update, context, 'missions')
                 else:
                     await home(self, update, context)
                 return
@@ -148,6 +151,7 @@ class BasicHandlersMixin:
                  InlineKeyboardButton("🛒 شاپ", callback_data="shop_menu")],
                 [InlineKeyboardButton('👤 پروفایل من', callback_data='easy_profile'),
                  InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
+                [InlineKeyboardButton('🎯 مأموریت‌ها', callback_data='v2_missions')],
                 [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
                 [InlineKeyboardButton('🎁 دعوت دوستان', callback_data='referral_menu')],
             ]
@@ -1143,6 +1147,7 @@ class BasicHandlersMixin:
              InlineKeyboardButton("🛒 شاپ", callback_data="shop_menu")],
             [InlineKeyboardButton('👤 پروفایل من', callback_data='easy_profile'),
              InlineKeyboardButton('🎭 ظاهر و برد', callback_data='style_menu')],
+            [InlineKeyboardButton('🎯 مأموریت‌ها', callback_data='v2_missions')],
             [InlineKeyboardButton('📖 راهنما و دستورها', callback_data='bn_help')],
         ]
         
