@@ -857,10 +857,11 @@ def claim_mission_reward(mission_id):
     result = _rewards().claim_mission(g.user_id, mission_id)
     if not result.get("ok"):
         return jsonify(result), 409
-    card = db.get_card_by_id_for_player(result["card_id"], g.user_id) if result.get("card_id") else None
-    if result.get('reward_rarity') and result.get('card_id'):card=db.get_card_by_id_for_rarity(result['card_id'],result['reward_rarity'])
-    from systems.mission_board import receipt_text
-    message='پاداش مأموریت دریافت شد'+('\n'+receipt_text(result) if result.get('rewards') else '')
+    card = None
+    if not result.get('replayed') and result.get('card_id'):
+        card = db.get_card_by_id_for_rarity(result['card_id'],result['reward_rarity']) if result.get('reward_rarity') else db.get_card_by_id_for_player(result['card_id'],g.user_id)
+    from systems.mission_board import claim_receipt_text
+    message=claim_receipt_text(result,db.get_or_create_progression(g.user_id)['total_xp'])
     return jsonify({"ok": True, "message": message, "data": {"mission": result, "card": card_to_dict(card) if card else None}, "profile": _player_hub().get_overview(g.user_id)})
 
 

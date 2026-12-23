@@ -636,7 +636,7 @@ export const api = {
     ];
     return (await request<{ missions: MissionData[] }>("GET", "/missions")).missions;
   },
-  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null; mission?: {rewards?: {kind:string;amount:number}[]} } }> {
+  async claimMission(missionId: string): Promise<{ message: string; data: { card: CardData | null; mission?: {replayed?: boolean; rewards?: {kind:string;amount:number}[]} } }> {
     if (demoMode) return { message: "پاداش مأموریت دریافت شد", data: { card: { ...demoCards[1], rarity: "legend" } } };
     return request("POST", `/missions/${encodeURIComponent(missionId)}/claim`);
   },

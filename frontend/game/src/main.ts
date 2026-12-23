@@ -1528,7 +1528,19 @@ async function claimDaily(): Promise<void> {
 
 async function claimMission(missionId: string): Promise<void> {
   if (state.loading) return; state.loading = true; render();
-  try { const result = await api.claimMission(missionId); state.missionReward=result.message; state.missionRewardArt=result.data.mission?.rewards?.find(r=>r.amount>0 && ["free_silver_claim","silver_ticket"].includes(r.kind))?.kind; state.rewardCard = result.data.card || undefined; state.rewardTicket = false; state.rewardAbility = undefined; state.missions = await api.missions(); await refreshProfile(); haptic("success"); showEffect("reward"); showToast(result.message, "success"); }
+  try {
+    const result = await api.claimMission(missionId);
+    const replayed = result.data.mission?.replayed === true;
+    state.missionReward = result.message;
+    state.missionRewardArt = replayed ? undefined : result.data.mission?.rewards?.find(r=>r.amount>0 && ["free_silver_claim","silver_ticket"].includes(r.kind))?.kind;
+    state.rewardCard = replayed ? undefined : result.data.card || undefined;
+    state.rewardTicket = false;
+    state.rewardAbility = undefined;
+    state.missions = await api.missions();
+    await refreshProfile();
+    if (!replayed) { haptic("success"); showEffect("reward"); }
+    showToast(result.message, replayed ? "info" : "success");
+  }
   catch (error) { showToast(error instanceof Error ? error.message : "دریافت پاداش انجام نشد"); }
   finally { state.loading = false; render(); }
 }

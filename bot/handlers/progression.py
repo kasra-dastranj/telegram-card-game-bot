@@ -170,20 +170,26 @@ async def handle(bot,update,context):
         elif kind=='mission':result=PlayerRewardsSystem(bot.db).claim_mission(user,action['mission_id'])
         else:result={'ok':False,'error':'عملیات نامعتبر'}
     else:return
+    if kind=='mission' and (result.get('ok') or result.get('error_code')=='reward_claimed'):
+        from systems.mission_board import claim_receipt_text
+        total_xp=bot.db.get_or_create_progression(user)['total_xp']
+        text=claim_receipt_text(result,total_xp)
+        if result.get('ok') and not result.get('replayed'):
+            from bot.silver_claim_art import send_silver_sticker
+            for r in result.get('rewards',[]):
+                if r['amount'] and r['kind'] in ('silver_ticket','free_silver_claim'):
+                    try:await send_silver_sticker(query.message,'silver-ticket.webp' if r['kind']=='silver_ticket' else 'silver-claim.webp')
+                    except Exception:pass
+            if result.get('card_id') and not result.get('rewards'):
+                awarded_card=bot.db.get_card_by_id(result['card_id'])
+                if awarded_card:text+='\n'+isolate(awarded_card.name)
+        await query.edit_message_text(text,reply_markup=InlineKeyboardMarkup([[Button('🔙 مأموریت‌ها',callback_data='v2_missions')]]))
+        return
     if result.get('ok'):
         if kind=='sell' and not result.get('replayed'):
             try:await update.effective_message.reply_text('💰')
             except Exception:pass  # Cosmetic delivery must never retry a committed sale.
-        text='✅ فروخته شد!' if kind=='sell' else '🎁 پاداش مأموریتت رو گرفتی!' if kind=='mission' else '✅ انجام شد.'
-        if kind=='mission' and result.get('rewards'):
-            from systems.mission_board import receipt_text
-            text+='\n'+receipt_text(result)[:1800]
-            if not result.get('replayed'):
-                from bot.silver_claim_art import send_silver_sticker
-                for r in result['rewards']:
-                    if r['amount'] and r['kind'] in ('silver_ticket','free_silver_claim'):
-                        try:await send_silver_sticker(query.message,'silver-ticket.webp' if r['kind']=='silver_ticket' else 'silver-claim.webp')
-                        except Exception:pass
+        text='✅ فروخته شد!' if kind=='sell' else '✅ انجام شد.'
         if result.get('card_id'):
             card=bot.db.get_card_by_id(result['card_id']);text+='\n'+isolate(card.name)
         text+='\n⭐ '+signed(result.get('xp',0),'XP')+' · 💰 '+isolate(result.get('coins',0))+' سکه'
