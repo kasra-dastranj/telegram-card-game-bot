@@ -104,3 +104,14 @@ def test_rare_photo_cache_cannot_bypass_sticker_generation_in_quick(custom,tmp_p
     assert delivered_image(context.bot.send_sticker)[0 if dedicated else 2]>200
     context.bot.send_photo.assert_not_awaited()
     assert db.get_card_variant_media_file_id(card.card_id,'rare','sticker')=='new-sticker'
+def test_black_photo_flattens_transparency_to_black():
+    from io import BytesIO
+    from PIL import Image
+    from bot.inline_card_media import black_photo
+    source = Image.new('RGBA', (80, 80), (255, 255, 255, 0))
+    source.paste((255, 0, 0, 255), (20, 20, 60, 60))
+    raw = BytesIO()
+    source.save(raw, 'PNG')
+    photo = Image.open(BytesIO(black_photo(raw.getvalue())))
+    assert max(photo.getpixel((0, 0))) < 5
+    assert photo.getpixel((40, 40))[0] > 240

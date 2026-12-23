@@ -1,10 +1,11 @@
 """Inline media use the normal sticker renderer; custom caches remain private."""
 import asyncio
+import hashlib
 import sqlite3
 from contextlib import closing
 from io import BytesIO
 
-from bot.battle_visual_delivery import card_art, limited_cache
+from bot.battle_visual_delivery import card_art, limited_cache, read_bitmap, work
 from bot.card_reward_presentation import send_card_sticker
 
 
@@ -69,3 +70,48 @@ async def file_id(handler, context, user, card, kind='sticker'):
                 await asyncio.wait_for(context.bot.delete_message(chat_id=cache_chat, message_id=message.message_id), timeout=1)
             except Exception:
                 pass
+
+
+def black_photo(raw):
+    from PIL import Image
+    from bot.battle_visuals import safe_bitmap, encode
+    image = safe_bitmap(raw, preserve_alpha=True)
+    background = Image.new('RGBA', image.size, (0, 0, 0, 255))
+    background.alpha_composite(image)
+    return encode(background.convert('RGB'))
+
+
+async def black_photo_file_id(handler, context, user, card):
+    from core.card_media import sticker_path
+    custom = getattr(card, 'origin', 'official') == 'custom'
+    if custom and not custom_identity(handler.db, user, card.card_id):
+        return None
+    raw = None
+    path = sticker_path(card, include_legacy=False, db=handler.db)
+    if path:
+        try:
+            raw = await work(context, read_bitmap, path, True)
+        except (OSError, ValueError):
+            pass
+    if not raw:
+        raw = await card_art(handler, context, card, preserve_alpha=True)
+    if not raw:
+        return None
+    cache = limited_cache(context, '_inline_black_card_photos', 128)
+    key = (handler.db.db_path, user if custom else None, card.card_id, str(card.rarity), hashlib.sha256(raw).digest())
+    if key in cache:
+        return cache[key]
+    chat_id = user if custom else (getattr(handler, 'config', {}).get('image_settings', {}).get('inline_cache_chat_id')
+                                    or (handler.admin_ids[0] if getattr(handler, 'admin_ids', None) else user))
+    photo = await work(context, black_photo, raw)
+    message = await context.bot.send_photo(chat_id=chat_id, photo=BytesIO(photo), disable_notification=True)
+    try:
+        result = message.photo[-1].file_id if message.photo else None
+        if result:
+            cache[key] = result
+        return result
+    finally:
+        try:
+            await asyncio.wait_for(context.bot.delete_message(chat_id=chat_id, message_id=message.message_id), timeout=1)
+        except Exception:
+            pass

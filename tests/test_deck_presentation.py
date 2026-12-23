@@ -112,6 +112,8 @@ def test_three_round_deck_final_and_private_history_survive_fight_deletion_and_c
     key = db.create_fight(1, 2, -100, mode='deck')
     from bot.deck_reports import snapshot_deck_selection
     deck_id = db.create_deck(1, 'Blue team', 'a', 'b', 'c', victory_slogan='دک آبی همیشه آماده‌ست!')
+    from systems.deck_victory import save
+    save(db, 1, 'دک آبی همیشه آماده‌ست!')
     snapshot_deck_selection(db.db_path, key, 1, db.get_deck_by_id(deck_id))
     arena = {'name_fa': 'صحنه', 'emoji': '⭐', 'compare_stat': 'popularity',
              'trait_ranks': [['hero', 'funny'], ['leader', 'villain'], ['monster']],

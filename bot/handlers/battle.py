@@ -298,8 +298,15 @@ class BattleHandlersMixin:
                 return path
         return None
 
-    async def _get_inline_card_photo_file_id(self, context, user_id: int, card) -> Optional[str]:
+    async def _get_inline_card_photo_file_id(self, context, user_id: int, card, *, black_background=False) -> Optional[str]:
         """Get or lazily upload/cache a Telegram photo file_id for inline results."""
+        if black_background:
+            from bot.inline_card_media import black_photo_file_id
+            try:
+                return await black_photo_file_id(self, context, user_id, card)
+            except Exception:
+                logger.warning('Failed to cache black-background card photo')
+                return None
         if getattr(card, 'origin', 'official') == 'custom':
             from bot.inline_card_media import file_id
             try:
@@ -2254,25 +2261,31 @@ class BattleHandlersMixin:
                 )
             return
 
+        if current_round == 3 and self._fight_arena_mode(fight_id) == 'deck':
+            for role, uid, card, sent in (('challenger', ch_id, ch_card, ch_media_sent), ('opponent', op_id, op_card, op_media_sent)):
+                if not sent and not await self._reveal_hidden_inline_round_card(context, fight_id, role, uid, card, fallback_text=False):
+                    await self._send_selected_round_card_media(context, fight_id, uid, card)
+            return
+
         if not ch_media_sent:
             await self._send_selected_round_card_media(context, fight_id, ch_id, ch_card)
         if not op_media_sent:
             await self._send_selected_round_card_media(context, fight_id, op_id, op_card)
 
     async def _reveal_hidden_inline_round_card(
-        self, context, fight_id: str, role: str, user_id: int, card
-    ) -> None:
-        """Reveal a hidden final pick by editing its peer-chat inline message."""
+        self, context, fight_id: str, role: str, user_id: int, card, *, fallback_text=True
+    ) -> bool:
+        """Reveal a hidden pick by editing its existing inline message."""
         message_key = f"r3_{fight_id}_{role}_hidden_inline_message_id"
         inline_message_id = context.bot_data.pop(message_key, None)
         if not inline_message_id or not card:
-            return
+            return False
 
         player_name = self._battle_player_name(user_id, "Player")
         caption = f"🎴 {player_name}: {card_label(card)}"
         try:
             photo_file_id = await self._get_inline_card_photo_file_id(
-                context, user_id, card
+                context, user_id, card, black_background=True
             )
             if photo_file_id:
                 try:
@@ -2283,7 +2296,7 @@ class BattleHandlersMixin:
                             caption=caption,
                         ),
                     )
-                    return
+                    return True
                 except Exception as media_exc:
                     logger.warning(
                         "Could not replace hidden inline message with card media for %s/%s: %s",
@@ -2292,11 +2305,13 @@ class BattleHandlersMixin:
                         media_exc,
                     )
 
-            await context.bot.edit_message_text(
-                inline_message_id=inline_message_id,
-                text=caption,
-                reply_markup=None,
-            )
+            if fallback_text:
+                await context.bot.edit_message_text(
+                    inline_message_id=inline_message_id,
+                    text=caption,
+                    reply_markup=None,
+                )
+                return True
         except Exception as exc:
             logger.warning(
                 "Could not reveal hidden inline card for %s/%s: %s",
@@ -2304,6 +2319,7 @@ class BattleHandlersMixin:
                 role,
                 exc,
             )
+        return False
 
     async def _advance_round_card_turn_or_start_effects(self, context, fight_id: str):
         """Move from first card turn to second, then reveal cards and start effects."""
@@ -2416,8 +2432,10 @@ class BattleHandlersMixin:
 
         player_name = self._battle_player_name(user_id, "Player")
         try:
-            await self._send_round_winner_card_media(context, fight.chat_id, card)
-            await context.bot.send_message(chat_id=fight.chat_id, text=f"🎴 {player_name}: {card_label(card)}")
+            sent = await self._send_round_winner_card_media(context, fight.chat_id, card)
+            final_deck = self._fight_arena_mode(fight_id) == 'deck' and self.db.get_battle_deck_state(fight_id).get('current_round') == 3
+            if not sent or not final_deck:
+                await context.bot.send_message(chat_id=fight.chat_id, text=f"🎴 {player_name}: {card_label(card)}")
         except Exception as e:
             logger.warning(f"Failed to send selected round card media for {card.name}: {e}")
 
@@ -2852,20 +2870,26 @@ class BattleHandlersMixin:
                 )
             ]])
             media_key = f"r3_{fight_id}_{user_id}_{card_id}_inline_media"
-            # A visible final-round article is already a reveal even when no
-            # cached sticker/photo is available; do not reveal it a second time.
+            # Hidden results send generic text even when the picker has media.
             context.bot_data[media_key] = False
-            if final_deck_pick:
-                context.bot_data.pop(
-                    f"r3_{fight_id}_{user_id}_{card_id}_explicit_confirm", None
-                )
 
-            # Keep the old hidden result for non-Deck flows and in-progress
-            # battles started before the visible final Deck pick change.
+            # Preserve single-card confirmation for legacy non-Deck flows.
             if hide_single_remaining_card:
                 context.bot_data[
                     f"r3_{fight_id}_{user_id}_{card_id}_explicit_confirm"
                 ] = not final_deck_pick
+                if final_deck_pick:
+                    sticker_file_id = await self._get_inline_card_sticker_file_id(context, user_id, card)
+                    if sticker_file_id:
+                        results.append(InlineQueryResultCachedSticker(id=result_id, sticker_file_id=sticker_file_id,
+                            input_message_content=InputTextMessageContent(generic_message), reply_markup=confirm_markup))
+                        continue
+                    photo_file_id = await self._get_inline_card_photo_file_id(context, user_id, card, black_background=True)
+                    if photo_file_id:
+                        results.append(InlineQueryResultCachedPhoto(id=result_id, photo_file_id=photo_file_id,
+                            title=card_label(card), description=description,
+                            input_message_content=InputTextMessageContent(generic_message), reply_markup=confirm_markup))
+                        continue
                 results.append(InlineQueryResultArticle(
                     id=result_id,
                     title=card_label(card),

@@ -122,7 +122,8 @@ def test_final_inline_choices_are_opaque_round_bound_and_restart_safe(match):
         data=item.reply_markup.inline_keyboard[0][0].callback_data
         assert data.startswith('r3i|') and data.count('|')==1 and len(data.encode())<=64
         assert bot._parse_inline_confirm_callback_data(data)[3]==3
-    bot._get_inline_card_sticker_file_id.assert_not_awaited()
+    assert all(item.sticker_file_id == 'sticker' for item in results)
+    assert bot._get_inline_card_sticker_file_id.await_count == 2
     bot._get_inline_card_photo_file_id.assert_not_awaited()
     code=results[0].id
     parsed=bot._parse_inline_card_result_id(code)
@@ -138,6 +139,22 @@ def test_final_inline_choices_are_opaque_round_bound_and_restart_safe(match):
     bot._sync_deck_choices(context,key)
     assert context.bot_data[f'r3_{key}_challenger_card'] in ('c2','c3')
     assert context.bot_data[f'r3_{key}_expected_role']=='both'
+
+
+def test_group_final_choices_edit_two_existing_messages_after_both_picks(match):
+    bot, context, key, shown = match
+    with sqlite3.connect(bot.db.db_path) as c:
+        c.execute("UPDATE battle_states SET current_round=3,status='round_3',challenger_remaining_cards='[\"c2\",\"c3\"]',opponent_remaining_cards='[\"d2\",\"d3\"]' WHERE fight_id=?", (key,))
+    panel(match, 3)
+    context.bot.edit_message_media = AsyncMock()
+    context.bot_data[f'r3_{key}_challenger_hidden_inline_message_id'] = 'blue-choice'
+    pick(match, 1, 'c2', 3)
+    context.bot.edit_message_media.assert_not_awaited()
+    context.bot_data[f'r3_{key}_opponent_hidden_inline_message_id'] = 'red-choice'
+    pick(match, 2, 'd2', 3)
+    assert [call.kwargs['inline_message_id'] for call in context.bot.edit_message_media.await_args_list] == ['blue-choice', 'red-choice']
+    assert not shown
+    assert all(call.kwargs['black_background'] for call in bot._get_inline_card_photo_file_id.await_args_list)
 
 
 def test_legacy_deck_keeps_identity_and_is_repairable_without_duplicate_or_missing_fourth(match):

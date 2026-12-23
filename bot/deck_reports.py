@@ -57,7 +57,7 @@ def snapshot_deck_selection(db_path, fight_id, user_id, deck):
                                           'names': {}, 'rounds': [], 'completed': False}
         from systems.deck_victory import read_in
         from systems.deck_presentation import DEFAULT_SLOGAN
-        slogan = read_in(conn, user_id) or deck.get('victory_slogan', '')
+        slogan = read_in(conn, user_id)
         if slogan == DEFAULT_SLOGAN:
             slogan = ''
         report.setdefault('decks', {}).setdefault(str(user_id), {
@@ -119,6 +119,9 @@ def finish(db_path, fight_id, players, names, awards, totals=None):
         report = load_in(conn, fight_id) or {'mode': 'deck', 'players': list(players), 'names': names,
                                           'rounds': [], 'completed': False}
         report['names'] = names
+        from systems.deck_victory import read_in
+        for uid in players:
+            report.setdefault('decks', {}).setdefault(str(uid), {'victory_slogan': read_in(conn, uid)})
         row=conn.execute('SELECT payload_json FROM deck_match_snapshots WHERE fight_id=?',(fight_id,)).fetchone()
         if row:
             frozen=json.loads(row[0])

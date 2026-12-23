@@ -39,8 +39,7 @@ class DeckHandlersMixin:
     def _deck_buttons(self, deck_id):
         return InlineKeyboardMarkup([
             [InlineKeyboardButton('🎴 تغییر کارت‌ها', callback_data=f'deck_edit_{deck_id}')],
-            [InlineKeyboardButton('✏️ اسم دک', callback_data=f'deck_rename_{deck_id}'),
-             InlineKeyboardButton('💬 شعار برد', callback_data=f'deck_slogan_{deck_id}')],
+            [InlineKeyboardButton('✏️ اسم دک', callback_data=f'deck_rename_{deck_id}')],
             [InlineKeyboardButton('🗑 حذف', callback_data=f'deck_delete_{deck_id}'),
              InlineKeyboardButton('🔙 دک‌های من', callback_data='deck_menu')]])
 
@@ -119,8 +118,16 @@ class DeckHandlersMixin:
             await query.answer('اول بازیت رو تموم کن، بعد دکت رو تغییر بده.', show_alert=True)
             return
         await query.answer()
+        if action == 'slogan':
+            from bot.handlers.deck_victory import menu
+            text, markup = menu(self, query.from_user.id)
+            if getattr(getattr(query, 'message', None), 'photo', None):
+                await context.bot.send_message(chat_id=query.from_user.id, text=text, reply_markup=markup, parse_mode=None)
+            else:
+                await self._deck_panel(query, text, reply_markup=markup, parse_mode=None)
+            return
         build = {'cards': [deck[f'card_id_{i}'] for i in range(1, 5) if deck.get(f'card_id_{i}')], 'edit_id': deck_id,
-                 'name': deck['deck_name'], 'slogan': deck.get('victory_slogan', '')}
+                 'name': deck['deck_name']}
         context.user_data['deck_build'] = build
         if action == 'edit':
             build.update(cards=[], step=1)
@@ -128,8 +135,6 @@ class DeckHandlersMixin:
         elif action == 'rename':
             build['waiting_name'] = True
             await self._deck_panel(query, '📝 اسم جدید دکت رو بنویس؛ تا ۲۰ کاراکتر.', reply_markup=self._deck_cancel_buttons())
-        else:
-            await self._ask_deck_slogan(context, self._deck_reply(query))
 
     def _deck_reply(self, query):
         async def reply(text, **kwargs):
@@ -291,25 +296,14 @@ class DeckHandlersMixin:
         if not build.get('waiting_name'):
             return
         build['name'] = None
-        await self._ask_deck_slogan(context, self._deck_reply(query))
-
-    async def _ask_deck_slogan(self, context, reply_fn):
-        build = context.user_data['deck_build']
-        build.pop('waiting_name', None)
-        build['waiting_slogan'] = True
-        await reply_fn('💬 وقتی دکت می‌بره چی بگه؟\nیه شعار تا ۱۲۰ کاراکتر بنویس؛ زیر عکس برد میاد.',
-                       reply_markup=InlineKeyboardMarkup([
-                           [InlineKeyboardButton('همون شعار پیش‌فرض', callback_data='deck_build_skip_slogan')],
-                           [InlineKeyboardButton('❌ لغو', callback_data='deck_menu')]]))
+        await self._finalize_deck_creation(query.from_user.id, context, None, self._deck_reply(query))
 
     async def deck_build_skip_slogan_handler(self, update, context):
-        from systems.deck_presentation import DEFAULT_SLOGAN
         query = update.callback_query
         await query.answer()
         build = context.user_data.get('deck_build', {})
         if not build.get('waiting_slogan'):
             return
-        build['slogan'] = DEFAULT_SLOGAN
         await self._finalize_deck_creation(query.from_user.id, context, build.get('name'), self._deck_reply(query))
 
     async def deck_name_message_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -320,12 +314,6 @@ class DeckHandlersMixin:
             return  # این handler فقط در حالت ساخت دک فعال است
 
         if build.get('waiting_slogan'):
-            from systems.deck_presentation import normalize_slogan
-            try:
-                build['slogan'] = normalize_slogan(update.message.text)
-            except ValueError as error:
-                await update.message.reply_text(str(error))
-                return
             await self._finalize_deck_creation(user_id, context, build.get('name'), update.message.reply_text)
             return
         name = update.message.text.strip()
@@ -333,10 +321,7 @@ class DeckHandlersMixin:
             await update.message.reply_text('یه اسم بین ۱ تا ۲۰ کاراکتر بنویس.')
             return
         build['name'] = name
-        if build.get('edit_id'):
-            await self._finalize_deck_creation(user_id, context, name, update.message.reply_text)
-        else:
-            await self._ask_deck_slogan(context, update.message.reply_text)
+        await self._finalize_deck_creation(user_id, context, name, update.message.reply_text)
 
     async def _finalize_deck_creation(self, user_id: int, context, name: Optional[str], reply_fn):
         """ذخیره نهایی دک"""
@@ -352,10 +337,10 @@ class DeckHandlersMixin:
             await reply_fn('اول بازیت رو تموم کن، بعد دکت رو ذخیره کن.', reply_markup=self._deck_cancel_buttons())
             return
         if build.get('edit_id'):
-            ok, result = deck_system.update_deck(user_id, build['edit_id'], card_ids, name, build.get('slogan') or None)
+            ok, result = deck_system.update_deck(user_id, build['edit_id'], card_ids, name)
             deck_id = build['edit_id']
         else:
-            ok, result = deck_system.create_deck(user_id, card_ids, name, build.get('slogan'))
+            ok, result = deck_system.create_deck(user_id, card_ids, name)
             deck_id = result
 
         # پاک کردن state
