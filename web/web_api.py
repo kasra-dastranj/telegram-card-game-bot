@@ -1011,6 +1011,8 @@ class WebAPI:
                 file_path = images_dir / save_name
                 file.save(file_path)
                 invalidate_upload_media(card_name, rarity, ('photo', 'sticker'))
+                from web.card_previews import prepare_preview
+                prepare_preview(file_path)
 
                 return jsonify({
                     'success': True,

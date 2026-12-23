@@ -12,9 +12,10 @@ import sys
 import random
 import sqlite3
 import logging
+from pathlib import Path
+from threading import Lock, Thread
 from contextlib import closing
 from io import BytesIO
-from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, parse_qsl, quote
 from functools import wraps
@@ -22,7 +23,6 @@ from functools import wraps
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from flask import Flask, request, jsonify, send_from_directory, send_file, g
-from PIL import Image, ImageOps
 import urllib3
 from werkzeug.middleware.proxy_fix import ProxyFix
 from game_core import DatabaseManager, CardRarity
@@ -42,6 +42,7 @@ from systems.deck_system import DeckSystem
 from systems.player_rewards_system import PlayerRewardsSystem
 from systems.fusion_system import FusionSystem
 from bot.upgrade_card_sticker_asset import UPGRADE_CARD_STICKER, UPGRADE_CARD_STICKER_NAME
+from web.card_previews import DEFAULT_WIDTH, preview_bytes, source_version, prepare_directory
 
 logger = logging.getLogger(__name__)
 _telegram_http = urllib3.PoolManager()
@@ -279,6 +280,16 @@ def _grant_starter_cards(user_id: int):
 
 # ==================== Helper ====================
 
+def _card_preview_url(image_name):
+    if not image_name:
+        return ''
+    url = f'/card-images/{quote(image_name)}?w={DEFAULT_WIDTH}'
+    try:
+        return url + '&v=' + source_version(Path(CARD_IMAGES_DIR) / image_name)
+    except OSError:
+        return url
+
+
 def card_to_dict(card) -> dict:
     """تبدیل Card object به دیکشنری برای JSON"""
     try:
@@ -301,7 +312,7 @@ def card_to_dict(card) -> dict:
         "card_type": card.card_type,
         "abilities": abilities,
         "biography": card.biography or "",
-        "image_url": (f"/api/v1/custom/cards/{quote(card.card_id)}/image" if card.origin=="custom" else f"/card-images/{quote(image_name)}?w=480" if image_name else ""),
+        "image_url": (f"/api/v1/custom/cards/{quote(card.card_id)}/image" if card.origin=="custom" else _card_preview_url(image_name)),
         "score": card.power + card.speed + card.iq + card.popularity,
     }
 
@@ -335,7 +346,7 @@ def _inventory():
 def _skin_payload(skin: dict) -> dict:
     result = dict(skin)
     image_name = os.path.basename(str(result.get("image_path", "")).replace("\\", "/"))
-    result["image_url"] = f"/card-images/{quote(image_name)}?w=480" if image_name else ""
+    result["image_url"] = _card_preview_url(image_name)
     return result
 
 
@@ -394,9 +405,9 @@ def serve_card_image(filename):
     if safe_name != filename:
         return jsonify({"error": "Invalid image path"}), 404
     try:
-        width = max(160, min(int(request.args.get("w", 480)), 960))
+        width = max(160, min(int(request.args.get("w", DEFAULT_WIDTH)), 960))
     except (TypeError, ValueError):
-        width = 480
+        width = DEFAULT_WIDTH
     try:
         encoded = _optimized_card_image(safe_name, width)
         return send_file(
@@ -405,23 +416,12 @@ def serve_card_image(filename):
             max_age=86400,
             download_name=f"{os.path.splitext(safe_name)[0]}.webp",
         )
-    except (FileNotFoundError, OSError):
+    except (OSError, ValueError):
         return send_from_directory(CARD_IMAGES_DIR, safe_name)
 
 
-@lru_cache(maxsize=192)
 def _optimized_card_image(filename: str, width: int) -> bytes:
-    source = os.path.join(CARD_IMAGES_DIR, filename)
-    if not os.path.isfile(source):
-        raise FileNotFoundError(source)
-    with Image.open(source) as raw:
-        image = ImageOps.exif_transpose(raw).convert("RGB")
-        if image.width > width:
-            height = max(1, round(image.height * width / image.width))
-            image = image.resize((width, height), Image.Resampling.LANCZOS)
-        output = BytesIO()
-        image.save(output, format="WEBP", quality=82, method=5)
-        return output.getvalue()
+    return preview_bytes(Path(CARD_IMAGES_DIR) / filename, width)
 
 
 # ==================== Helpers: Quick Mode ====================
@@ -643,7 +643,12 @@ def custom_card_image(card_id):
         if not access_in(conn,g.user_id,card_id):return jsonify(error='not_found'),404
         row=conn.execute('SELECT m.filename FROM custom_definitions d JOIN custom_media m USING(media_id) WHERE d.card_id=? AND m.removed=0',(card_id,)).fetchone()
     if not row:return jsonify(error='not_found'),404
-    response=send_file(media_root(db)/row[0],mimetype='image/png',max_age=0)
+    source=media_root(db)/row[0]
+    try:
+        response=send_file(BytesIO(preview_bytes(source,transparent=True)),mimetype='image/webp',max_age=0)
+    except (OSError, ValueError):
+        if not source.is_file():return jsonify(error='not_found'),404
+        response=send_file(source,mimetype='image/png',max_age=0)
     response.headers['Cache-Control']='private, no-store'
     response.headers['X-Content-Type-Options']='nosniff'
     return response
@@ -1949,7 +1954,36 @@ def get_leaderboard():
 from web.avatar_api import register_player_avatars
 register_player_avatars(app, lambda: db, require_auth)
 
+_preview_warmup_lock = Lock()
+_preview_warmup_started = False
+
+
+def _warm_card_previews():
+    from systems.custom_cards import media_root
+    try:
+        prepare_directory(CARD_IMAGES_DIR)
+    except OSError:
+        logger.warning('Could not warm official card previews')
+    try:
+        prepare_directory(media_root(db), transparent=True)
+    except (OSError, ValueError):
+        logger.warning('Could not warm private card previews')
+
+
+@app.before_request
+def _start_preview_warmup():
+    # Also start once for WSGI launches; server startup need not wait for old art.
+    global _preview_warmup_started
+    if _preview_warmup_started or app.testing or os.environ.get('TELBATTLE_OFFLINE_CI') == '1':
+        return
+    with _preview_warmup_lock:
+        if not _preview_warmup_started:
+            _preview_warmup_started = True
+            Thread(target=_warm_card_previews, name='miniapp-card-previews', daemon=True).start()
+
+
 def run_miniapp_server(host="0.0.0.0", port=5001, debug=False):
+    _start_preview_warmup()
     debug_mode = debug or os.environ.get("FLASK_DEBUG", "0") == "1"
     # use_reloader=False چون در thread اجرا میشه
     app.run(host=host, port=port, debug=debug_mode, use_reloader=False)
