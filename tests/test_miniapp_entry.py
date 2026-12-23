@@ -25,7 +25,7 @@ def test_startup_registers_default_webapp_menu_alongside_commands(configured):
     assert transport.set_my_commands.await_count==2
     call=transport.set_chat_menu_button.await_args.kwargs
     assert 'chat_id' not in call
-    assert call['menu_button'].to_dict()=={'type':'web_app','text':entry.TITLE,
+    assert call['menu_button'].to_dict()=={'type':'web_app','text':'👋 Play',
         'web_app':{'url':bot.config['miniapp_url']}}
     assert entry.button(bot).text=='🎮 '+entry.TITLE
     assert entry.button(bot).web_app.url==call['menu_button'].web_app.url
@@ -42,6 +42,7 @@ def test_private_chat_override_refresh_and_network_failure_are_isolated(configur
     bot,transport=configured
     assert asyncio.run(entry.configure(bot,transport,chat_id=123))
     assert transport.set_chat_menu_button.await_args.kwargs['chat_id']==123
+    assert transport.set_chat_menu_button.await_args.kwargs['menu_button'].text=='👋 Play'
     transport.set_chat_menu_button.side_effect=NetworkError('synthetic offline failure')
     assert not asyncio.run(entry.configure(bot,transport,chat_id=123))
 

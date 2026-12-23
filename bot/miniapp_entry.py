@@ -7,6 +7,7 @@ from telegram import InlineKeyboardButton,MenuButtonWebApp,WebAppInfo
 from telegram.error import TelegramError
 
 TITLE='مینی اپ بازی'
+MENU_TITLE='👋 Play'
 logger=logging.getLogger(__name__)
 
 
@@ -29,7 +30,7 @@ def button(bot):
 async def configure(bot,transport,chat_id=None):
     url=configured_url(bot)
     if not url:return False
-    kwargs={'menu_button':MenuButtonWebApp(text=TITLE,web_app=WebAppInfo(url=url))}
+    kwargs={'menu_button':MenuButtonWebApp(text=MENU_TITLE,web_app=WebAppInfo(url=url))}
     if chat_id is not None:kwargs['chat_id']=chat_id
     try:
         await transport.set_chat_menu_button(**kwargs)
