@@ -52,8 +52,6 @@ async function newMobilePage(viewport) {
 try {
   const primary = await newMobilePage({ width: 390, height: 844 });
   await primary.page.goto(baseURL, { waitUntil: "domcontentloaded" });
-  await primary.page.locator(".splash-screen").waitFor();
-  await primary.page.screenshot({ path: resolve(outputDir, "01-splash-390x844.png") });
   await primary.page.locator(".onboarding-screen").waitFor({ timeout: 8000 });
   const firstFit = await fitReport(primary.page, "mentor 390x844");
   await primary.page.screenshot({ path: resolve(outputDir, "02-mentor-390x844.png") });
@@ -93,8 +91,7 @@ try {
   const standardFit = await fitReport(standard.page, "mentor 375x812");
   await standard.context.close();
 
-  const landscapeContext = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
-  const landscapePage = await landscapeContext.newPage();
+  const { context: landscapeContext, page: landscapePage } = await newMobilePage({ width: 844, height: 390 });
   await landscapePage.goto(baseURL, { waitUntil: "domcontentloaded" });
   await landscapePage.locator("#orientation-guard").waitFor({ state: "visible", timeout: 8000 });
   await landscapePage.getByText("گوشی را عمودی بگیر", { exact: true }).waitFor();

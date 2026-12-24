@@ -15,7 +15,7 @@
 html, body, #app { background: #050b15; }
 body { color: var(--text); }
 body:has(.screen:not(.splash-screen):not(.onboarding-screen)) #ui-root { isolation: isolate; }
-#ui-root::before { content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none; background: linear-gradient(180deg,#02050ccc 0%,#07101ba6 34%,#02050dcf 100%),url("./assets/citadel-courtyard.webp?inline") center 36%/cover no-repeat; }
+#ui-root::before { content: ""; position: fixed; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 34%,#172b41 0%,#081323 45%,#02050d 85%); }
 body:is([data-app-screen="quickMatch"],[data-app-screen="threeMatch"],[data-app-screen="battle"],[data-app-screen="quickResult"],[data-app-screen="threeResult"],[data-app-screen="result"]) #ui-root::before { opacity: .52; }
 #game-root { visibility: hidden; }
 #ui-root .screen, #ui-root .hub-scroll, #ui-root .card-grid, #ui-root .decision-panel, #ui-root .card-sheet, #ui-root .deck-editor, #ui-root .skins-sheet, #ui-root .fusion-confirm { pointer-events: auto; }

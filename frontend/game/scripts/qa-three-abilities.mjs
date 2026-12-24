@@ -136,6 +136,7 @@ try {
       let json;
       if (path.endsWith('/profile')) json = { first_name: 'تست', level: 7, current_tier: 'Gold',
         hearts: 5, max_hearts: 5, coins: 500, total_score: 0 };
+      else if (path.endsWith('/activity')) json = { ok: true };
       else if (path.endsWith('/cards')) json = { cards: [card], total: 1, page: 1, limit: 20, page_count: 1 };
       else if (path.endsWith('/solo/start')) json = fight;
       else if (path.endsWith('/solo/ability')) {

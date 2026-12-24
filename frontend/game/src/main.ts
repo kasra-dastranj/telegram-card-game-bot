@@ -1,4 +1,3 @@
-import Phaser from "phaser";
 import "./styles.css";
 import "./tabletop.css";
 import "./citadel.css";
@@ -6,7 +5,6 @@ import './avatars.css';
 import { avatarLayers } from './avatarView';
 import type { ArenaEffect, AchievementBoard, AvatarCatalog, AvatarAppearance, AvatarItem, AbilityShopProduct, ShopCatalog } from './api';
 import { ApiError, api, type CardData, type CardPage, type ClaimStatus, type DeckData, type Difficulty, type FightData, type FusionPreview, type MissionData, type ProfileData, type QuickState, type RoundData, type SkinCollection, type StatKey, type ThreeRoundAbilityState, type ThreeRoundState, type UpgradePreview } from "./api";
-import { BattleScene } from "./BattleScene";
 import { combatCard, duel, playerProgress, portrait, resultCrest, rewardTiles, roundTrack, safe, shopArt, statIcons } from "./presentation";
 
 // Opening the app and genuine input count as activity; polling and rendering do not.
@@ -25,8 +23,6 @@ type Screen = "achievements" | "splash" | "onboarding" | "lobby" | "profileHub" 
 const state: {
   screen: Screen;
   onboardingStep: number;
-  bootProgress: number;
-  bootLabel: string;
   profile?: ProfileData;
   resultProfile?: ProfileData;
   profileStatus: "loading" | "ready" | "error";
@@ -86,8 +82,6 @@ const state: {
 } = {
   screen: "splash",
   onboardingStep: 0,
-  bootProgress: 12,
-  bootLabel: "در حال بیدار کردن میدان…",
   profileStatus: "loading",
   cards: [],
   featuredCards: [],
@@ -110,6 +104,8 @@ let quickPollTimer: number | undefined;
 let threePollTimer: number | undefined;
 let threeMutationVersion = 0;
 let threeAbilityMenuOpen = false;
+let cardChoiceKey: string | undefined;
+let cardChoiceRefreshAt = 0;
 const onboardingStorageKey = "telbattle:onboarding:v1";
 const threeStorageKey = "telbattle:three-round-request:v1";
 
@@ -146,19 +142,6 @@ const labels: Record<StatKey, { title: string; short: string }> = {
   iq: { title: "هوش", short: "IQ" },
   popularity: { title: "محبوبیت", short: "POP" },
 };
-
-const scene = new BattleScene();
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: "game-root",
-  width: 720,
-  height: 1280,
-  transparent: false,
-  antialias: true,
-  render: { powerPreference: "high-performance" },
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene,
-});
 
 const ui = document.querySelector<HTMLDivElement>("#ui-root")!;
 const toast = document.querySelector<HTMLDivElement>("#toast")!;
@@ -232,6 +215,7 @@ function render(): void {
     return;
   }
   const sameScreen = ui.dataset.screen === state.screen;
+  if (state.screen !== "cards") cardChoiceKey = undefined;
   const screenScroll = sameScreen ? ui.querySelector<HTMLElement>(".screen")?.scrollTop ?? 0 : 0;
   const scrollSelectors = [".hub-scroll", ".card-grid", ".deck-picker", ".fusion-grid", ".card-sheet", ".three-ability-menu .ability-list"];
   const scrollPositions = sameScreen ? scrollSelectors.map(selector => ui.querySelector<HTMLElement>(selector)?.scrollTop ?? 0) : [];
@@ -254,8 +238,8 @@ function render(): void {
   if (state.screen === "threeWait") ui.innerHTML = threeWaitTemplate();
   if (state.screen === "threeMatch") renderBattleScreen(threeMatchTemplate(), sameScreen);
   if (state.screen === "threeResult") ui.innerHTML = threeResultTemplate();
-  if (state.screen === "cards") ui.innerHTML = cardsTemplate();
-  if (state.screen === "quickMatch") ui.innerHTML = quickMatchTemplate();
+  if (state.screen === "cards") renderBattleScreen(cardsTemplate(), sameScreen);
+  if (state.screen === "quickMatch") renderBattleScreen(quickMatchTemplate(), sameScreen);
   if (state.screen === "quickResult") ui.innerHTML = quickResultTemplate();
   if (state.screen === "battle") renderBattleScreen(battleTemplate(), sameScreen);
   if (state.screen === "result") ui.innerHTML = resultTemplate();
@@ -265,11 +249,11 @@ function render(): void {
   });
   const screen = ui.querySelector<HTMLElement>(".screen");
   if (screen) screen.scrollTop = screenScroll;
+  loadVisibleProfileAvatar();
 }
 
 function splashTemplate(): string {
   return `<section class="splash-screen" aria-label="در حال ورود به TelBattle Arena">
-    <div class="splash-screen__art" aria-hidden="true"></div>
     <div class="splash-screen__veil" aria-hidden="true"></div>
     <header class="splash-brand">
       <span class="splash-brand__sigil" aria-hidden="true">
@@ -283,8 +267,8 @@ function splashTemplate(): string {
       <p>قهرمانت را انتخاب کن؛ سرنوشت میدان با اولین کارت تو آغاز می‌شود.</p>
     </div>
     <footer class="splash-loading" role="status" aria-live="polite">
-      <div><span>${escapeHtml(state.bootLabel)}</span><b>${state.bootProgress.toLocaleString("fa-IR")}٪</b></div>
-      <i style="--boot-progress:${state.bootProgress}%"><b></b></i>
+      <div>در حال دریافت اطلاعات بازیکن…</div>
+      <progress aria-label="در حال ورود"></progress>
     </footer>
   </section>`;
 }
@@ -351,7 +335,6 @@ function finishOnboarding(): void {
   try { localStorage.setItem(onboardingStorageKey, "done"); } catch { /* Storage may be unavailable in private mode. */ }
   state.screen = "lobby";
   state.onboardingStep = 0;
-  scene.showIdle();
   haptic("success");
   render();
 }
@@ -432,7 +415,25 @@ function resourceHud(): string {
 }
 
 function profileAvatar(p?: ProfileData): string {
-  return p?.avatar?.image_url ? `<img class="avatar-hud-img" src="${escapeHtml(p.avatar.image_url)}" alt="آواتار بازیکن">` : escapeHtml((p?.first_name || 'T').slice(0,1));
+  const url = p?.avatar?.image_url;
+  return url && !url.startsWith("/api/v1/avatar/")
+    ? `<img class="avatar-hud-img" src="${escapeHtml(url)}" alt="آواتار بازیکن">`
+    : escapeHtml((p?.first_name || "T").slice(0, 1));
+}
+
+function loadVisibleProfileAvatar(): void {
+  if (state.loading) return;
+  const profile = state.profile;
+  const avatar = profile?.avatar;
+  const selector = ".hub-avatar, .profile-avatar";
+  if (!avatar?.image_url?.startsWith("/api/v1/avatar/") || !ui.querySelector(selector)) return;
+  void api.loadProfileAvatar(avatar).then(() => {
+    if (state.profile !== profile || !avatar.image_url) return;
+    for (const button of ui.querySelectorAll(selector)) {
+      button.firstChild?.remove();
+      button.insertAdjacentHTML("afterbegin", profileAvatar(profile));
+    }
+  });
 }
 
 function profileStatusNotice(): string {
@@ -884,7 +885,7 @@ function cardStatStrip(card: CardData): string {
 }
 
 function arenaArt(url?: string | null): string {
-  return url ? `<img class="arena-art" src="${safe(url)}" alt="" aria-hidden="true">` : "";
+  return url ? `<img class="arena-art" src="${safe(url)}" alt="" aria-hidden="true" decoding="async" fetchpriority="low">` : "";
 }
 
 const SHOW_QUICK_MODE_ENTRY = false;
@@ -1264,7 +1265,9 @@ async function refreshProfile(): Promise<void> {
   state.profileStatus = "loading";
   state.profileError = undefined;
   try {
-    state.profile = await api.profile();
+    state.profile = await api.profile(() => {
+      if (state.screen === "profileHub") render();
+    });
     state.profileStatus = "ready";
     refreshFeaturedCards();
   } catch (error) {
@@ -1313,7 +1316,6 @@ async function openProfileHub(): Promise<void> {
   stopQuickPolling();
   state.screen = "profileHub";
   state.loading = true;
-  scene.showIdle();
   render();
   try {
     await refreshProfile();
@@ -1351,7 +1353,6 @@ async function openCollection(): Promise<void> {
   state.screen = "collection";
   state.detailCard = undefined;
   state.saleReceipt = undefined; state.upgradeRewardCard = undefined;
-  scene.showIdle();
   render();
   await loadCollection(1);
 }
@@ -1607,9 +1608,22 @@ async function enterArena(): Promise<void> {
   }
 }
 
-async function loadCards(): Promise<void> {
-  state.cards = await api.cards(state.playMode === "quick" ? state.quick?.request_id : undefined);
-  if (state.playMode === "three") state.cards=state.cards.filter(card=>card.origin!=="custom");
+async function loadMatchCards(mode: "quick" | "three"): Promise<void> {
+  const match = state[mode];
+  if (!match || match.phase !== "card_selection" || match.my_card_locked) return;
+  const round = mode === "three" ? state.three?.round : 1;
+  const key = `${mode}:${match.request_id}:${round}`;
+  if (cardChoiceKey === key && Date.now() < cardChoiceRefreshAt) return;
+  const requestedAt = Date.now();
+  const cards = await api.cards(mode === "quick" ? match.request_id : undefined);
+  if (state[mode] !== match) return;
+  state.cards = mode === "three" ? cards.filter(card => card.origin !== "custom") : cards;
+  state.selected = cardChoiceKey === key ? state.cards.find(card => card.card_id === state.selected?.card_id) : undefined;
+  cardChoiceKey = key;
+  // Private card artwork uses short-lived blob URLs. Ordinary cards stay cached for the selection.
+  cardChoiceRefreshAt = state.cards.some(card => card.image_url?.startsWith("blob:"))
+    ? requestedAt + 45_000
+    : Infinity;
 }
 
 function stopQuickPolling(): void {
@@ -1622,30 +1636,17 @@ function syncQuickScreen(): void {
   if (!quick) return;
   if (quick.status === "expired" || quick.status === "cancelled" || quick.status === "waiting") {
     state.screen = "quickWait";
-    scene.showIdle();
   } else if (quick.phase === "card_selection" && !quick.my_card_locked) {
     state.playMode = "quick";
     state.screen = "cards";
-    scene.showIdle();
   } else if (quick.phase === "completed") {
     const firstResult = state.screen !== "quickResult";
     if (firstResult && quick.report?.winner_id === quick.user_id && !quick.report.is_tie) showEffect("victory");
     state.screen = "quickResult";
     if (firstResult) void refreshResultProfile();
     stopQuickPolling();
-    const mine = quick.report?.breakdown?.[String(quick.user_id)];
-    const opponent = quick.opponent_id ? quick.report?.breakdown?.[String(quick.opponent_id)] : undefined;
-    if (quick.my_card && quick.opponent_card) {
-      const outcome = quick.report?.is_tie ? "tie" : quick.report?.winner_id === quick.user_id ? "win" : "loss";
-      scene.showQuickResult(quick.my_card, quick.opponent_card, {
-        outcome,
-        playerValue: mine?.final_value,
-        opponentValue: opponent?.final_value,
-      }, quick.arena);
-    }
   } else {
     state.screen = "quickMatch";
-    if (quick.my_card) scene.showQuickDuel(quick.my_card, quick.opponent_card, quick.arena);
   }
 }
 
@@ -1657,10 +1658,16 @@ function scheduleQuickPoll(delay = 2200): void {
 }
 
 async function pollQuick(): Promise<void> {
-  if (!state.quick) return;
+  const quick = state.quick;
+  if (!quick) return;
+  if (state.loading) { scheduleQuickPoll(900); return; }
   try {
-    state.quick = await api.quickStatus(state.quick.request_id);
-    if (state.quick.phase === "card_selection" && !state.quick.my_card_locked) await loadCards();
+    const updated = await api.quickStatus(quick.request_id);
+    if (state.quick !== quick) return;
+    if (state.loading) { scheduleQuickPoll(900); return; }
+    state.quick = updated;
+    await loadMatchCards("quick");
+    if (state.quick !== updated) return;
     syncQuickScreen();
     render();
     scheduleQuickPoll();
@@ -1678,9 +1685,9 @@ async function beginQuick(kind: "random" | "invite"): Promise<void> {
   try {
     state.quick = kind === "random" ? await api.quickMatchmaking(friendlySelected ? "friendly" : "normal") : await api.createQuickInvite(friendlySelected ? "friendly" : "normal");
     state.selected = undefined;
-    syncQuickScreen();
-    render();
     scheduleQuickPoll(900);
+    await loadMatchCards("quick");
+    syncQuickScreen();
   } catch (error) {
     showToast(error instanceof Error ? error.message : "ساخت درخواست ممکن نشد");
   } finally {
@@ -1697,7 +1704,7 @@ async function acceptInvite(): Promise<void> {
     state.quick = await api.acceptQuickInvite(state.incomingInvite);
     state.playMode = "quick";
     state.incomingInvite = undefined;
-    await loadCards();
+    await loadMatchCards("quick");
     syncQuickScreen();
     scheduleQuickPoll();
   } catch (error) {
@@ -1788,28 +1795,17 @@ function syncThreeScreen(): void {
   rememberThree();
   if (["waiting", "expired", "cancelled"].includes(match.status)) {
     state.screen = "threeWait";
-    scene.showIdle();
   } else if (match.phase === "card_selection" && !match.my_card_locked) {
     state.playMode = "three";
     state.screen = "cards";
-    scene.showIdle();
   } else if (match.phase === "completed") {
     const firstResult = state.screen !== "threeResult";
     if (firstResult && match.report?.winner_id === match.user_id && !match.report.is_tie) showEffect("victory");
     state.screen = "threeResult";
     if (firstResult) void refreshResultProfile();
     stopThreePolling();
-    if (match.my_card && match.opponent_card) {
-      const last = match.last_round;
-      scene.showQuickResult(match.my_card, match.opponent_card, {
-        outcome: match.report?.is_tie ? "tie" : match.report?.winner_id === match.user_id ? "win" : "loss",
-        playerValue: last?.values[String(match.user_id)]?.total,
-        opponentValue: last?.values[String(match.opponent_id)]?.total,
-      }, { arena_id: match.arena?.arena_id, background_url: match.arena?.background_url });
-    }
   } else {
     state.screen = "threeMatch";
-    if (match.my_card) scene.showQuickDuel(match.my_card, match.opponent_card || undefined, { arena_id: match.arena?.arena_id, background_url: match.arena?.background_url });
   }
 }
 
@@ -1827,9 +1823,11 @@ async function pollThree(): Promise<void> {
   const mutationVersion = threeMutationVersion;
   try {
     const updated = await api.threeStatus(requestId);
-    if (state.three?.request_id !== requestId || mutationVersion !== threeMutationVersion || state.loading) return;
+    if (state.three?.request_id !== requestId || mutationVersion !== threeMutationVersion) return;
+    if (state.loading) { scheduleThreePoll(900); return; }
     state.three = updated;
-    if (updated.phase === "card_selection" && !updated.my_card_locked) await loadCards();
+    await loadMatchCards("three");
+    if (state.three !== updated || mutationVersion !== threeMutationVersion) return;
     syncThreeScreen();
     render();
     scheduleThreePoll();
@@ -1846,7 +1844,7 @@ async function beginThree(kind: "random" | "invite"): Promise<void> {
   try {
     state.three = kind === "random" ? await api.threeMatchmaking() : await api.createThreeInvite();
     state.selected = undefined;
-    if (state.three.phase === "card_selection") await loadCards();
+    await loadMatchCards("three");
     syncThreeScreen(); scheduleThreePoll(900);
   } catch (error) { showToast(error instanceof Error ? error.message : "ساخت درخواست ممکن نشد"); }
   finally { state.loading = false; render(); }
@@ -1859,7 +1857,7 @@ async function acceptThree(): Promise<void> {
   try {
     state.three = await api.acceptThreeInvite(state.incomingThreeInvite);
     state.incomingThreeInvite = undefined; state.playMode = "three";
-    await loadCards(); syncThreeScreen(); scheduleThreePoll();
+    await loadMatchCards("three"); syncThreeScreen(); scheduleThreePoll();
   } catch (error) { showToast(error instanceof Error ? error.message : "پذیرش دعوت ممکن نشد"); }
   finally { state.loading = false; render(); }
 }
@@ -1911,7 +1909,7 @@ async function cancelThree(): Promise<void> {
   if (state.three?.status === "active" || state.three?.status === "accepted") rememberThree();
   else { state.three = undefined; rememberThree(); }
   state.selected = undefined;
-  state.screen = "lobby"; scene.showIdle(); render();
+  state.screen = "lobby"; render();
 }
 
 async function openThreeMenu(): Promise<void> {
@@ -1922,7 +1920,7 @@ async function openThreeMenu(): Promise<void> {
   if (pending) {
     try {
       state.three = await api.threeStatus(pending);
-      if (state.three.phase === "card_selection" && !state.three.my_card_locked) await loadCards();
+      await loadMatchCards("three");
       if (!["expired", "cancelled", "completed"].includes(state.three.status)) {
         syncThreeScreen(); render(); scheduleThreePoll(); return;
       }
@@ -1930,7 +1928,7 @@ async function openThreeMenu(): Promise<void> {
     try { localStorage.removeItem(threeStorageKey); } catch { /* Optional storage. */ }
   }
   state.three = undefined; state.playMode = "three"; state.screen = "threeMenu";
-  scene.showIdle(); render();
+  render();
 }
 
 async function shareInvite(url: string): Promise<void> {
@@ -1955,7 +1953,6 @@ async function startFight(): Promise<void> {
     threeAbilityMenuOpen = false;
     state.lastRound = undefined;
     state.screen = "battle";
-    scene.showBattle(state.fight);
     haptic("medium");
   } catch (error) {
     showToast(error instanceof Error ? error.message : "شروع نبرد ممکن نشد");
@@ -1971,15 +1968,14 @@ async function playStat(stat: StatKey): Promise<void> {
   render();
   try {
     const result = await api.round(state.fight.fight_id, stat);
-    await scene.animateRound(result);
     state.lastRound = result;
     if (result.fight) state.fight = result.fight;
     else state.fight = { ...state.fight, current_round: result.next_round, available_stats: result.available_stats };
     haptic(result.round_winner === "player" ? "success" : "medium");
     if (result.game_over) {
-      scene.showVictory(result.final_result?.winner === "player");
       if (result.final_result?.winner === "player") showEffect("victory");
-      window.setTimeout(() => { state.screen = "result"; render(); void refreshResultProfile(); }, 520);
+      state.screen = "result";
+      void refreshResultProfile();
     }
   } catch (error) {
     showToast(error instanceof Error ? error.message : "حرکت ثبت نشد");
@@ -1995,14 +1991,13 @@ async function submitSoloAbility(abilityKey: string): Promise<void> {
   render();
   try {
     state.fight = await api.soloAbility(state.fight.fight_id, abilityKey, state.fight.current_round);
-    scene.showBattle(state.fight);
     haptic("success");
     showEffect("ability");
     showToast("ابیلیتی استفاده شد؛ حالا ویژگی را انتخاب کن.", "success");
   } catch (error) {
     showToast(error instanceof Error ? error.message : "ابیلیتی ثبت نشد");
     // A lost response may follow a successful server commit. Re-read before retry.
-    try { state.fight = await api.soloStatus(state.fight.fight_id); scene.showBattle(state.fight); }
+    try { state.fight = await api.soloStatus(state.fight.fight_id); }
     catch { /* A later retry is still guarded by the server transaction. */ }
   } finally {
     state.loading = false;
@@ -2110,7 +2105,7 @@ ui.addEventListener("click", (event) => {
   if (action === "cancel-copy-fusion") { state.pendingCopyFusion = undefined; render(); }
   if (action === "confirm-copy-fusion") void confirmCopyFusion();
   if (action === "collection-page") void loadCollection(Number(button.dataset.page || 1));
-  if (action === "hub-game") { state.screen = "lobby"; state.detailCard = undefined; scene.showIdle(); refreshFeaturedCards(); render(); }
+  if (action === "hub-game") { state.screen = "lobby"; state.detailCard = undefined; refreshFeaturedCards(); render(); }
   if (action === "hub-decks") void openDecks();
   if (action === "new-deck") editDeck();
   if (action === "edit-deck") editDeck(button.dataset.id);
@@ -2161,7 +2156,7 @@ ui.addEventListener("click", (event) => {
   if (action === "execute-fusion") void executeFusion();
   if (action === "quick-friendly") { friendlySelected=true; render(); }
   if (action === "quick-competitive") { friendlySelected=false; render(); }
-  if (action === "enter-quick") { api.customSettings().then(value=>{customSettings=value;render();}).catch(()=>{customSettings={quick_friendly_enabled:false};}); friendlySelected=false; stopQuickPolling(); state.quick = undefined; state.incomingInvite = undefined; state.screen = "quickMenu"; scene.showIdle(); render(); }
+  if (action === "enter-quick") { api.customSettings().then(value=>{customSettings=value;render();}).catch(()=>{customSettings={quick_friendly_enabled:false};}); friendlySelected=false; stopQuickPolling(); state.quick = undefined; state.incomingInvite = undefined; state.screen = "quickMenu"; render(); }
   if (action === "enter-three") void openThreeMenu();
   if (action === "three-random") void beginThree("random");
   if (action === "three-invite") void beginThree("invite");
@@ -2178,7 +2173,7 @@ ui.addEventListener("click", (event) => {
   if (action === "back") {
     if (state.playMode === "quick") void cancelQuick();
     else if (state.playMode === "three") void cancelThree();
-    else { state.screen = "lobby"; state.selected = undefined; scene.showIdle(); render(); }
+    else { state.screen = "lobby"; state.selected = undefined; render(); }
   }
   if (action === "home") {
     stopQuickPolling();
@@ -2187,7 +2182,6 @@ ui.addEventListener("click", (event) => {
     state.quick = undefined;
     state.three = undefined;
     state.selected = undefined;
-    scene.showIdle();
     render();
     void refreshProfile().then(render).catch(() => undefined);
   }
@@ -2199,7 +2193,7 @@ ui.addEventListener("click", (event) => {
   if (action === "quick-stat") void submitQuickStat(button.dataset.value as StatKey);
   if (action === "three-stat") void submitThreeStat(button.dataset.value as StatKey);
   if (action === "stat") void playStat(button.dataset.value as StatKey);
-  if (action === "again") { state.screen = "cards"; state.lastRound = undefined; scene.showIdle(); render(); }
+  if (action === "again") { state.screen = "cards"; state.lastRound = undefined; render(); }
 });
 
 let collectionSearchTimer: number | undefined;
@@ -2233,15 +2227,9 @@ async function boot(): Promise<void> {
   tg?.expand();
   tg?.setHeaderColor?.("#131714");
   tg?.setBackgroundColor?.("#131714");
-  state.incomingInvite = new URLSearchParams(location.search).get("invite") || undefined;
-  state.incomingThreeInvite = new URLSearchParams(location.search).get("three_invite") || undefined;
-  state.screen = "splash";
-  state.bootProgress = 18;
-  state.bootLabel = "در حال بیدار کردن میدان…";
-  render();
-  const minimumSplash = new Promise<void>((resolve) => window.setTimeout(resolve, 1500));
-  state.bootProgress = 44;
-  state.bootLabel = "در حال همگام‌سازی فرمانده…";
+  const params = new URLSearchParams(location.search);
+  state.incomingInvite = params.get("invite") || undefined;
+  state.incomingThreeInvite = params.get("three_invite") || undefined;
   render();
   try {
     await refreshProfile();
@@ -2249,25 +2237,16 @@ async function boot(): Promise<void> {
   } catch {
     // The lobby remains usable and renders a visible retryable auth error.
   }
-  state.bootProgress = 78;
-  state.bootLabel = "در حال چیدن کارت‌ها…";
-  render();
-  await minimumSplash;
   if (state.incomingInvite) {
     try { state.incomingInviteInfo = await api.quickInviteInfo(state.incomingInvite); }
     catch (error) { showToast(error instanceof Error ? error.message : 'دعوت پیدا نشد'); }
   }
-  state.bootProgress = 100;
-  state.bootLabel = "میدان آماده است";
-  render();
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 320));
   if (state.incomingThreeInvite) state.screen = "threeMenu";
   else if (state.incomingInvite) state.screen = "quickMenu";
   else state.screen = onboardingSeen() ? "lobby" : "onboarding";
-  scene.showIdle();
   render();
-  if (!state.incomingInvite && !state.incomingThreeInvite && new URLSearchParams(location.search).get('avatar') === '1') {
-    const category = new URLSearchParams(location.search).get('avatar_shop');
+  if (!state.incomingInvite && !state.incomingThreeInvite && params.get('avatar') === '1') {
+    const category = params.get('avatar_shop');
     await openAvatars(category === 'frame' || category === 'background',category === 'frame' || category === 'background' ? category : 'face'); return;
   }
   if (!state.incomingInvite && !state.incomingThreeInvite && state.profileStatus === "ready") {
@@ -2276,7 +2255,7 @@ async function boot(): Promise<void> {
     if (pending) {
       try {
         state.three = await api.threeStatus(pending);
-        if (state.three.phase === "card_selection" && !state.three.my_card_locked) await loadCards();
+        await loadMatchCards("three");
         syncThreeScreen(); render(); scheduleThreePoll();
       } catch { try { localStorage.removeItem(threeStorageKey); } catch { /* Optional storage. */ } }
     }
