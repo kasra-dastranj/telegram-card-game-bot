@@ -177,3 +177,10 @@ def test_telegram_details_shows_individual_goals(scene):
     context=SimpleNamespace(user_data={'economy_actions':{'detail':{'kind':'mission_details','mission_id':'obj:'+key,'page':0}}})
     asyncio.run(handle(SimpleNamespace(db=db),update,context))
     assert 'بازی کامل' in query.edit_message_text.await_args.args[0]
+    complete(board)
+    assert board.claim(101,'obj:'+key)['ok']
+    asyncio.run(handle(SimpleNamespace(db=db),update,context))
+    panel=query.edit_message_text.await_args
+    assert 'پاداش رو گرفتی' in panel.args[0]
+    assert not any('جزئیات' in button.text for row in panel.kwargs['reply_markup'].inline_keyboard for button in row)
+    assert board.list(101,datetime.now(timezone.utc)+timedelta(days=3))==[]

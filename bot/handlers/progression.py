@@ -64,7 +64,8 @@ async def show_menu(bot,update,context,section='shop',page=0):
         text='🎯 مأموریت‌ها\n\n'+('\n\n'.join(blocks) or 'فعلاً مأموریتی نداری.')
         for item in selected:
             if item['can_claim']:keyboard.append([action_button(context,'دریافت '+item['name'],{'kind':'mission','mission_id':item['mission_id']})])
-            if item.get('goals'):keyboard.append([action_button(context,'جزئیات '+item['name'],{'kind':'mission_details','mission_id':item['mission_id'],'page':0})])
+            if item.get('goals') and not item['reward_claimed']:
+                keyboard.append([action_button(context,'جزئیات '+item['name'],{'kind':'mission_details','mission_id':item['mission_id'],'page':0})])
         navigation=[]
         if page:navigation.append(Button('قبلی',callback_data='v2_missions_'+str(page-1)))
         if (page+1)*5<len(missions):navigation.append(Button('بعدی',callback_data='v2_missions_'+str(page+1)))
@@ -119,6 +120,8 @@ async def handle(bot,update,context):
             item=next((m for m in PlayerRewardsSystem(bot.db).missions(user) if m['mission_id']==action['mission_id']),None)
             if not item:
                 await query.edit_message_text('این مأموریت دیگر فعال نیست.',reply_markup=InlineKeyboardMarkup([[Button('مأموریت‌ها',callback_data='v2_missions')]]));return
+            if item['reward_claimed']:
+                return await show_menu(bot,update,context,'missions')
             goals=item.get('goals',[]);page=max(0,min(action.get('page',0),max(0,(len(goals)-1)//5)))
             lines=[isolate(item['name']),isolate(item.get('description','')[:600])]
             for i,g in enumerate(goals[page*5:page*5+5],page*5+1):lines.append(str(i)+'. '+isolate(g.get('label',g['event'])[:220])+'\n'+ratio(g['current'],g['target']))
