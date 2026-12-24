@@ -382,7 +382,7 @@ function authHeaders(): Record<string, string> {
 }
 
 let restrictedMessage = '';
-async function request<T>(method: string, path: string, body?: unknown, imagesChanged?: () => void): Promise<T> {
+async function requestJson<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (restrictedMessage) throw new ApiError(restrictedMessage, 403, 'account_restricted');
   const response = await fetch(API_BASE + path, {
     method,
@@ -398,11 +398,16 @@ async function request<T>(method: string, path: string, body?: unknown, imagesCh
     }
     throw new ApiError(payload.error || "ارتباط با سرور برقرار نشد", response.status, payload.error_code);
   }
+  return data as T;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, imagesChanged?: () => void): Promise<T> {
+  const data = await requestJson<T>(method, path, body);
   // Avatar catalogs can render before their authenticated image downloads finish.
   const images = resolvePrivateImages(data, imagesChanged);
   if (imagesChanged) void images.catch(() => imagesChanged());
   else await images;
-  return data as T;
+  return data;
 }
 
 const avatarImages = new Map<string, Promise<string>>();
@@ -430,7 +435,9 @@ async function resolvePrivateImages(value: unknown, imagesChanged?: () => void):
     imagesChanged?.();
   }
   if (typeof item.image_url === "string" && item.image_url.startsWith("/api/v1/custom/cards/")) {
-    try { const response = await fetch(item.image_url, { headers: authHeaders(), cache:"no-store" }); if (!response.ok) throw Error(); const url = URL.createObjectURL(await response.blob()); item.image_url=url; window.setTimeout(()=>URL.revokeObjectURL(url),60_000); } catch { item.image_url=""; }
+    const src = item.image_url;
+    item.image_url = "";
+    try { const response = await fetch(src, { headers: authHeaders(), cache:"no-store" }); if (!response.ok) throw Error(); const url = URL.createObjectURL(await response.blob()); item.image_url=url; window.setTimeout(()=>URL.revokeObjectURL(url),60_000); } catch { item.image_url=""; }
   }
   await Promise.all(children);
 }
@@ -517,7 +524,7 @@ export const api = {
   async sellCard(cardId: string, rarity: string, requestKey: string, configVersion: number): Promise<{ coins: number; profile: ProfileData }> {
     return request('POST', `/economy/cards/${encodeURIComponent(cardId)}/sell`, { rarity, request_key: requestKey, config_version: configVersion });
   },
-  async profile(): Promise<ProfileData> {
+  async profile(imagesChanged?: () => void): Promise<ProfileData> {
     if (demoMode) return {
       first_name: "فرمانده",
       level: 12,
@@ -528,7 +535,14 @@ export const api = {
       total_score: 7620,
       counts: { cards: demoCards.length, decks: demoDecks.length, missions_ready: 1, rarities: {} },
     };
-    return request("GET", "/profile");
+    const profile = await requestJson<ProfileData>("GET", "/profile");
+    // The lobby shows initials. Leave its private portrait unfetched until a HUD needs it.
+    const { avatar, ...details } = profile;
+    void resolvePrivateImages(details).then(() => imagesChanged?.()).catch(() => undefined);
+    return profile;
+  },
+  async loadProfileAvatar(avatar: NonNullable<ProfileData["avatar"]>): Promise<void> {
+    await resolvePrivateImages(avatar);
   },
   async cardPage(filters: CardFilters = {}): Promise<CardPage> {
     if (demoMode) {
