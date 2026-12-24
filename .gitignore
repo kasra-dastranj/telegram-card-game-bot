@@ -63,6 +63,9 @@ node_modules/
 # Generated Graphify knowledge graph (rebuild locally with `graphify update .`)
 graphify-out/
 
+# Generated Mini App card artwork previews
+.miniapp-previews/
+
 # Test Coverage
 .coverage
 htmlcov/

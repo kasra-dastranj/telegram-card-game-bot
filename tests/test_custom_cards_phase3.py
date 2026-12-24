@@ -171,16 +171,24 @@ def test_migration_copy_and_backup_preserve_wallet_and_grants(custom,tmp_path):
 
 def test_private_image_admin_and_recipient_access_only(custom,monkeypatch):
     db,api,client=custom
-    image=BytesIO();Image.new('RGB',(32,32),'red').save(image,'PNG');image.seek(0)
+    image=BytesIO();art=Image.new('RGBA',(960,1200),(0,0,0,0));art.paste((255,0,0,255),(200,200,760,1000));art.save(image,'PNG');image.seek(0)
     upload=client.post('/api/custom/media',data={'image':(image,'../../unsafe.png')},headers={'X-Admin-Token':'synthetic-test-admin'})
     assert upload.status_code==201
     media=upload.get_json()['media_id'];_,card=activate(custom,media=media)
     import web.miniapp_api as mini
+    from web import card_previews
+    from systems.custom_cards import media_root
+    from unittest.mock import patch
     monkeypatch.setattr(mini,'db',db);mini.app.config.update(TESTING=True,DEBUG=True)
     player=mini.app.test_client();url='/api/v1/custom/cards/'+card+'/image'
     assert player.get(url,headers={'X-Debug-User-Id':'11'}).status_code==404
-    response=player.get(url,headers={'X-Debug-User-Id':'1'})
-    assert response.status_code==200 and response.headers['Cache-Control']=='private, no-store';response.close()
+    assert len(list((media_root(db)/card_previews.CACHE_DIR).glob('*.webp')))==1
+    with patch.object(card_previews,'_encode',side_effect=AssertionError('private preview was generated on request')):
+        response=player.get(url,headers={'X-Debug-User-Id':'1'})
+    assert response.status_code==200 and response.headers['Cache-Control']=='private, no-store'
+    assert response.mimetype=='image/webp'
+    preview=Image.open(BytesIO(response.data));assert preview.size==(480,600) and preview.getpixel((0,0))[3]==0
+    response.close()
     assert client.get('/api/custom/media/'+media).status_code==401
     assert client.put('/api/cards/'+card,json={}).status_code==403
     post(custom,'remove_image',{'card_id':card})

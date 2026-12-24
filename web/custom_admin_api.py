@@ -132,6 +132,9 @@ def register_custom_admin(api):
                 conn.execute('INSERT INTO custom_audit(actor,action,payload_json,created_at) VALUES(?,?,?,?)',(actor,'upload',json.dumps({'media_id':key}),now()))
         except Exception:
             (root/filename).unlink();raise
+        if kind == 'photo':
+            from web.card_previews import prepare_preview
+            prepare_preview(root/filename, transparent=True)
         return jsonify(media_id=key),201
 
     @api.app.route('/api/custom/media/<media_id>')

@@ -113,6 +113,42 @@ def test_telegram_claim_sends_stored_silver_sticker_once(scene,monkeypatch):
     asyncio.run(handle(bot,update,context));assert send.await_count==1
 
 
+@pytest.mark.parametrize('first_client',['miniapp','telegram'])
+def test_mission_claim_across_clients_credits_xp_once_and_reports_current_total(scene,monkeypatch,first_client):
+    import web.miniapp_api as mini
+    from bot.handlers.progression import handle
+    db,_=scene;board=MissionBoard(db);data,key=draft(board)
+    data['missions'][0]['definition']['rewards']=[{'kind':'xp','amount':37}]
+    saved=board.save(data,'admin');board.publish(key,saved['revision'],'admin');complete(board)
+    monkeypatch.setattr(mini,'db',db);mini.app.config.update(TESTING=True,DEBUG=True)
+    client=mini.app.test_client();headers={'X-Debug-User-Id':'101'}
+    mission_id='obj:'+key
+    query=SimpleNamespace(data='v2_action_test',from_user=SimpleNamespace(id=101),answer=AsyncMock(),edit_message_text=AsyncMock(),message=SimpleNamespace(chat=SimpleNamespace(type='private')))
+    update=SimpleNamespace(callback_query=query,effective_user=SimpleNamespace(id=101),effective_chat=SimpleNamespace(type='private'))
+    context=SimpleNamespace(user_data={'economy_actions':{'test':{'kind':'mission','mission_id':mission_id}}})
+    def telegram_claim():
+        asyncio.run(handle(SimpleNamespace(db=db),update,context))
+        return query.edit_message_text.await_args.args[0]
+    def miniapp_claim():
+        response=client.post('/api/v1/missions/'+mission_id+'/claim',headers=headers)
+        assert response.status_code==200
+        return response.json
+    before=db.get_or_create_progression(101)['total_xp']
+    if first_client=='miniapp':
+        first=miniapp_claim()['message'];second=telegram_claim()
+    else:
+        first=telegram_claim();replay=miniapp_claim();second=replay['message']
+        assert replay['data']['mission']['replayed'] and replay['data']['card'] is None
+    assert '+37 XP' in first and 'قبلاً دریافت شده' in second
+    assert '+37 XP' not in second
+    assert 'XP دریافتی این بار: 0' in second
+    assert f'مجموع XP فعلی: {before+37:,}' in first and f'مجموع XP فعلی: {before+37:,}' in second
+    assert db.get_or_create_progression(101)['total_xp']==before+37
+    with sqlite3.connect(db.db_path) as c:
+        assert c.execute("SELECT COUNT(*),SUM(xp) FROM reward_ledger WHERE user_id=101 AND source='objective'").fetchone()==(1,37)
+    assert not board.list(101)[0]['can_claim']
+
+
 def test_expired_completed_mission_cannot_claim(scene):
     db,_=scene;board=MissionBoard(db);data,key=draft(board);saved=board.save(data,'admin');board.publish(key,saved['revision'],'admin');complete(board)
     assert board.list(101)[0]['can_claim']

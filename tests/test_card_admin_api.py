@@ -173,6 +173,58 @@ def test_card_admin_media_uploads_use_current_asset_layout(tmp_path, monkeypatch
     assert wrong_sticker.status_code == 400
 
 
+def test_official_upload_prepares_reusable_preview_and_replaces_old_art(tmp_path, monkeypatch):
+    from PIL import Image
+    from web import card_previews, miniapp_api as mini
+    from unittest.mock import patch
+    monkeypatch.setattr(web_api_module, 'PROJECT_ROOT', tmp_path)
+    images = tmp_path / 'assets' / 'card_images'
+    monkeypatch.setattr(mini, 'CARD_IMAGES_DIR', str(images))
+    _, client = _client(tmp_path)
+    def upload(color):
+        raw = BytesIO()
+        Image.new('RGB', (1080, 1920), color).save(raw, 'PNG')
+        raw.seek(0)
+        response = client.post('/api/upload_image', data={'card_name':'Preview Hero', 'image':(raw,'hero.png')}, content_type='multipart/form-data')
+        assert response.status_code == 200
+        return (tmp_path / response.json['image_path']).name
+    filename = upload('red')
+    old_url = mini._card_preview_url(filename)
+    assert len(list((images/card_previews.CACHE_DIR).glob('*.webp'))) == 1
+    with patch.object(card_previews, '_encode', side_effect=AssertionError('preview was generated on request')):
+        response = mini.app.test_client().get(old_url)
+    assert response.status_code == 200 and response.mimetype == 'image/webp'
+    image = Image.open(BytesIO(response.data)); assert image.width == 480 and image.getpixel((20,20))[0] > 240
+    response.close()
+    assert upload('blue') == filename
+    new_url = mini._card_preview_url(filename)
+    assert new_url != old_url and len(list((images/card_previews.CACHE_DIR).glob('*.webp'))) == 1
+    with patch.object(card_previews, '_encode', side_effect=AssertionError('updated preview was generated on request')):
+        response = mini.app.test_client().get(new_url)
+    assert Image.open(BytesIO(response.data)).getpixel((20,20))[2] > 240
+    response.close()
+
+
+def test_warmup_prepares_existing_official_and_private_sources(tmp_path, monkeypatch):
+    from PIL import Image
+    from web import card_previews, miniapp_api as mini
+    from unittest.mock import patch
+    official = tmp_path / 'official'
+    private = tmp_path / 'private'
+    official.mkdir(); private.mkdir()
+    ordinary = official / 'old.png'; custom = private / 'old.png'
+    Image.new('RGB',(800,1200),'green').save(ordinary)
+    Image.new('RGBA',(800,1200),(255,255,255,0)).save(custom)
+    originals = [ordinary.read_bytes(),custom.read_bytes()]
+    monkeypatch.setattr(mini,'CARD_IMAGES_DIR',str(official))
+    monkeypatch.setenv('TELBATTLE_CUSTOM_MEDIA_ROOT',str(private))
+    mini._warm_card_previews()
+    with patch.object(card_previews,'_encode',side_effect=AssertionError('existing images were not warmed')):
+        assert Image.open(BytesIO(card_previews.preview_bytes(ordinary))).size==(480,720)
+        assert Image.open(BytesIO(card_previews.preview_bytes(custom,transparent=True))).getpixel((0,0))[3]==0
+    assert [ordinary.read_bytes(),custom.read_bytes()]==originals
+
+
 def test_card_admin_keeps_three_independent_forms_per_character(tmp_path):
     db, client = _client(tmp_path)
     created = client.post("/api/cards", json=_payload(name="Variant Hero", rarity="epic"))

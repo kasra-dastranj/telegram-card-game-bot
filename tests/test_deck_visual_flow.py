@@ -63,9 +63,8 @@ def create(flow):
     for cid in 'abcd':
         click('deck_build_pick_' + cid)
     text('تیم MH [1]')
-    assert context.user_data['deck_build']['waiting_slogan']
-    assert bot.db.count_player_decks(1) == 0
-    text('همینه قدرت تیم ما!')
+    assert 'deck_build' not in context.user_data
+    assert bot.db.count_player_decks(1) == 1
     return bot.db.get_player_decks(1)[0]['deck_id']
 
 
@@ -75,7 +74,7 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     assert 'deck_build' not in context.user_data
     assert bot.db.count_player_decks(1) == 1
     deck = bot.db.get_deck_by_id(deck_id)
-    assert deck['victory_slogan'] == 'همینه قدرت تیم ما!'
+    assert not deck.get('victory_slogan')
     picture = context.bot.send_photo.await_args.kwargs
     assert picture['chat_id'] == 1
     assert 'تیم MH [1]' in picture['caption'] and '+7' in picture['caption']
@@ -98,17 +97,20 @@ def test_create_edit_view_deck_photo_caption_and_actual_synergy(flow):
     click('deck_rename_' + deck_id, photo=True)
     text('تیم جدید')
     assert 'تیم جدید' in context.bot.send_photo.await_args.kwargs['caption']
+    from systems.deck_victory import save
+    save(bot.db, 1, 'اینم برد ما!')
     click('deck_slogan_' + deck_id, photo=True)
-    text('اینم برد ما!')
+    assert 'برای همهٔ دک‌هات' in context.bot.send_message.await_args.kwargs['text']
     before = context.bot.send_photo.await_count
     click('deck_view_' + deck_id)
     assert context.bot.send_photo.await_count == before + 1
-    assert 'اینم برد ما!' in context.bot.send_photo.await_args.kwargs['caption']
+    assert 'اینم برد ما!' not in context.bot.send_photo.await_args.kwargs['caption']
+    assert all(not b.callback_data.startswith('deck_slogan_') for row in context.bot.send_photo.await_args.kwargs['reply_markup'].inline_keyboard for b in row)
     # Persisted values survive a new manager, without any schema/data startup writes.
     with sqlite3.connect(bot.db.db_path) as conn:
         previous = list(conn.iterdump())
     reopened = DatabaseManager(bot.db.db_path)
-    assert reopened.get_deck_by_id(deck_id)['victory_slogan'] == 'اینم برد ما!'
+    assert not reopened.get_deck_by_id(deck_id).get('victory_slogan')
     with sqlite3.connect(bot.db.db_path) as conn:
         assert previous == list(conn.iterdump())
 
@@ -121,11 +123,8 @@ def test_invalid_slogan_retries_cancel_stale_buttons_and_owner_checks(flow):
     text('x' * 21).reply_text.assert_awaited_once()
     assert context.user_data['deck_build']['waiting_name']
     click('deck_build_skip_name')
-    text('x' * 121).reply_text.assert_awaited_once()
-    assert context.user_data['deck_build']['waiting_slogan']
-    click('deck_build_skip_slogan')
     deck = bot.db.get_player_decks(1)[0]
-    assert deck['victory_slogan'] == DEFAULT_SLOGAN
+    assert not deck.get('victory_slogan')
     click('deck_build_skip_slogan')  # Old button cannot create a duplicate.
     assert bot.db.count_player_decks(1) == 1
     click('deck_edit_' + deck['deck_id'], uid=2).answer.assert_awaited_once()
@@ -133,7 +132,7 @@ def test_invalid_slogan_retries_cancel_stale_buttons_and_owner_checks(flow):
     click('deck_slogan_' + deck['deck_id'])
     click('deck_menu')
     text('این نباید ذخیره بشه')
-    assert bot.db.get_deck_by_id(deck['deck_id'])['victory_slogan'] == DEFAULT_SLOGAN
+    assert not bot.db.get_deck_by_id(deck['deck_id']).get('victory_slogan')
 
 
 def test_media_failure_preserves_deck_name_cards_bonuses_slogan_buttons(flow):
@@ -142,7 +141,7 @@ def test_media_failure_preserves_deck_name_cards_bonuses_slogan_buttons(flow):
     deck_id = create(flow)
     assert bot.db.count_player_decks(1) == 1
     result = context.bot.send_message.await_args.kwargs
-    assert all(value in result['text'] for value in ('تیم MH [1]', 'همینه قدرت تیم ما!', '+7', 'A (Normal)', 'B (Normal)', 'C (Normal)'))
+    assert all(value in result['text'] for value in ('تیم MH [1]', '+7', 'A (Normal)', 'B (Normal)', 'C (Normal)'))
     assert any(b.callback_data == 'deck_edit_' + deck_id for row in result['reply_markup'].inline_keyboard for b in row)
 
 
@@ -171,8 +170,10 @@ def test_victory_uses_selected_deck_snapshot_after_edit_and_deletion(flow):
     bot, _, _, _, _ = flow
     deck_id = create(flow)
     fight = bot.db.create_fight(1, 2, -100, mode='deck')
+    from systems.deck_victory import save
+    save(bot.db, 1, 'همینه قدرت تیم ما!')
     snapshot_deck_selection(bot.db.db_path, fight, 1, bot.db.get_deck_by_id(deck_id))
-    bot.db.update_deck(deck_id, victory_slogan='شعار بعدی')
+    save(bot.db, 1, 'شعار بعدی')
     snapshot_deck_selection(bot.db.db_path, fight, 1, bot.db.get_deck_by_id(deck_id))
     bot.db.delete_deck(deck_id)
     with sqlite3.connect(bot.db.db_path) as conn:
@@ -203,6 +204,8 @@ def test_pre_round_timeout_report_keeps_names_and_slogan(flow):
     bot, _, _, _, _ = flow
     deck_id = create(flow)
     fight = bot.db.create_fight(1, 2, -100, mode='deck')
+    from systems.deck_victory import save
+    save(bot.db, 1, 'همینه قدرت تیم ما!')
     snapshot_deck_selection(bot.db.db_path, fight, 1, bot.db.get_deck_by_id(deck_id))
     from bot.deck_reports import finish, reward_lines
     from systems.match_rewards_system import MatchRewardsSystem

@@ -331,10 +331,14 @@ def test_final_inline_pick_is_hidden_for_deck_and_three_round(tmp_path, mode):
 
     results = inline_query.answer.await_args.args[0]
     assert len(results) == 1
-    assert isinstance(results[0], InlineQueryResultArticle)
-    assert results[0].title == "Final Secret"
+    if mode == 'deck':
+        assert isinstance(results[0], InlineQueryResultCachedSticker)
+        handler._get_inline_card_sticker_file_id.assert_awaited_once()
+    else:
+        assert isinstance(results[0], InlineQueryResultArticle)
+        assert results[0].title == "Final Secret"
+        handler._get_inline_card_sticker_file_id.assert_not_awaited()
     assert "Final Secret" not in results[0].input_message_content.message_text
-    handler._get_inline_card_sticker_file_id.assert_not_awaited()
     handler._get_inline_card_photo_file_id.assert_not_awaited()
     assert context.bot_data[
         "r3_final123_1_secret-blue_inline_media"

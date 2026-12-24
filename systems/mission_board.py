@@ -54,6 +54,22 @@ def receipt_text(receipt):
     return text
 
 
+def claim_receipt_text(receipt, total_xp):
+    if receipt.get('replayed') or receipt.get('error_code') == 'reward_claimed':
+        text = '✅ پاداش این مأموریت قبلاً دریافت شده است.\n⭐ XP دریافتی این بار: 0'
+    else:
+        text = '🎁 پاداش مأموریتت رو گرفتی!'
+        xp = receipt.get('xp', receipt.get('xp_gained', 0))
+        if xp:
+            text += f'\n⭐ +{xp:,} XP'
+        other_rewards = [reward for reward in receipt.get('rewards', []) if reward['kind'] != 'xp']
+        if other_rewards:
+            text += '\n' + receipt_text({**receipt, 'rewards': other_rewards})[:1800]
+        elif receipt.get('coins'):
+            text += f'\n💰 {receipt["coins"]:,} سکه'
+    return text + f'\n⭐ مجموع XP فعلی: {int(total_xp or 0):,}'
+
+
 def validate_assets(conn,rewards):
     engine.validate_rewards(rewards)
     for r in rewards:
