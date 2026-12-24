@@ -821,7 +821,16 @@ class GameModeHandlersMixin:
         try:
             _, report = self.modes.select_quick_stat(request_id, query.from_user.id, stat)
         except ValueError as exc:
-            message = "این انتخاب قبلاً نهایی شده است." if str(exc) == "choice_locked" else "این ویژگی در زمین فعلی مجاز نیست."
+            messages = {
+                "choice_locked": "این انتخاب قبلاً نهایی شده است.",
+                "deadline_passed": "وقت انتخاب ویژگی تموم شده.",
+                "state_not_found": "این بازی دیگه در دسترس نیست.",
+                "invalid_phase_or_player": "این دکمه دیگه فعال نیست. از آخرین پیام بازی استفاده کن.",
+                "stat_not_allowed": "این ویژگی در زمین فعلی مجاز نیست.",
+            }
+            message = messages.get(str(exc))
+            if message is None:
+                raise
             await query.answer(message, show_alert=True)
             return
         await query.answer("ویژگی ثبت شد.")

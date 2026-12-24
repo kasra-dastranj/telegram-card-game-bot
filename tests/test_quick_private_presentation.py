@@ -46,6 +46,28 @@ def _query(data, uid=1):
     return SimpleNamespace(data=data, from_user=SimpleNamespace(id=uid), answer=AsyncMock(), edit_message_text=AsyncMock())
 
 
+@pytest.mark.parametrize("stat", ["power", "speed", "iq", "popularity"])
+def test_forest_accepts_each_stat_and_reports_expired_buttons(quick_ui, stat):
+    handler, context = quick_ui
+    modes = handler.modes
+    modes._random_arena = lambda exclude=None: modes._arena("forest")
+    key = _request(handler)["request_id"]
+    modes.start_quick_match(key)
+    modes.select_quick_card(key, 1, "alpha")
+    modes.select_quick_card(key, 2, "beta")
+    modes.select_quick_ability(key, 1, "skip")
+    modes.select_quick_ability(key, 2, "skip")
+    query = _query(f"gm_qstat_{key}_{stat}")
+    asyncio.run(handler.quick_stat_handler(SimpleNamespace(callback_query=query), context))
+    assert modes.get_state(key)["stat_choices"]["1"] == stat
+
+    expired = _query(f"gm_qstat_{key}_{stat}", 2)
+    with patch("systems.match_activity.deadline_passed", return_value=True):
+        asyncio.run(handler.quick_stat_handler(SimpleNamespace(callback_query=expired), context))
+    expired.answer.assert_awaited_once_with("وقت انتخاب ویژگی تموم شده.", show_alert=True)
+    assert "2" not in modes.get_state(key)["stat_choices"]
+
+
 def test_inline_invitation_stays_started_and_both_players_receive_winner_sticker_then_result(quick_ui, tmp_path):
     from bot.handlers.battle import BattleHandlersMixin
 
