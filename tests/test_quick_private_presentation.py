@@ -184,8 +184,10 @@ def test_reroll_sends_new_arena_separately_and_reveal_is_only_sent_to_its_owner(
     assert calls[1].kwargs['text'] == calls[2].kwargs['text'] == expected
     power = handler.db.get_card_by_id_for_player('alpha', 1).power
     buttons = calls[1].kwargs['reply_markup'].inline_keyboard
-    assert buttons[0][0].text == f'💪 قدرت: {power + 1}'
-    assert buttons[0][0].callback_data == f'gm_qstat_{key}_power'
+    assert buttons[-1][0].text == f'💪 قدرت: {power + 1}'
+    assert [row[0].callback_data for row in buttons] == [
+        f'gm_qstat_{key}_{stat}' for stat in ('speed', 'popularity', 'iq', 'power')
+    ]
     assert handler._schedule_mode_job.call_args.args[2] == 60
 
 

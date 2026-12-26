@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 GAME_INLINE_QUERY_PATTERN = r"^(?:\s*$|game(?:\s|$)|بازی(?:\s|$))"
 
+DISPLAY_STATS = ("speed", "popularity", "iq", "power")
 STAT_LABELS = {
     "power": "💪 قدرت",
     "speed": "⚡ سرعت",
@@ -705,7 +706,7 @@ class GameModeHandlersMixin:
             return
         # Missing artwork must not leave the player choosing without card information.
         text = f"🎴 {bidi_isolate(card_label(card))} ({bidi_isolate(str(rarity).title())})"
-        for stat in ("power", "speed", "iq", "popularity"):
+        for stat in DISPLAY_STATS:
             if getattr(card, stat, None) is not None:
                 text += f"\n{STAT_LABELS[stat]}: {getattr(card, stat)}"
         try:
@@ -799,7 +800,7 @@ class GameModeHandlersMixin:
                         callback_data=f"gm_qstat_{request_id}_{stat}",
                     )
                 ]
-                for stat in allowed
+                for stat in DISPLAY_STATS if stat in allowed
             ]
             seconds=str(self._mode_option(request_id,'quick','stat_seconds')).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹'))
             text = f"یه ویژگی انتخاب کن، {seconds} ثانیه ⏳ وقت داری\n(عددهای زیر با اثر زمین، Passive و Ability محاسبه شدن)"

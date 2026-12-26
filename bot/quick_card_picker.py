@@ -85,7 +85,7 @@ async def page(bot,context,key,user,number=0,query=None,kind='auto'):
     if number+1<count:nav.append(B('»',callback_data=f'gm_qpage_{key}_{number+1}_{kind}'))
     buttons.append(nav)
     buttons.append([B(FILTERS[k]+(' ✓' if k==kind else ''),callback_data=f'gm_qpage_{key}_0_{k}') for k in ('fav','all')])
-    buttons.append([B(FILTERS[k]+(' ✓' if k==kind else ''),callback_data=f'gm_qpage_{key}_0_{k}') for k in ('power','speed','iq','popularity')])
+    buttons.append([B(FILTERS[k]+(' ✓' if k==kind else ''),callback_data=f'gm_qpage_{key}_0_{k}') for k in ('speed','popularity','iq','power')])
     if settings['visual_enabled']:buttons.append([B('🖼 انتخاب تصویری',switch_inline_query_current_chat=f'quick {key} all')])
     deadline=datetime.fromisoformat(state['deadline']);deadline=deadline.replace(tzinfo=timezone.utc) if deadline.tzinfo is None else deadline
     remaining=max(0,math.ceil((deadline-datetime.now(timezone.utc)).total_seconds()))

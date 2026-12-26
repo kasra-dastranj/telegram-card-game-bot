@@ -119,7 +119,7 @@ const onboardingSlides = [
   {
     eyebrow: "قانون اول",
     title: "هر کارت، یک قهرمان است",
-    body: "قدرت، سرعت، هوش و محبوبیت چهار مسیر پیروزی‌اند. کارت مناسب را بشناس و ویژگی‌ای را انتخاب کن که حریف در آن نقطه‌ضعف دارد.",
+    body: "سرعت، محبوبیت، هوش و قدرت چهار مسیر پیروزی‌اند. کارت مناسب را بشناس و ویژگی‌ای را انتخاب کن که حریف در آن نقطه‌ضعف دارد.",
     mode: "stats",
   },
   {
@@ -137,10 +137,10 @@ const onboardingSlides = [
 ] as const;
 
 const labels: Record<StatKey, { title: string; short: string }> = {
-  power: { title: "قدرت", short: "POW" },
   speed: { title: "سرعت", short: "SPD" },
-  iq: { title: "هوش", short: "IQ" },
   popularity: { title: "محبوبیت", short: "POP" },
+  iq: { title: "هوش", short: "IQ" },
+  power: { title: "قدرت", short: "POW" },
 };
 
 const ui = document.querySelector<HTMLDivElement>("#ui-root")!;
@@ -542,7 +542,7 @@ function collectionTemplate(): string {
           <label class="search-field"><span class="sr-only">جستجوی کارت</span><input id="collection-query" value="${escapeHtml(state.collectionQuery)}" placeholder="نام کارت را جستجو کن" autocomplete="off"></label>
           <div>
             <label><span>کمیابی</span><select id="collection-rarity"><option value="all">همه کارت‌ها</option><option value="normal" ${state.collectionRarity === "normal" ? "selected" : ""}>معمولی</option><option value="rare" ${state.collectionRarity === "rare" ? "selected" : ""}>کمیاب</option><option value="epic" ${state.collectionRarity === "epic" ? "selected" : ""}>حماسی</option><option value="legend" ${state.collectionRarity === "legend" ? "selected" : ""}>افسانه‌ای</option></select></label>
-            <label><span>مرتب‌سازی</span><select id="collection-sort"><option value="rarity">کمیابی</option><option value="score" ${state.collectionSort === "score" ? "selected" : ""}>امتیاز کل</option><option value="power" ${state.collectionSort === "power" ? "selected" : ""}>قدرت</option><option value="speed" ${state.collectionSort === "speed" ? "selected" : ""}>سرعت</option><option value="iq" ${state.collectionSort === "iq" ? "selected" : ""}>هوش</option><option value="popularity" ${state.collectionSort === "popularity" ? "selected" : ""}>محبوبیت</option><option value="name" ${state.collectionSort === "name" ? "selected" : ""}>نام</option></select></label>
+            <label><span>مرتب‌سازی</span><select id="collection-sort"><option value="rarity">کمیابی</option><option value="score" ${state.collectionSort === "score" ? "selected" : ""}>امتیاز کل</option><option value="speed" ${state.collectionSort === "speed" ? "selected" : ""}>سرعت</option><option value="popularity" ${state.collectionSort === "popularity" ? "selected" : ""}>محبوبیت</option><option value="iq" ${state.collectionSort === "iq" ? "selected" : ""}>هوش</option><option value="power" ${state.collectionSort === "power" ? "selected" : ""}>قدرت</option><option value="name" ${state.collectionSort === "name" ? "selected" : ""}>نام</option></select></label>
           </div>
         </div>
         ${state.saleReceipt ? `<p class="collection-sale-receipt glass-panel" role="status">${escapeHtml(state.saleReceipt)}</p>` : ""}
@@ -555,7 +555,7 @@ function collectionTemplate(): string {
 }
 
 function cardDetailSheet(card: CardData): string {
-  const stats: Array<[string, number]> = [["قدرت", card.power], ["سرعت", card.speed], ["هوش", card.iq], ["محبوبیت", card.popularity]];
+  const stats: Array<[string, number]> = [["سرعت", card.speed], ["محبوبیت", card.popularity], ["هوش", card.iq], ["قدرت", card.power]];
   const upgrade = card.upgrade;
   const pending = state.pendingUpgrade?.card_id === card.card_id ? state.pendingUpgrade : undefined;
   const counts = card.inventory || {};

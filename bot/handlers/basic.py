@@ -471,7 +471,7 @@ class BasicHandlersMixin:
             
             for card in cards:
                 color = rarity_colors.get(card.rarity, "⚪")
-                stats = f"💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}"
+                stats = f"\u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069"
                 keyboard.append([
                     InlineKeyboardButton(
                         f"{color} {card_label(card)} ({stats})",
@@ -627,7 +627,7 @@ class BasicHandlersMixin:
             header += ' · سفارشی'
         text = (
             f"{header}\n"
-            f"💪 {card.power} ⚡ {card.speed} 🧠 {card.iq} ❤️ {card.popularity}\n"
+            f"\u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069\n"
             f"📊 بازی‌ها: {stats['games_played']}\n"
             f"🏆 برد: {stats['wins']} | ❌ باخت: {stats['losses']} | 🤝 مساوی: {stats['ties']}\n"
             f"📈 Win Rate: {int(stats['win_rate'])}%\n\n"
@@ -1286,8 +1286,8 @@ class BasicHandlersMixin:
             f"{color} <b>{isolate(escape(card_label(card)))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
             f"🏷️ تایپ: {type_label}\n"
             f"{bio_text}\n"
-            f"💪 قدرت: {card.power}  ⚡ سرعت: {card.speed}\n"
-            f"🧠 هوش: {card.iq}  ❤️ محبوبیت: {card.popularity}\n"
+            f"⚡ سرعت: {card.speed}  ❤️ محبوبیت: {card.popularity}\n"
+            f"🧠 هوش: {card.iq}  💪 قدرت: {card.power}\n"
             f"📊 مجموع: {card.get_total_stats()}\n\n"
             f"🎮 استفاده: {usage_count} بار"
             f"{'  ⭐' if is_favorite else ''}"

@@ -9,7 +9,7 @@ from telegram.ext import ApplicationHandlerStop
 from systems import learning as lessons, learning_content as content
 
 logger = logging.getLogger(__name__)
-STAT_NAMES = {'power':'قدرت','speed':'سرعت','iq':'IQ','popularity':'محبوبیت'}
+STAT_NAMES = {'speed':'سرعت','popularity':'محبوبیت','iq':'IQ','power':'قدرت'}
 
 
 def callback(user, state, action):

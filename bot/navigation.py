@@ -251,10 +251,11 @@ async def resume(bot, update, context):
             rows = [[Button(item['title'], callback_data=f"gm_qability_{request_id}_{item['ability_key']}")] for item in abilities]
             rows.append([Button('بدون Ability', callback_data=f'gm_qability_{request_id}_skip')])
         elif phase == 'stat_selection' and key not in state.get('stat_choices', {}):
-            from bot.handlers.game_modes import STAT_LABELS
+            from bot.handlers.game_modes import DISPLAY_STATS, STAT_LABELS
             preview = bot.modes.quick_stat_preview(state, user_id)
+            allowed = bot.modes.allowed_quick_stats(state, user_id)
             rows = [[Button(f"{STAT_LABELS[stat]}: {preview['final_values'][stat]}", callback_data=f'gm_qstat_{request_id}_{stat}')]
-                    for stat in bot.modes.allowed_quick_stats(state, user_id)]
+                    for stat in DISPLAY_STATS if stat in allowed]
     link = message_link(location.get('origin_chat_id'), location.get('origin_message_id'))
     fight_id = state.get('fight_id') or location.get('fight_id')
     if fight_id:

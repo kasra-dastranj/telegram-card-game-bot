@@ -183,7 +183,7 @@ def test_quick_stat_panel_shows_selected_card_and_final_values():
     assert first_message['text'] == 'یه ویژگی انتخاب کن، ۶۰ ثانیه ⏳ وقت داری\n(عددهای زیر با اثر زمین، Passive و Ability محاسبه شدن)'
     assert context.bot.send_message.await_count == 2
     button_texts = [row[0].text for row in first_message["reply_markup"].inline_keyboard]
-    assert button_texts == ["💪 قدرت: 93", "⚡ سرعت: 29", "🧠 هوش: 40", "❤️ محبوبیت: 50"]
+    assert button_texts == ["⚡ سرعت: 29", "❤️ محبوبیت: 50", "🧠 هوش: 40", "💪 قدرت: 93"]
 
 
 @pytest.mark.parametrize('variant', ['normal', 'random'])

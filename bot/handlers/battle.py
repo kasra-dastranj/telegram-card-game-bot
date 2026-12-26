@@ -592,7 +592,8 @@ class BattleHandlersMixin:
         }
 
         keyboard = []
-        for stat, (emoji, name) in stat_labels.items():
+        for stat in ("speed", "popularity", "iq", "power"):
+            emoji, name = stat_labels[stat]
             if stat in used_stats:
                 continue  # stat locking
             val = getattr(card, stat)
@@ -644,8 +645,8 @@ class BattleHandlersMixin:
                 opponent_info = (
                     f"\n🎯 حریف: **{card_label(opponent_card)}**\n"
                     f"   نوع: {op_type} | کمیابی: {op_rarity_fa}\n"
-                    f"   💪{opponent_card.power} ⚡{opponent_card.speed} "
-                    f"🧠{opponent_card.iq} ❤️{opponent_card.popularity}\n"
+                    f"   \u2066💪{opponent_card.power} 🧠{opponent_card.iq} "
+                    f"❤️{opponent_card.popularity} ⚡{opponent_card.speed}\u2069\n"
                 )
 
         text = (

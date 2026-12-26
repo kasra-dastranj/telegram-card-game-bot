@@ -27,7 +27,7 @@ def text(payload):
     if rare:
         intro='🎉 این نسخهٔ Rare بهت منتقل شد.' if payload.get('transferred') else '🎉 مبارکت باشه! این نسخهٔ Rare رو گرفتی.'
         lines=['🌟 '+isolate(label),intro,'','📊 آمار کارت:']
-    for key, label in (('power','💪 قدرت'),('speed','⚡ سرعت'),('iq','🧠 هوش'),('popularity','❤️ محبوبیت')):
+    for key, label in (('speed','⚡ سرعت'),('popularity','❤️ محبوبیت'),('iq','🧠 هوش'),('power','💪 قدرت')):
         lines.append(label+': '+isolate(payload[key]))
     lines.append('🎯 مجموع: '+isolate(sum(payload[key] for key in ('power','speed','iq','popularity'))))
     if payload.get('traits'):
