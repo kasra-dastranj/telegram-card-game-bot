@@ -9,7 +9,7 @@ from telegram.ext import ApplicationHandlerStop
 from systems import learning as lessons, learning_content as content
 
 logger = logging.getLogger(__name__)
-STAT_NAMES = {'power':'قدرت','speed':'سرعت','iq':'IQ','popularity':'محبوبیت'}
+STAT_NAMES = {'speed':'سرعت','popularity':'محبوبیت','iq':'IQ','power':'قدرت'}
 
 
 def callback(user, state, action):
@@ -43,7 +43,7 @@ def lesson_buttons(bot, user, value):
     if phase=='offer':return [[make('آره، یادم بده 🎮','yes')],[make('نه، فعلاً نه','no')]]
     if value['status']!='active' and phase!='complete':return [[Button('🎮 منوی بازی',callback_data='back_to_main')]]
     if phase=='mode':rows=[[make('⚡ Quick Mode','quick')],[make('🔒 Deck Mode','wrong')],[make('🔒 Easy Mode','wrong')]]
-    elif phase=='variant':rows=[[make('🎯 اصلی / Normal','normal')],[make('🔒 دوستانه','wrong')],[make('🔒 Random','wrong')]]
+    elif phase=='variant':rows=[[make('🎯 اصلی / Normal','normal')],[make('🔒 Random','wrong')],[make('🔒 کارت‌های شخصی‌سازی‌شده: خاموش','wrong')]]
     elif phase=='route':rows=[[make('🔒 بازی در پیوی دوست','wrong')],[make('🔒 حریف تصادفی','wrong')],[make('🔒 دعوت با لینک','wrong')],[make('🤖 حریف تمرینی','practice')]]
     elif phase=='card':
         page=data.get('cards_page',0);ids=data.get('card_ids',[])

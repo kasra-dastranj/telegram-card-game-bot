@@ -158,7 +158,7 @@ class RiskHandlersMixin:
             cards = [self.db.get_card_by_id(cid) for cid in card_ids]
             cards = [c for c in cards if c]
             card_text = "\n".join(
-                f"  {i+1}. {markdown_name(c.name)} {ltr(f'(P:{c.power} S:{c.speed} IQ:{c.iq})')}"
+                f"  {i+1}. {markdown_name(c.name)} {ltr(f'(P:{c.power} IQ:{c.iq} Pop:{c.popularity} S:{c.speed})')}"
                 for i, c in enumerate(cards)
             )
             keyboard = [[InlineKeyboardButton(

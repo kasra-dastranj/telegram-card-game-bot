@@ -682,3 +682,19 @@ def test_three_older_active_json_and_stock_rollback_on_save_failure(client_and_m
     assert modes.get_state(request_id) == state
     monkeypatch.setattr(modes, '_save_state', original)
     assert use_ability(client, request_id, 101, 'weaken_power').status_code == 200
+
+
+def test_profile_card_is_owned_and_replaced_or_removed_by_owner(client_and_modes):
+    client, modes = client_and_modes
+    path = '/api/v1/profile/card'
+    card = {'card_id': 'three-a', 'rarity': 'normal'}
+    assert post(client, path, 202, card).status_code == 409
+    assert post(client, path, 101, {**card, 'rarity': 'rare'}).status_code == 409
+    assert post(client, path, 101, card).get_json()['profile']['profile_card']['card_id'] == 'three-a'
+    from systems.card_inventory_system import CardInventorySystem
+    with sqlite3.connect(modes.db.db_path) as conn:
+        CardInventorySystem.grant_in(conn, 101, 'three-a', 'epic')
+    epic = {**card, 'rarity': 'epic'}
+    assert post(client, path, 101, epic).get_json()['profile']['profile_card']['rarity'] == 'epic'
+    assert post(client, path, 101, {**card, 'remove': True}).get_json()['profile']['profile_card']['rarity'] == 'epic'
+    assert post(client, path, 101, {**epic, 'remove': True}).get_json()['profile']['profile_card'] is None

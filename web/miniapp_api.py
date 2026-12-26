@@ -631,7 +631,7 @@ def custom_settings():
         flags=settings_in(conn)
         contact=conn.execute("SELECT value_json FROM foundation_settings WHERE key='custom_admin_contact'").fetchone()
         orders=conn.execute("SELECT value_json FROM foundation_settings WHERE key='custom_card_orders_enabled'").fetchone()
-        return jsonify(custom_cards_enabled=flags['custom_cards_enabled'],quick_friendly_enabled=flags['quick_friendly_enabled'] and enabled_in(conn),easy_custom_cards_enabled=flags['easy_custom_cards_enabled'],order_contact=json.loads(contact[0]) if orders and json.loads(orders[0]) and contact else None)
+        return jsonify(custom_cards_enabled=flags['custom_cards_enabled'],quick_friendly_enabled=flags['custom_cards_enabled'] and flags['quick_friendly_enabled'] and enabled_in(conn),easy_custom_cards_enabled=flags['easy_custom_cards_enabled'],order_contact=json.loads(contact[0]) if orders and json.loads(orders[0]) and contact else None)
 
 
 @app.route('/api/v1/custom/cards/<card_id>/image')
@@ -1006,6 +1006,23 @@ def _economy_response(result):
 @require_auth
 def economy_inventory():
     return _economy_response(_v2_economy().inventory(g.user_id))
+
+
+@app.route('/api/v1/profile/card', methods=['POST'])
+@require_auth
+def profile_card():
+    from systems.profile_card import choose
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or type(body.get('remove', False)) is not bool:
+        return jsonify(error='درخواست نامعتبر است.'), 400
+    card_id, rarity = body.get('card_id'), body.get('rarity')
+    if not isinstance(card_id, str) or not isinstance(rarity, str):
+        return jsonify(error='کارت یا فرم نامعتبر است.'), 400
+    try:
+        choose(db, g.user_id, card_id, rarity, remove=body.get('remove', False))
+    except ValueError:
+        return jsonify(error='این فرم در موجودی‌ات نیست یا برای پروفایل مجاز نیست.'), 409
+    return jsonify(profile=_player_hub().get_overview(g.user_id))
 
 
 @app.route('/api/v1/rare/selection',methods=['POST'])

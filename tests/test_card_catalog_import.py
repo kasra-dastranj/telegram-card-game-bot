@@ -364,3 +364,16 @@ def test_cli_rejects_report_path_conflicts_before_apply(game, tmp_path, monkeypa
         main()
     assert snapshot(game) == before
     assert not backup.exists()
+
+
+def test_vocabulary_correction_after_catalog_install(game, tmp_path):
+    from systems.trait_vocabulary_update import apply_once
+    install(game, tmp_path)
+    assert apply_once(game)
+    expected = {'Marksman': [1, 8, 10], 'Ruthless': [1, 1, 5], 'Soldier': [3, 5, 6]}
+    with sqlite3.connect(game.db_path) as conn:
+        for name, counts in expected.items():
+            assert [conn.execute('''SELECT count(*) FROM card_variants v, json_each(v.traits) t
+                                   WHERE v.rarity=? AND t.value=?''', (form, name)).fetchone()[0]
+                    for form in ('normal', 'epic', 'legend')] == counts
+    assert len(CardTraitRegistry(game).list_traits()) == 28

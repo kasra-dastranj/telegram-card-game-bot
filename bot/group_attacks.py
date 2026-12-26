@@ -147,7 +147,7 @@ async def panel(bot,update,context,event,index,page=0):
         text='⚡ ابیلیتی انتخاب کن یا رد شو.'
     else:
         values=effective(slot['card'],event['attack']['enemies'][index],slot['arena'])
-        for stat in STATS:
+        for stat in ('speed', 'popularity', 'iq', 'power'):
             if stat not in slot['arena'].get('disabled_stats',[]):
                 rows.append([Button(LABELS[stat]+' · '+str(values[stat]),callback_data=f'ga_stat:{event["id"]}:{index}:{stat}')])
         text='🎯 ویژگی‌ات رو انتخاب کن.'
@@ -230,7 +230,7 @@ async def handle(bot,update,context):
             if parts[3]=='reveal_opponent':
                 enemy=event['attack']['enemies'][index]
                 await send_snapshot(bot,context,user,enemy)
-                await context.bot.send_message(chat_id=user,text=isolate(enemy['name'])+'\n'+' · '.join(LABELS[s]+': '+isolate(enemy['stats'][s]) for s in STATS))
+                await context.bot.send_message(chat_id=user,text=isolate(enemy['name'])+'\n'+' · '.join(LABELS[s]+': '+isolate(enemy['stats'][s]) for s in ('speed', 'popularity', 'iq', 'power')))
         elif action=='ga_stat':event=engine(bot).choose_stat(event_id,index,user,parts[3])
         elif action!='ga_page':raise ValueError('attack_not_found')
         await query.answer()

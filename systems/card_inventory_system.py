@@ -27,6 +27,14 @@ def ensure_inventory_schema(conn: sqlite3.Connection) -> None:
             FOREIGN KEY(card_id) REFERENCES cards(card_id)
         )
     """)
+    conn.execute("""CREATE TABLE IF NOT EXISTS profile_cards (
+        user_id INTEGER PRIMARY KEY, card_id TEXT NOT NULL, rarity TEXT NOT NULL
+        CHECK(rarity IN ('normal','epic','legend'))
+    )""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS clear_consumed_profile_card
+        AFTER DELETE ON player_card_stacks BEGIN
+        DELETE FROM profile_cards WHERE user_id=OLD.user_id AND card_id=OLD.card_id AND rarity=OLD.rarity;
+        END""")
     conn.execute("CREATE TABLE IF NOT EXISTS inventory_migrations (key TEXT PRIMARY KEY)")
     if conn.execute("SELECT 1 FROM inventory_migrations WHERE key='stacks_v1'").fetchone():
         return

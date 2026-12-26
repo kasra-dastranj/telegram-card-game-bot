@@ -1,10 +1,10 @@
 // screens/battle.js — صفحه مبارزه
 
 const STATS_FA = {
-  power: { label: "قدرت", emoji: "💪", icon: "bolt", color: "rarity-rare" },
   speed: { label: "سرعت", emoji: "⚡", icon: "directions_run", color: "primary" },
-  iq: { label: "هوش", emoji: "🧠", icon: "psychology", color: "secondary" },
   popularity: { label: "شهرت", emoji: "⭐", icon: "favorite", color: "rarity-epic" },
+  iq: { label: "هوش", emoji: "🧠", icon: "psychology", color: "secondary" },
+  power: { label: "قدرت", emoji: "💪", icon: "bolt", color: "rarity-rare" },
 };
 
 function renderBattle(state) {
@@ -29,7 +29,7 @@ function renderBattle(state) {
   const playerCard = fight.player_card;
   const aiCard = fight.ai_card;
   const arena = fight.arena;
-  const availableStats = fight.available_stats || ["power", "speed", "iq", "popularity"];
+  const availableStats = fight.available_stats || ["speed", "popularity", "iq", "power"];
   const usedStats = (fight.used_stats && fight.used_stats.player) || [];
   const playerRounds = fight.player_rounds_won || 0;
   const aiRounds = fight.ai_rounds_won || 0;
@@ -50,7 +50,7 @@ function renderBattle(state) {
   }).join('');
 
   // دکمه‌های stat
-  const statButtons = ["power", "speed", "iq", "popularity"].map(stat => {
+  const statButtons = ["speed", "popularity", "iq", "power"].map(stat => {
     const s = STATS_FA[stat];
     const isUsed = usedStats.includes(stat);
     const isAvailable = availableStats.includes(stat);
@@ -136,10 +136,10 @@ function renderBattle(state) {
             <h3 class="font-headline-sm text-headline-sm text-rarity-epic truncate text-center mb-1">${fight.ai_name || 'آسو'}</h3>
             ${aiCard ? `
             <div class="grid grid-cols-2 gap-1 gap-y-2 mt-auto opacity-70">
-              <div class="flex items-center gap-1"><span class="text-[10px]">💪</span><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.power}</span></div>
               <div class="flex items-center gap-1 justify-end"><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.speed}</span><span class="text-[10px]">⚡</span></div>
-              <div class="flex items-center gap-1"><span class="text-[10px]">🧠</span><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.iq}</span></div>
               <div class="flex items-center gap-1 justify-end"><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.popularity}</span><span class="text-[10px]">⭐</span></div>
+              <div class="flex items-center gap-1"><span class="text-[10px]">🧠</span><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.iq}</span></div>
+              <div class="flex items-center gap-1"><span class="text-[10px]">💪</span><span class="font-stat-numeric text-[12px] text-on-surface">${aiCard.power}</span></div>
             </div>` : ''}
           </div>
         </div>
@@ -169,10 +169,10 @@ function renderBattle(state) {
           </h3>
           ${playerCard ? `
           <div class="grid grid-cols-2 gap-1 gap-y-2 mt-auto">
-            <div class="flex items-center gap-1"><span class="text-[10px]">💪</span><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.power}</span></div>
             <div class="flex items-center gap-1 justify-end"><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.speed}</span><span class="text-[10px]">⚡</span></div>
-            <div class="flex items-center gap-1"><span class="text-[10px]">🧠</span><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.iq}</span></div>
             <div class="flex items-center gap-1 justify-end"><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.popularity}</span><span class="text-[10px]">⭐</span></div>
+            <div class="flex items-center gap-1"><span class="text-[10px]">🧠</span><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.iq}</span></div>
+            <div class="flex items-center gap-1"><span class="text-[10px]">💪</span><span class="font-stat-numeric text-[12px] text-on-surface">${playerCard.power}</span></div>
           </div>` : ''}
         </div>
       </div>

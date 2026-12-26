@@ -57,15 +57,24 @@
         <div class="field"><label for="from">از تاریخ میلادی</label><input id="from" type="date" dir="ltr"></div>
         <div class="field"><label for="to">تا تاریخ میلادی</label><input id="to" type="date" dir="ltr"></div>
         <button type="submit" class="secondary">نمایش بازه</button>
-        <button type="button" class="secondary" id="full">از شروع ثبت</button>
-        <button type="button" id="download">دانلود JSON</button>
+        <button type="button" class="secondary" id="full">۳۰ روز اخیر</button>
       </form>
-      <p class="muted">بازهٔ پیش‌فرض ۳۰ روز اخیر است. روزها به وقت تهران حساب می‌شوند.</p>
+      <p class="muted">آمار ۳۰ روز اخیر به وقت تهران. رویدادها شامل فعالیت بازی، ثبت پاداش و نتیجهٔ نبرد هستند.</p>
       <dl class="metrics">
         <div><dt>بازیکن فعال</dt><dd id="players">—</dd></div>
         <div><dt>نبرد پایان‌یافته</dt><dd id="matches">—</dd></div>
         <div><dt>رویداد ثبت‌شده</dt><dd id="events">—</dd></div>
       </dl>
+    </section>
+    <section>
+      <h2>تست گروهی</h2>
+      <p class="muted">برای ثبت جزئیات بازی‌های یک گروه، داخل همان گروه chatid بزن و شناسهٔ منفی را وارد کن.</p>
+      <form id="startTest">
+        <div class="field"><label for="group">شناسهٔ گروه</label><input id="group" dir="ltr" required pattern="-[0-9]+"></div>
+        <div class="field"><label for="days">مدت تست (روز)</label><input id="days" type="number" value="7" min="1" max="366" required></div>
+        <button>شروع تست</button>
+      </form>
+      <div id="periods"></div>
     </section>
     <section>
       <h2>خلاصهٔ روزانه</h2>
@@ -92,8 +101,14 @@
     byId('status').textContent = message;
     byId('status').dataset.error = error;
   }
-  async function send(path) {
-    const response = await fetch(path, {cache:'no-store',headers:{'X-Admin-Token':token}});
+  async function send(path, body) {
+    const options = {cache:'no-store',headers:{'X-Admin-Token':token}};
+    if (body !== undefined) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, options);
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.error || 'درخواست انجام نشد.');
@@ -117,7 +132,8 @@
   }
   async function refresh() {
     const result = await (await send(base + '/overview?' + query())).json();
-    trackingDay = result.started_day;
+    trackingDay = result.suggested_from;
+    for (const key of ['from','to']) { byId(key).min = trackingDay; byId(key).max = result.today; }
     byId('tracking').textContent = 'ثبت خودکار از ' + dates.format(new Date(result.started_at)) + ' فعال است.';
     byId('players').textContent = numbers.format(result.active_players);
     byId('matches').textContent = numbers.format(result.finished_matches);
@@ -146,7 +162,7 @@
     token = byId('token').value.trim();
     byId('token').value = '';
     byId('workspace').hidden = true;
-    run(refresh);
+    run(async () => { await refresh(); await loadPeriods(); });
   });
   byId('dates').addEventListener('submit', event => {
     event.preventDefault();
@@ -157,19 +173,54 @@
     byId('to').value = '';
     run(refresh);
   });
-  byId('download').addEventListener('click', () => {
-    if (!byId('dates').reportValidity()) return;
+  async function loadPeriods() {
+    const {periods} = await (await send(base)).json();
+    const rows = periods.map(period => {
+      const row = document.createElement('p');
+      row.className = 'actions';
+      const label = document.createElement('span');
+      label.textContent = (period.group_id ? 'گروه ' + period.group_id : period.title)
+        + ' · ' + dates.format(new Date(period.started_at)) + ' · '
+        + (period.status === 'active' ? 'فعال' : 'پایان‌یافته') + ' · '
+        + numbers.format(period.testers) + ' بازیکن · ' + numbers.format(period.events) + ' رویداد';
+      row.append(label);
+      const path = base + '/' + encodeURIComponent(period.id);
+      if (period.status === 'active') {
+        const stop = document.createElement('button');
+        stop.className = 'secondary';
+        stop.textContent = 'توقف تست';
+        stop.onclick = () => run(async () => {
+          await send(path + '/stop', {});
+          await loadPeriods();
+          status('تست متوقف شد.');
+        });
+        row.append(stop);
+      }
+      const download = document.createElement('button');
+      download.textContent = 'دانلود JSON';
+      download.onclick = () => run(async () => {
+        const response = await send(path + '/export');
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(await response.blob());
+        link.href = url;
+        link.download = 'telbattle-playtest-' + period.id + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        status('فایل تست آماده شد.');
+      });
+      row.append(download);
+      return row;
+    });
+    byId('periods').replaceChildren(...rows);
+  }
+  byId('startTest').addEventListener('submit', event => {
+    event.preventDefault();
     run(async () => {
-      const response = await send(base + '/all-players/export?' + query());
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(await response.blob());
-      link.href = url;
-      link.download = 'telbattle-analytics.json';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url),1500);
-      status('فایل JSON آماده شد.');
+      const group = Number(byId('group').value);
+      if (!Number.isSafeInteger(group) || group >= 0) throw new Error('شناسهٔ گروه معتبر نیست.');
+      await send(base, {title:'تست گروه ' + group, group_id:group, days:Number(byId('days').value)});
+      await loadPeriods();
+      status('تست گروه شروع شد.');
     });
   });
 </script>

@@ -48,7 +48,7 @@ def award_in(conn,key,mode,context,awards):
             if card: require_card_in(conn,card,context,user if card==item.get("card_id") and context.mode!="risk" else item.get("opponent_id"),key)
         xp=score=hearts=0
         qualified=False
-        if valid and context.mode not in ('practice',) and context.variant!='friendly':
+        if valid and context.mode not in ('practice',):
             if context.mode=='easy':
                 rule=config['easy']['rounds'].get(str(rounds))
                 qualified=len(easy_scores)>=config['easy']['min_players'] and rule is not None
@@ -63,8 +63,8 @@ def award_in(conn,key,mode,context,awards):
                 score=rule['score'] if outcome=='win' else 0
                 hearts=rule.get('loss_hearts',int(item.get('hearts_lost',0))) if outcome=='loss' else 0
                 qualified=context.mode!='risk'
-        elif valid and context.variant=='friendly': hearts=context.friendly_loss_hearts if outcome=='loss' else 0
-        payload={'mode':context.mode,'result':outcome,'card_id':item.get('card_id'),'qualified':qualified,
+        origin = conn.execute('SELECT origin FROM cards WHERE card_id=?', (item.get('card_id'),)).fetchone()
+        payload={'origin':origin[0] if origin else None,'mode':context.mode,'result':outcome,'card_id':item.get('card_id'),'qualified':qualified,
                  'rank':ranks.get(user),'rounds':rounds,'variant':context.variant}
         # Record the traits used at settlement; later card edits cannot rewrite mission progress.
         card_id = item.get('card_id')
@@ -77,6 +77,6 @@ def award_in(conn,key,mode,context,awards):
         paid=apply_in(conn,'match:'+key,user,context.mode,'match',version,payload=payload,xp=xp,score=score,hearts=-hearts,extra={'ranked_progress':qualified})
         conn.execute("INSERT INTO match_reward_events(request_id,user_id,mode,xp,score,hearts_lost,tp_delta,awarded_at) VALUES(?,?,?,?,?,?,0,?)",(key,user,mode,xp,score,hearts,now.isoformat()))
         conn.execute("""INSERT INTO fight_history(user_id,user_card_id,opponent_card_id,stat_used,result,score_gained,hearts_lost,fought_at,fight_type,opponent_user_id,xp_gained) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-            (user,item.get('card_id'),item.get('opponent_card_id'),item.get('stat_used'),outcome,score,hearts,now.isoformat(),"quick_friendly" if context.variant=="friendly" else mode,item.get('opponent_id'),xp))
+            (user,item.get('card_id'),item.get('opponent_card_id'),item.get('stat_used'),outcome,score,hearts,now.isoformat(),mode,item.get('opponent_id'),xp))
         result[str(user)]=paid
     return result

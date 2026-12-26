@@ -177,3 +177,40 @@ def test_authenticated_lookup_and_records_support_plain_forms(custom):
     data=records.get_json()
     assert data['settings']['custom_cards_enabled'] is False
     assert 'survival' in data['options']['stats'] and 'hero' in data['options']['traits']
+
+
+def test_custom_collection_options_and_round_trip(custom):
+    from systems.card_collections import collection_names, remember_collections
+    headers = {'X-Admin-Token': 'synthetic-test-admin'}
+    with sqlite3.connect(custom[0].db_path) as conn:
+        remember_collections(conn, ['بریکینگ بد', 'خلافکارها', 'سریال'])
+    records = custom[2].get('/api/custom/records', headers=headers).get_json()
+    assert set(records['options']['collections']) == {'بریکینگ بد', 'خلافکارها', 'سریال'}
+    data = form()
+    data['card'].pop('series')
+    data['card']['collections'] = ['بریکینگ بد', 'خلافکارها', 'بریکینگ بد']
+    key = post(custom, 'fulfill', data).get_json()['card_id']
+    stored = json.loads(definition(custom, key)['payload_json'])
+    assert collection_names(stored['metadata']) == ['بریکینگ بد', 'خلافکارها']
+    edit = revise(custom, key)
+    edit['card']['collections'] = ['سریال']
+    assert post(custom, 'revise', edit).status_code == 200
+    assert custom[1].modes.get_card_metadata(key)['collections'] == ['سریال']
+
+
+def test_trait_update_clears_preexisting_custom_and_rare_assignments(custom):
+    from systems.trait_vocabulary_update import apply_once
+    from core.models import Card, CardRarity
+    db, api, _ = custom
+    data = form()
+    data['card']['traits'] = ['Ruthless', 'Marksman', 'Hero']
+    key = post(custom, 'fulfill', data).get_json()['card_id']
+    db.add_card(Card('rare', 'Rare', CardRarity.RARE, 5, 6, 7, 8, []))
+    api.modes.set_card_metadata('rare', traits=['marksman', 'cruel', 'military', 'shooter'])
+    assert apply_once(db)
+    assert api.modes.get_card_metadata(key)['traits'] == ['Hero']
+    payload = json.loads(definition(custom, key)['payload_json'])
+    assert payload['traits'] == payload['metadata']['traits'] == ['Hero']
+    assert api.modes.get_card_metadata('rare')['traits'] == ['Ruthless', 'Soldier', 'Marksman']
+    assert definition(custom, key)['status'] == 'active'
+    assert count(custom, 'custom_grants') == 2

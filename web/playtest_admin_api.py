@@ -9,6 +9,8 @@ from systems.playtest_analytics import CONTINUOUS, PlaytestAnalytics
 
 
 ERRORS = {
+    "invalid_group": "شناسهٔ عددی گروه را با علامت منفی وارد کن.",
+    "group_running": "برای این گروه یک تست فعال داری.",
     "invalid_period": "اطلاعات دوره معتبر نیست.",
     "invalid_title": "عنوان دوره باید بین ۱ تا ۱۰۰ نویسه باشد.",
     "invalid_days": "مدت دوره باید بین ۱ تا ۳۶۶ روز باشد.",
@@ -50,6 +52,8 @@ def register_playtest_admin(api):
                     return jsonify(service.export(CONTINUOUS, first, last, summary_only=True))
                 if period is None:
                     return jsonify(periods=service.list())
+                if period == CONTINUOUS:
+                    raise LookupError("period_not_found")
                 data = service.export(period, first, last)
                 return Response(
                     json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False),
@@ -57,7 +61,10 @@ def register_playtest_admin(api):
                     headers={"Content-Disposition": f'attachment; filename="telbattle-playtest-{data["period_id"]}.json"'},
                 )
             if period is None:
-                return jsonify(id=service.start(request.get_json(silent=True))), 201
+                body = request.get_json(silent=True)
+                if not isinstance(body, dict) or 'group_id' not in body or body['group_id'] is None:
+                    raise ValueError('invalid_group')
+                return jsonify(id=service.start(body)), 201
             service.stop(period)
             return jsonify(ok=True)
         except PermissionError:

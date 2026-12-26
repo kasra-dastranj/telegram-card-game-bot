@@ -325,6 +325,11 @@ class BasicHandlersMixin:
         from systems.achievements import selected as selected_medal
         medal=selected_medal(self.db,user.id)
         if medal:text+='\n\n'+escape(medal['emoji']+' '+medal['title'])
+        from systems.profile_card import FORMS, selected
+        favorite = selected(self.db, user.id)
+        if favorite:
+            name = favorite['name'][:30]
+            text += '\n\n🎴 کارت منتخب: ' + escape(isolate(name)) + ' · ' + FORMS[favorite['rarity']]
         featured=showcases(self.db,user.id)
         if featured:
             text+='\n\n🌟 کلکسیون کمیاب'
@@ -471,7 +476,7 @@ class BasicHandlersMixin:
             
             for card in cards:
                 color = rarity_colors.get(card.rarity, "⚪")
-                stats = f"💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}"
+                stats = f"\u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069"
                 keyboard.append([
                     InlineKeyboardButton(
                         f"{color} {card_label(card)} ({stats})",
@@ -627,7 +632,7 @@ class BasicHandlersMixin:
             header += ' · سفارشی'
         text = (
             f"{header}\n"
-            f"💪 {card.power} ⚡ {card.speed} 🧠 {card.iq} ❤️ {card.popularity}\n"
+            f"\u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069\n"
             f"📊 بازی‌ها: {stats['games_played']}\n"
             f"🏆 برد: {stats['wins']} | ❌ باخت: {stats['losses']} | 🤝 مساوی: {stats['ties']}\n"
             f"📈 Win Rate: {int(stats['win_rate'])}%\n\n"
@@ -1286,8 +1291,8 @@ class BasicHandlersMixin:
             f"{color} <b>{isolate(escape(card_label(card)))}</b> {isolate('(' + card.rarity.value.title() + ')')}\n"
             f"🏷️ تایپ: {type_label}\n"
             f"{bio_text}\n"
-            f"💪 قدرت: {card.power}  ⚡ سرعت: {card.speed}\n"
-            f"🧠 هوش: {card.iq}  ❤️ محبوبیت: {card.popularity}\n"
+            f"⚡ سرعت: {card.speed}  ❤️ محبوبیت: {card.popularity}\n"
+            f"🧠 هوش: {card.iq}  💪 قدرت: {card.power}\n"
             f"📊 مجموع: {card.get_total_stats()}\n\n"
             f"🎮 استفاده: {usage_count} بار"
             f"{'  ⭐' if is_favorite else ''}"
@@ -1309,7 +1314,10 @@ class BasicHandlersMixin:
             keyboard+=rows(card,context)
         if context is not None and query.message.chat_id == user_id:
             if owned_card:
-                from bot.handlers.card_forms import button as form_button
+                from bot.handlers.card_forms import button as form_button, profile_button
+                display = profile_button(self, context, user_id, owned_card)
+                if display:
+                    keyboard.append([display])
                 choice = form_button(self, context, user_id, owned_card)
                 if choice:
                     keyboard.append([choice])

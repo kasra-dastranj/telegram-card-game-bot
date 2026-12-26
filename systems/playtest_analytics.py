@@ -1,4 +1,4 @@
-"""Continuous telemetry and historical cohorts, captured in the gameplay transaction."""
+"""Group-scoped test periods and compact daily counts."""
 
 import hashlib
 import hmac
@@ -18,14 +18,13 @@ from systems.progression_config import config_in, enabled_in
 
 LOG = logging.getLogger(__name__)
 CONTINUOUS = "all-players"
-OPEN_END = "9999-12-31T23:59:59.999Z"
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 SQL_CONFIG = "(SELECT CAST(value AS INTEGER) FROM economy_state WHERE key='config_version')"
 SQL_V2 = """COALESCE((SELECT json_extract(value_json,'$') FROM foundation_settings
                        WHERE key='progression_v2_enabled'),0)"""
 SQL_MODE = """COALESCE((SELECT json_extract(value_json,'$.revision') FROM foundation_settings
                          WHERE key='mode-settings:v1'),0)"""
-WINDOW = f"p.started_at <= {NOW} AND {NOW} < p.ends_at AND p.stopped_at IS NULL"
+WINDOW = f"p.id != '{CONTINUOUS}' AND p.started_at <= {NOW} AND {NOW} < p.ends_at AND p.stopped_at IS NULL"
 COHORTS = {"fresh", "prepared", "unspecified"}
 MANUAL_SOURCES = {"admin", "admin_coins"}
 AUTHORED_FAILURES = {
@@ -37,16 +36,49 @@ AUTHORED_FAILURES = {
 }
 
 
+def _group_for(table, operation):
+    if table == 'game_requests':
+        return 'NEW.origin_chat_id'
+    if table == 'active_fights':
+        return ('OLD' if operation == 'DELETE' else 'NEW') + '.chat_id'
+    if table in ('game_match_states', 'game_match_reports'):
+        return '(SELECT origin_chat_id FROM game_requests WHERE request_id=NEW.request_id)'
+    if table == 'objective_events':
+        return "json_extract(NEW.payload_json,'$.chat_id')"
+    return 'NULL'
+
+
 def _trigger(conn, name, table, operation, users, kind, payload, *, condition="1", ref="NULL"):
-    # Every fragment is static program text. Form values are never used in DDL.
+    # Replace pre-group triggers once, including on an existing production database.
+    prior = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",
+                         ('playtest_' + name,)).fetchone()
+    if prior and 'p.group_id' not in prior[0]:
+        conn.execute('DROP TRIGGER playtest_' + name)
+    # Group tests capture only events attributable to that chat, even for shared players.
+    group = _group_for(table, operation)
+    enroll = ''
+    if group != 'NULL':
+        enroll = f"""INSERT INTO playtest_members(period_id,user_id,alias,cohort,baseline)
+            SELECT p.id,u.user_id,'T'||printf('%08d', (SELECT COUNT(*) FROM playtest_members x
+                    WHERE x.period_id=p.id) + row_number() OVER (PARTITION BY p.id ORDER BY u.user_id)),
+                    'unspecified','{{}}'
+            FROM playtest_periods p JOIN players u ON u.user_id IN ({users})
+            WHERE {WINDOW} AND p.group_id={group} AND u.user_id>0
+                AND NOT EXISTS (SELECT 1 FROM playtest_members x WHERE x.period_id=p.id AND x.user_id=u.user_id);"""
+    scope = 'p.group_id IS NULL' if group == 'NULL' else f'(p.group_id IS NULL OR p.group_id={group})'
+    if table == 'reward_ledger':
+        scope = """(p.group_id IS NULL OR (NEW.event_type='match' AND NEW.operation_id LIKE 'match:%'
+            AND EXISTS (SELECT 1 FROM playtest_events e WHERE e.period_id=p.id
+                        AND e.match_ref=substr(NEW.operation_id,7))))"""
     conn.execute(f"""
         CREATE TRIGGER IF NOT EXISTS playtest_{name} AFTER {operation} ON {table}
-        WHEN ({condition}) AND EXISTS (SELECT 1 FROM playtest_periods p WHERE {WINDOW})
+        WHEN ({condition}) AND EXISTS (SELECT 1 FROM playtest_periods p WHERE {WINDOW} AND {scope})
         BEGIN
+            {enroll}
             INSERT INTO playtest_events(period_id,tester,at,kind,config_version,economy_v2,mode_revision,match_ref,payload)
             SELECT p.id,m.alias,{NOW},'{kind}',{SQL_CONFIG},{SQL_V2},{SQL_MODE},{ref},{payload}
             FROM playtest_members m JOIN playtest_periods p ON p.id=m.period_id
-            WHERE m.user_id IN ({users}) AND {WINDOW};
+            WHERE m.user_id IN ({users}) AND {WINDOW} AND {scope};
         END
     """)
 
@@ -55,7 +87,7 @@ def ensure_schema(conn):
     statements = (
         """CREATE TABLE IF NOT EXISTS playtest_periods(
             id TEXT PRIMARY KEY,title TEXT NOT NULL,started_at TEXT NOT NULL,
-            ends_at TEXT NOT NULL,stopped_at TEXT,settings TEXT NOT NULL,export_key TEXT NOT NULL)""",
+            ends_at TEXT NOT NULL,stopped_at TEXT,settings TEXT NOT NULL,export_key TEXT NOT NULL,group_id INTEGER)""",
         """CREATE TABLE IF NOT EXISTS playtest_members(
             period_id TEXT NOT NULL,user_id INTEGER NOT NULL,alias TEXT NOT NULL,
             cohort TEXT NOT NULL,baseline TEXT NOT NULL,
@@ -65,6 +97,8 @@ def ensure_schema(conn):
             at TEXT NOT NULL,kind TEXT NOT NULL,config_version INTEGER,economy_v2 INTEGER NOT NULL,
             mode_revision INTEGER NOT NULL,match_ref TEXT,payload TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS playtest_member_user ON playtest_members(user_id,period_id)",
+        "CREATE INDEX IF NOT EXISTS playtest_active_group ON playtest_periods(group_id,ends_at) WHERE stopped_at IS NULL",
+        "CREATE INDEX IF NOT EXISTS playtest_event_ref ON playtest_events(period_id,match_ref) WHERE match_ref IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS playtest_event_time ON playtest_events(period_id,at,id)",
         """CREATE INDEX IF NOT EXISTS playtest_event_latest
            ON playtest_events(period_id,tester,kind,at,id)""",
@@ -83,7 +117,12 @@ def ensure_schema(conn):
     )
     for sql in statements:
         conn.execute(sql)
-    _ensure_continuous(conn)
+    if 'group_id' not in {row[1] for row in conn.execute('PRAGMA table_info(playtest_periods)')}:
+        conn.execute('ALTER TABLE playtest_periods ADD COLUMN group_id INTEGER')
+    from systems.daily_game_stats import ensure_daily
+    ensure_daily(conn)
+    conn.execute('DROP TRIGGER IF EXISTS playtest_enroll_player')
+    conn.execute(f"UPDATE playtest_periods SET stopped_at={NOW} WHERE id=? AND stopped_at IS NULL", (CONTINUOUS,))
     ensure_economy_triggers(conn)
     _trigger(conn, "balance", "players", "UPDATE OF coins,total_score,hearts,max_hearts",
              "NEW.user_id", "balance",
@@ -118,29 +157,6 @@ def ensure_schema(conn):
                  ref=f"'fight:'||{row}.fight_id")
 
 
-def _ensure_continuous(conn):
-    """Take a one-time baseline. Database inserts enroll future accounts automatically."""
-    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS playtest_enroll_player AFTER INSERT ON players
-        WHEN NEW.user_id>0 AND EXISTS(SELECT 1 FROM playtest_periods WHERE id='{CONTINUOUS}')
-        BEGIN
-            INSERT INTO playtest_members(period_id,user_id,alias,cohort,baseline)
-            SELECT '{CONTINUOUS}',user_id,printf('P%012d',COALESCE((
-                SELECT CAST(substr(MAX(alias),2) AS INTEGER) FROM playtest_members
-                WHERE period_id='{CONTINUOUS}'),0)+1),'automatic',snapshot
-            FROM playtest_player_baseline WHERE user_id=NEW.user_id
-            ON CONFLICT(period_id,user_id) DO NOTHING;
-        END""")
-    if conn.execute("SELECT 1 FROM playtest_periods WHERE id=?", (CONTINUOUS,)).fetchone():
-        return
-    conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key)
-                    VALUES(?,?,?,?,?,?)""",
-                 (CONTINUOUS, "Continuous analytics", _stamp(datetime.now(timezone.utc)), OPEN_END,
-                  json.dumps(_settings(conn)), uuid.uuid4().hex))
-    conn.execute("""INSERT INTO playtest_members(period_id,user_id,alias,cohort,baseline)
-        SELECT ?,user_id,printf('P%012d',row_number() OVER (ORDER BY random())),'automatic',snapshot
-        FROM playtest_player_baseline WHERE user_id>0""", (CONTINUOUS,))
-
-
 def ensure_economy_triggers(conn):
     """Reattach telemetry if the owner recreates an already instrumented ledger."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='playtest_periods'").fetchone():
@@ -170,6 +186,8 @@ def ensure_economy_triggers(conn):
 
 
 def ensure_match_triggers(conn):
+    from systems.daily_game_stats import ensure_match_counts
+    ensure_match_counts(conn)
     request_users = """SELECT NEW.creator_id UNION SELECT NEW.opponent_id UNION
         SELECT member.value FROM game_match_states s,json_each(s.state_json,'$.players') member
         WHERE s.request_id=NEW.request_id"""
@@ -224,12 +242,12 @@ def note_failure(db, user, action, result, surface):
     try:
         with closing(sqlite3.connect(db.db_path, timeout=0.25)) as conn, conn:
             if not conn.execute(f"""SELECT 1 FROM playtest_members m JOIN playtest_periods p ON p.id=m.period_id
-                                    WHERE m.user_id=? AND {WINDOW} LIMIT 1""", (user,)).fetchone():
+                                    WHERE m.user_id=? AND p.group_id IS NULL AND {WINDOW} LIMIT 1""", (user,)).fetchone():
                 return
             conn.execute(f"""INSERT INTO playtest_events(period_id,tester,at,kind,config_version,economy_v2,mode_revision,payload)
                 SELECT p.id,m.alias,{NOW},'blocked_action',{SQL_CONFIG},{SQL_V2},{SQL_MODE},?
                 FROM playtest_members m JOIN playtest_periods p ON p.id=m.period_id
-                WHERE m.user_id=? AND {WINDOW}""",
+                WHERE m.user_id=? AND p.group_id IS NULL AND {WINDOW}""",
                 (json.dumps({"action": action, "reason": reason, "surface": surface}), user))
     except sqlite3.Error:
         LOG.debug("Playtest refusal event could not be recorded", exc_info=True)
@@ -269,7 +287,12 @@ class PlaytestAnalytics:
             raise ValueError("invalid_title")
         if type(days) is not int or not 1 <= days <= 366:
             raise ValueError("invalid_days")
-        if not isinstance(testers, list) or not 1 <= len(testers) <= 100:
+        group = body.get('group_id')
+        if group is not None:
+            if type(group) is not int or not -(2**63) < group < 0 or testers is not None:
+                raise ValueError('invalid_group')
+            testers = []
+        elif not isinstance(testers, list) or not 1 <= len(testers) <= 100:
             raise ValueError("invalid_testers")
         seen = set()
         for member in testers:
@@ -286,10 +309,12 @@ class PlaytestAnalytics:
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             now = datetime.now(timezone.utc)
-            conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key)
-                            VALUES(?,?,?,?,?,?)""",
+            if group is not None and conn.execute(f"SELECT 1 FROM playtest_periods p WHERE {WINDOW} AND group_id=?", (group,)).fetchone():
+                raise ValueError('group_running')
+            conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key,group_id)
+                            VALUES(?,?,?,?,?,?,?)""",
                          (period, title.strip(), _stamp(now), _stamp(now + timedelta(days=days)),
-                          json.dumps(_settings(conn)), uuid.uuid4().hex))
+                          json.dumps(_settings(conn)), uuid.uuid4().hex, group))
             for index, member in enumerate(testers, 1):
                 user = member["user_id"]
                 conn.execute("INSERT INTO playtest_members VALUES(?,?,?,?,?)",
@@ -298,7 +323,7 @@ class PlaytestAnalytics:
 
     def list(self):
         with closing(self._connect()) as conn:
-            rows = conn.execute(f"""SELECT id,title,started_at,ends_at,stopped_at,
+            rows = conn.execute(f"""SELECT id,title,started_at,ends_at,stopped_at,group_id,
                 CASE WHEN stopped_at IS NULL AND {NOW} < ends_at THEN 'active' ELSE 'closed' END status,
                 (SELECT COUNT(*) FROM playtest_members WHERE period_id=p.id) testers,
                 (SELECT COUNT(*) FROM playtest_events WHERE period_id=p.id) events
@@ -324,6 +349,9 @@ class PlaytestAnalytics:
         last = date.fromisoformat(last_day) if last_day else None
         if first and last and first > last:
             raise ValueError("invalid_date")
+        if summary_only:
+            from systems.daily_game_stats import overview
+            return overview(self.db_path, first_day, last_day)
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN")
             row = conn.execute("SELECT * FROM playtest_periods WHERE id=?", (period,)).fetchone()
@@ -349,23 +377,6 @@ class PlaytestAnalytics:
             events = (self._export_event(event, export_key, zone, links) for event in conn.execute(
                 """SELECT id,tester,at,kind,config_version,economy_v2,mode_revision,match_ref,payload FROM playtest_events
                    WHERE period_id=? AND at>=? AND at<? ORDER BY at,id""", (period, start, end)))
-            if summary_only:
-                summary = _summarize(events)
-                start_day = _local_day(row["started_at"], zone)
-                days = {item["day"]: item for item in summary["by_day"]}
-                daily = []
-                day = max(date.fromisoformat(start_day), first or date.fromisoformat(start_day))
-                until = min(today, last or today)
-                while day <= until:
-                    name = day.isoformat()
-                    daily.append(days.get(name, {"day": name, "active_players": 0, "finished_matches": 0,
-                                                 "coins_in": 0, "coins_out": 0, "events": 0}))
-                    day += timedelta(days=1)
-                return {"scope": "all_players", "started_at": row["started_at"], "started_day": start_day,
-                        "today": today.isoformat(),
-                        "suggested_from": (today - timedelta(days=29)).isoformat(), "window": window,
-                        "event_count": summary["event_count"], "active_players": summary["active_players"],
-                        "finished_matches": summary["finished_matches"], "by_day": daily}
             data = list(events)
             seen = {event["tester"] for event in data}
             members = {member["alias"]: {"tester": member["alias"], "cohort": member["cohort"],
@@ -374,7 +385,7 @@ class PlaytestAnalytics:
                                                     WHERE period_id=? ORDER BY alias""", (period,))
                        if not continuous or member["alias"] in seen}
             opening = {alias: {**member["initial"]["stats"], "decks": member["initial"]["decks"]}
-                       for alias, member in members.items()}
+                       for alias, member in members.items() if member["initial"]}
             for alias, values in opening.items():
                 for kind in ("balance", "progress", "deck"):
                     prior = conn.execute("""SELECT payload FROM playtest_events
@@ -389,7 +400,7 @@ class PlaytestAnalytics:
             configurations = {version: _economy_rules(config_in(conn, version)[1])
                               for version in sorted(v for v in versions if v is not None)}
         return {"schema_version": 1, "period_id": period, "timezone": "Asia/Tehran",
-                "scope": "all_players" if continuous else "test_period",
+                "scope": "group" if row["group_id"] is not None else "all_players" if continuous else "test_period",
                 "period_start_utc": row["started_at"], "scheduled_end_utc": None if continuous else row["ends_at"],
                 "closed_at_utc": row["stopped_at"],
                 "window": window,

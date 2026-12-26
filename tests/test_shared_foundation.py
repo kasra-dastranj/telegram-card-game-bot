@@ -44,13 +44,13 @@ def test_origin_and_mode_contract_independent_of_rarity(mode, variant, allow_cus
 
 @pytest.mark.parametrize('origin', ['official', 'custom'])
 @pytest.mark.parametrize('outcome,hearts', [('win', 0), ('tie', 0), ('loss', 1)])
-def test_friendly_zero_rewards_and_ranked_progress_but_independent_heart(origin, outcome, hearts):
+def test_friendly_uses_competitive_rewards_and_heart_policy(origin, outcome, hearts):
     context = MatchContext('quick', 'friendly', policy_version='future_v2')
     assert is_card_eligible({'origin': origin}, context, FUTURE_FLAGS)
     decision = future_settlement_policy(context, outcome)
     preview = project_future_award({'xp': 90, 'score': 20, 'coins': 5, 'tp_delta': 10}, decision)
-    assert preview == dict(xp=0, score=0, coins=0, tp_delta=0, hearts_lost=hearts, ranked_progress=False)
-    configurable = replace(context, friendly_loss_hearts=2)
+    assert preview == dict(xp=90, score=20, coins=5, tp_delta=10, hearts_lost=hearts, ranked_progress=True)
+    configurable = replace(context, competitive_loss_hearts=2)
     assert future_settlement_policy(configurable, 'loss').hearts_lost == 2
 
 
@@ -92,7 +92,7 @@ def test_practice_and_invalid_match_contract_and_risk_remain_separate():
     {'mode': 'unknown'}, {'mode': 'deck', 'variant': 'friendly'},
     {'mode': 'quick', 'variant': 'normal'}, {'mode': 'quick', 'allow_custom_cards': True},
     {'mode': 'easy', 'allow_custom_cards': 'true'}, {'mode': 'quick', 'friendly_loss_hearts': True},
-    {'mode': 'easy', 'easy_min_qualified_players': 4}, {'mode': 'quick', 'policy_version': 'client_policy'},
+    {'mode': 'easy', 'easy_min_qualified_players': 2}, {'mode': 'quick', 'policy_version': 'client_policy'},
 ])
 def test_untrusted_or_ambiguous_context_rejected(kwargs):
     with pytest.raises(ValueError):
