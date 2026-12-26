@@ -325,6 +325,11 @@ class BasicHandlersMixin:
         from systems.achievements import selected as selected_medal
         medal=selected_medal(self.db,user.id)
         if medal:text+='\n\n'+escape(medal['emoji']+' '+medal['title'])
+        from systems.profile_card import FORMS, selected
+        favorite = selected(self.db, user.id)
+        if favorite:
+            name = favorite['name'][:30]
+            text += '\n\n🎴 کارت منتخب: ' + escape(isolate(name)) + ' · ' + FORMS[favorite['rarity']]
         featured=showcases(self.db,user.id)
         if featured:
             text+='\n\n🌟 کلکسیون کمیاب'
@@ -1309,7 +1314,10 @@ class BasicHandlersMixin:
             keyboard+=rows(card,context)
         if context is not None and query.message.chat_id == user_id:
             if owned_card:
-                from bot.handlers.card_forms import button as form_button
+                from bot.handlers.card_forms import button as form_button, profile_button
+                display = profile_button(self, context, user_id, owned_card)
+                if display:
+                    keyboard.append([display])
                 choice = form_button(self, context, user_id, owned_card)
                 if choice:
                     keyboard.append([choice])

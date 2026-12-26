@@ -136,6 +136,7 @@ const onboardingSlides = [
   },
 ] as const;
 
+const rarityNames = { normal: "نورمال", epic: "اپیک", legend: "لجند" };
 const labels: Record<StatKey, { title: string; short: string }> = {
   speed: { title: "سرعت", short: "SPD" },
   popularity: { title: "محبوبیت", short: "POP" },
@@ -502,6 +503,9 @@ function profileHubTemplate(): string {
           <div><small>فرمانده</small><h2>${escapeHtml(p?.first_name || "بازیکن")}</h2><p dir="ltr">${p?.username ? `@${escapeHtml(p.username)}` : "TelBattle Player"}</p></div>
           <strong>${(p?.total_score ?? 0).toLocaleString("fa-IR")}<small>امتیاز</small></strong>
         </article>
+        ${p?.profile_card ? `<section class="rare-collection glass-panel"><h3>🎴 کارت منتخب</h3>
+          <article class="rare-instance"><bdi>${escapeHtml(p.profile_card.name)}</bdi> · ${rarityNames[p.profile_card.rarity]}
+          <button class="secondary-button" data-action="profile-card-remove">برداشتن از پروفایل</button></article></section>` : ''}
         ${rareCollectionTemplate(p)}
         ${medalTemplate(p)}
         <div class="profile-metrics">
@@ -560,7 +564,8 @@ function cardDetailSheet(card: CardData): string {
   const pending = state.pendingUpgrade?.card_id === card.card_id ? state.pendingUpgrade : undefined;
   const counts = card.inventory || {};
   const forms = (["normal", "epic", "legend"] as const).filter((rarity) => (counts[rarity] || 0) > 0);
-  const rarityNames = { normal: "نورمال", epic: "اپیک", legend: "لجند" };
+  const displayCard = state.profile?.profile_card;
+  const pinned = displayCard?.card_id === card.card_id && displayCard.rarity === card.rarity;
   const formControls = forms.map((rarity) => `<button class="card-form-option ${rarity === card.rarity ? "is-active" : ""}" data-action="activate-card-form" data-value="${rarity}" aria-pressed="${rarity === card.rarity}" ${rarity === card.rarity || state.loading ? "disabled" : ""}><span><strong>${rarityNames[rarity]}</strong><small dir="ltr">${rarity.toUpperCase()} · ×${counts[rarity]}</small></span><b>${rarity === card.rarity ? "فرم فعال ✓" : "فعال کردن"}</b></button>`).join("");
   const copyFusionControls = ([{ source: "normal", target: "epic" }, { source: "epic", target: "legend" }] as const)
     .filter(({ source }) => (counts[source] || 0) > 0)
@@ -586,6 +591,7 @@ function cardDetailSheet(card: CardData): string {
         <nav class="card-detail-tabs" aria-label="بخش‌های کارت">${([['details', 'مشخصات'], ['forms', 'فرم فعال'], ['upgrade', 'ارتقا']] as const).map(([section, title]) => `<button data-action="card-detail-section" data-value="${section}" aria-pressed="${state.cardDetailSection === section}" ${state.loading ? "disabled" : ""}>${title}</button>`).join('')}</nav>
         ${state.cardDetailSection === 'details' ? `<section class="card-detail-panel" aria-label="مشخصات کارت">
         ${card.rare_instance ? `<section class="rare-instance" aria-label="نسخهٔ Rare"><p>${rareEditionBadge(card.rare_instance.serial)}مالک فعلی: ${escapeHtml(card.rare_instance.owner_name)}</p><p>تعداد کل کارت‌ها: ${card.rare_instance.supply?.toLocaleString('fa-IR') ?? '—'}</p><label>نسخهٔ نمایشی<select id="rare-copy" ${state.loading?'disabled':''}>${card.rare_instance.serials.map(serial=>`<option value="${serial}" ${serial===card.rare_instance!.serial?'selected':''}>#${serial}</option>`).join('')}</select></label><button class="secondary-button" data-action="rare-pin" ${state.loading?'disabled':''}>نمایش این نسخه در پروفایل</button>${card.rare_instance.featured ? `<button class="secondary-button" data-action="rare-unpin" data-value="${escapeHtml(card.rare_instance.proof_code)}">برداشتن از کلکسیون کمیاب</button>` : ""}<button class="secondary-button" data-action="rare-proof" data-value="${escapeHtml(card.rare_instance.proof_code)}">استعلام مالکیت</button></section>` : ''}
+        ${card.origin !== 'custom' && forms.some(form => form === card.rarity) ? `<button class="secondary-button" data-action="${pinned ? 'profile-card-remove' : 'profile-card-pin'}" ${state.loading ? 'disabled' : ''}>${pinned ? 'برداشتن از پروفایل' : '🎴 نمایش در پروفایل'}</button>` : ''}
         <p class="card-biography">${escapeHtml(card.biography || "زندگینامه‌ای ثبت نشده است.")}</p>
         <div class="card-stat-list">${stats.map(([name, value]) => `<span><small>${name}</small><strong>${value}</strong></span>`).join("")}</div>
         <div class="card-meta"><span>نوع: <b dir="ltr">${escapeHtml(card.card_type || "—")}</b></span><span>Ability: <b>${escapeHtml(card.abilities?.join("، ") || "ندارد")}</b></span></div>
@@ -2015,6 +2021,22 @@ ui.addEventListener('error', event => {
   } else if (img.classList.contains('avatar-bg') || img.classList.contains('avatar-frame')) img.hidden = true;
 }, true);
 
+async function changeProfileCard(remove: boolean): Promise<void> {
+  const card = remove ? state.profile?.profile_card : state.detailCard;
+  if (!card || state.loading) return;
+  state.loading = true;
+  render();
+  try {
+    state.profile = (await api.profileCard(card.card_id, card.rarity, remove)).profile;
+    showToast(remove ? 'کارت از پروفایل برداشته شد' : 'کارت منتخب به پروفایل اضافه شد');
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : 'تغییر کارت منتخب انجام نشد');
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
 async function selectRareCopy(serial:number,showcase=false):Promise<void> {
   if(state.loading||!state.detailCard)return;
   state.loading=true;render();
@@ -2054,6 +2076,7 @@ ui.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
   if (!button || button.hasAttribute("disabled")) return;
   const action = button.dataset.action;
+  if (action === 'profile-card-pin' || action === 'profile-card-remove') void changeProfileCard(action === 'profile-card-remove');
   if(action==='rare-pin'&&state.detailCard?.rare_instance)void selectRareCopy(state.detailCard.rare_instance.serial,true);
   if(action==='rare-proof')void showRareProof(button.dataset.value||'');
   if(action==='rare-unpin')void clearRareShowcase(button.dataset.value);

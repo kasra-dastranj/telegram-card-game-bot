@@ -1008,6 +1008,23 @@ def economy_inventory():
     return _economy_response(_v2_economy().inventory(g.user_id))
 
 
+@app.route('/api/v1/profile/card', methods=['POST'])
+@require_auth
+def profile_card():
+    from systems.profile_card import choose
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or type(body.get('remove', False)) is not bool:
+        return jsonify(error='درخواست نامعتبر است.'), 400
+    card_id, rarity = body.get('card_id'), body.get('rarity')
+    if not isinstance(card_id, str) or not isinstance(rarity, str):
+        return jsonify(error='کارت یا فرم نامعتبر است.'), 400
+    try:
+        choose(db, g.user_id, card_id, rarity, remove=body.get('remove', False))
+    except ValueError:
+        return jsonify(error='این فرم در موجودی‌ات نیست یا برای پروفایل مجاز نیست.'), 409
+    return jsonify(profile=_player_hub().get_overview(g.user_id))
+
+
 @app.route('/api/v1/rare/selection',methods=['POST'])
 @require_auth
 def rare_selection():
