@@ -135,6 +135,15 @@ class MissionBoard(engine.ObjectiveService):
             return data
         return self.run(action)
 
+    @staticmethod
+    def active_statuses(conn, user, now=None):
+        for item in catalog_in(conn)['missions']:
+            if item['status'] != 'active' or not item['version']:
+                continue
+            status = engine.status_in(conn, user, item['id'], item['version'], now)
+            if status['active']:
+                yield item, status
+
     def list(self,user,now=None):
         def action(conn):
             from systems.progression_config import enabled_in
@@ -142,10 +151,7 @@ class MissionBoard(engine.ObjectiveService):
             data=catalog_in(conn);result=[]
             daily=self.daily_in(conn,user,data,now)
             if daily:result.append(daily)
-            for item in data['missions']:
-                if item['status']!='active' or not item['version']:continue
-                s=engine.status_in(conn,user,item['id'],item['version'],now)
-                if not s['active']:continue
+            for item, s in self.active_statuses(conn, user, now):
                 d=s['definition'];target=sum(g['target'] for g in d['goals']);current=sum(s['progress'])
                 _,end,_=engine.window(d,now or datetime.now(timezone.utc))
                 result.append({'mission_id':'obj:'+item['id'],'card_id':None,'card_name':item['definition']['title'],'name':item['definition']['title'],'description':item['description'],'target':target,'current_progress':current,'progress_percent':100 if s['completed'] else min(99,current*100//target),'completed':s['completed'],'reward_claimed':s['claimed'],'can_claim':s['completed'] and not s['claimed'],'rarity':'','xp_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='xp'),'coin_reward':sum(r['amount'] for r in d['rewards'] if r['kind']=='coins'),'reward_text':rewards_text(d['rewards'],conn),'expires_at':end.isoformat() if end else None,'goals':[{'current':n,'target':g['target'],'event':g['event'],'label':goal_text(conn,g)} for n,g in zip(s['progress'],d['goals'])]})

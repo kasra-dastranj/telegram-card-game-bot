@@ -164,6 +164,8 @@ def ensure_progression_schema(conn):
         conn.execute("INSERT OR IGNORE INTO economy_state VALUES('schema_created_at',?)",(datetime.now(timezone.utc).isoformat(),))
     from systems.playtest_analytics import ensure_economy_triggers
     ensure_economy_triggers(conn)
+    from systems.progress_notices import ensure_schema
+    ensure_schema(conn)
     # Existing matches retain their original economy version.
     marker = 'easy_min_players_3_applied'
     if conn.execute("INSERT OR IGNORE INTO economy_state VALUES(?, '1')", (marker,)).rowcount:

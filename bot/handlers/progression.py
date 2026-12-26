@@ -45,7 +45,6 @@ async def show_menu(bot,update,context,section='shop',page=0):
         if navigation:keyboard.append(navigation)
     elif section=='missions':
         missions=PlayerRewardsSystem(bot.db).missions(user)
-        missions.sort(key=lambda item:(bool(item['reward_claimed']),not bool(item['can_claim'])))
         page=max(0,min(page,max(0,(len(missions)-1)//5)))
         selected=missions[page*5:(page+1)*5]
         blocks=[]

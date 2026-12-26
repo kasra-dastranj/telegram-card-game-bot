@@ -836,6 +836,10 @@ class TelegramCardBot(
         except Exception as e:
             logger.error(f"Error in weekly_leaderboard_task: {e}", exc_info=True)
 
+    async def progress_notifications_task(self, context: ContextTypes.DEFAULT_TYPE):
+        from bot.progress_notifications import deliver
+        await deliver(self, context)
+
     async def level_notifications_task(self, context: ContextTypes.DEFAULT_TYPE):
         from bot.level_notifications import deliver
         await deliver(self,context)
@@ -909,6 +913,9 @@ def schedule_maintenance_jobs(job_queue, bot):
     )
     if hasattr(bot, 'progression_settlement_task'):
         job_queue.run_repeating(bot.progression_settlement_task, interval=300, first=30, name='progression-settlement')
+    if hasattr(bot,'progress_notifications_task'):
+        job_queue.run_repeating(bot.progress_notifications_task, interval=10, first=10,
+                                name='progress-notifications', job_kwargs={'max_instances': 1, 'coalesce': True})
     if hasattr(bot,'level_notifications_task'):
         job_queue.run_repeating(bot.level_notifications_task,interval=15,first=15,name='level-notifications')
     if hasattr(bot,'custom_card_notifications_task'):

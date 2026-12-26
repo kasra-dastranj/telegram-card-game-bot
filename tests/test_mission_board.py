@@ -184,3 +184,31 @@ def test_telegram_details_shows_individual_goals(scene):
     assert 'پاداش رو گرفتی' in panel.args[0]
     assert not any('جزئیات' in button.text for row in panel.kwargs['reply_markup'].inline_keyboard for button in row)
     assert board.list(101,datetime.now(timezone.utc)+timedelta(days=3))==[]
+
+
+def test_ready_mission_first_and_notice_once(scene):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from bot.progress_notifications import deliver
+    db, _ = scene
+    board = MissionBoard(db)
+    data, key = draft(board)
+    data['daily']['enabled'] = True
+    board.publish(key, board.save(data, 'admin')['revision'], 'admin')
+    context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
+    bot = SimpleNamespace(db=db)
+    asyncio.run(deliver(bot, context))
+    context.bot.send_message.assert_not_called()
+    complete(board)
+    assert PlayerRewardsSystem(db).missions(101)[0]['mission_id'] == 'obj:' + key
+    asyncio.run(deliver(bot, context))
+    asyncio.run(deliver(bot, context))
+    context.bot.send_message.assert_awaited_once()
+    sent = context.bot.send_message.await_args.kwargs
+    assert sent['chat_id'] == 101 and 'Two wins' in sent['text']
+    assert sent['reply_markup'].inline_keyboard[0][0].callback_data == 'v2_missions'
+    assert board.claim(101, 'obj:' + key)['ok']
+    asyncio.run(deliver(bot, context))
+    context.bot.send_message.assert_awaited_once()
+    assert PlayerRewardsSystem(db).missions(101)[-1]['reward_claimed']

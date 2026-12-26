@@ -94,13 +94,16 @@ class ProgressionMissions:
                 'can_claim':visible and progress>=mission['target'] and not claimed,'visible':visible,'operation':operation,
                 'xp_reward':mission['xp_reward'],'coin_reward':mission['coin_reward']}
 
+    @classmethod
+    def visible_statuses(cls, conn, user, config):
+        for row in conn.execute('SELECT definition_json FROM economy_missions ORDER BY mission_id'):
+            item = cls.progress_in(conn, user, json.loads(row[0]), config)
+            if item['visible']:
+                yield item
+
     def list(self,user):
         def action(conn,version,config):
-            result=[]
-            for row in conn.execute('SELECT definition_json FROM economy_missions ORDER BY mission_id'):
-                item=self.progress_in(conn,user,json.loads(row[0]),config)
-                if item['visible']:result.append(item)
-            return result
+            return list(self.visible_statuses(conn, user, config))
         result=self.economy.run(action)
         return result if isinstance(result,list) else []
 

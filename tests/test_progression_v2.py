@@ -837,3 +837,26 @@ def test_telegram_shop_confirmation_uses_same_atomic_quote(game):
     asyncio.run(handle(SimpleNamespace(db=game),update,context))
     assert rows(game,'SELECT coins FROM players WHERE user_id=1')==[(900,)]
     assert rows(game,"SELECT quantity FROM player_economy_items WHERE user_id=1 AND item='silver_ticket'")==[(1,)]
+
+
+def test_upgrade_notice_only_on_crossing_with_current_item_count(game):
+    from bot.progress_notifications import message
+    from systems.progress_notices import pending, finish
+    with sqlite3.connect(game.db_path) as conn:
+        conn.execute('DELETE FROM progress_checks')
+        conn.execute("UPDATE player_card_stacks SET quantity=2 WHERE user_id=1")
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'normal')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+    notices = pending(game)
+    assert len(notices) == 2
+    for user, key, info in notices:
+        text, keyboard = message(info)
+        assert user == 1 and 'Deadpool' in text
+        assert ('کارت ارتقا کم داری' in text) == (info['form'] == 'epic')
+        assert keyboard.inline_keyboard[0][0].callback_data == 'v2_cards_0'
+        finish(game, user, key, True)
+    with sqlite3.connect(game.db_path) as conn:
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'normal')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+    assert pending(game) == []
