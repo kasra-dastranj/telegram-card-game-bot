@@ -836,6 +836,12 @@ class TelegramCardBot(
         except Exception as e:
             logger.error(f"Error in weekly_leaderboard_task: {e}", exc_info=True)
 
+    async def trait_vocabulary_task(self, context: ContextTypes.DEFAULT_TYPE):
+        import asyncio
+        from systems.trait_vocabulary_update import apply_once
+        if await asyncio.to_thread(apply_once, self.db):
+            context.job.schedule_removal()
+
     async def progress_notifications_task(self, context: ContextTypes.DEFAULT_TYPE):
         from bot.progress_notifications import deliver
         await deliver(self, context)
@@ -913,6 +919,9 @@ def schedule_maintenance_jobs(job_queue, bot):
     )
     if hasattr(bot, 'progression_settlement_task'):
         job_queue.run_repeating(bot.progression_settlement_task, interval=300, first=30, name='progression-settlement')
+    if hasattr(bot, 'trait_vocabulary_task'):
+        job_queue.run_repeating(bot.trait_vocabulary_task, interval=10, first=1,
+                                name='trait-vocabulary', job_kwargs={'max_instances': 1, 'coalesce': True})
     if hasattr(bot,'progress_notifications_task'):
         job_queue.run_repeating(bot.progress_notifications_task, interval=10, first=10,
                                 name='progress-notifications', job_kwargs={'max_instances': 1, 'coalesce': True})

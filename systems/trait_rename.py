@@ -84,57 +84,63 @@ def rename_trait(db_path, old_name, new_name, actor):
             require_quiet(conn)
         except ValueError:
             raise ValueError('برای تغییر نام تریت، ابتدا بازی‌ها و حمله‌های در حال اجرا تمام شوند.') from None
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        now = datetime.now(timezone.utc).isoformat()
-        changed_cards = set()
-        targets = [('card_mode_metadata', 'card_id', 'traits'), ('card_mode_metadata', 'card_id', 'passive'),
-                   ('card_variants', 'variant_id', 'traits'), ('card_variants', 'variant_id', 'passive'),
-                   ('custom_definitions', 'card_id', 'payload_json'), ('economy_missions', 'mission_id', 'definition_json'),
-                   ('easter_rules', 'rule_id', 'payload_json')]
-        for table, primary, field in targets:
-            if table not in tables or field not in {row[1] for row in conn.execute('PRAGMA table_info('+table+')')}:
-                continue
-            for row in conn.execute('SELECT * FROM '+table).fetchall():
-                if row[field] is None:
-                    continue
-                before = json.loads(row[field])
-                after = rewrite(before, old_key, new_name, field)
-                if before == after:
-                    continue
-                updates = {field: json.dumps(after, ensure_ascii=False)}
-                if 'card_id' in row.keys():
-                    changed_cards.add(row['card_id'])
-                if table in ('economy_missions', 'easter_rules'):
-                    version_field = 'version' if table == 'economy_missions' else 'revision'
-                    updates.update({version_field: row[version_field]+1, 'actor': actor, 'updated_at': now})
-                    if table == 'economy_missions':
-                        conn.execute('INSERT INTO economy_mission_audit(mission_id,definition_json,actor,created_at) VALUES(?,?,?,?)', (row[primary], updates[field], actor, now))
-                if table == 'custom_definitions':
-                    updates.update(actor=actor, updated_at=now)
-                conn.execute('UPDATE '+table+' SET '+','.join(key+'=?' for key in updates)+' WHERE '+primary+'=?', (*updates.values(), row[primary]))
-        if 'foundation_settings' in tables:
-            from systems.easy_questions import CATALOG_KEY
-            for row in conn.execute("SELECT key,value_json FROM foundation_settings WHERE key LIKE 'catalog_mission_history:%'").fetchall():
-                history = json.loads(row['value_json'])
-                before = history.get('filters_after', {})
-                after = rewrite(before, old_key, new_name)
-                if before != after:
-                    history['filters_after'] = after
-                    conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(history, ensure_ascii=False), row['key']))
-            for key in (CATALOG_KEY, 'group-attacks:catalog'):
-                row = conn.execute('SELECT value_json FROM foundation_settings WHERE key=?', (key,)).fetchone()
-                if not row:
-                    continue
-                before = json.loads(row[0]); after = rewrite(before, old_key, new_name)
-                if before != after:
-                    after['revision'] += 1
-                    conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(after, ensure_ascii=False), key))
-        if 'arenas' in tables:
-            _arenas(conn, old_key, new_name, actor, now)
-        conn.execute('DELETE FROM card_trait_registry WHERE trait_key=?', (old_key,))
-        conn.execute('INSERT INTO card_trait_registry VALUES(?,?)', (new_key, new_name))
-        for alias in conn.execute('SELECT old_key,name FROM card_trait_aliases').fetchall():
-            if alias['name'].casefold() == old_key:
-                conn.execute('UPDATE card_trait_aliases SET name=? WHERE old_key=?', (new_name, alias['old_key']))
-        conn.execute('INSERT OR REPLACE INTO card_trait_aliases VALUES(?,?)', (old_key, new_name))
+        changed_cards = rename_in(conn, old_key, new_name, actor)
         return {'trait': new_name, 'changed_cards': len(changed_cards)}
+
+
+def rename_in(conn, old_key, new_name, actor):
+    new_key = new_name.casefold()
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    now = datetime.now(timezone.utc).isoformat()
+    changed_cards = set()
+    targets = [('card_mode_metadata', 'card_id', 'traits'), ('card_mode_metadata', 'card_id', 'passive'),
+               ('card_variants', 'variant_id', 'traits'), ('card_variants', 'variant_id', 'passive'),
+               ('custom_definitions', 'card_id', 'payload_json'), ('economy_missions', 'mission_id', 'definition_json'),
+               ('easter_rules', 'rule_id', 'payload_json')]
+    for table, primary, field in targets:
+        if table not in tables or field not in {row[1] for row in conn.execute('PRAGMA table_info('+table+')')}:
+            continue
+        for row in conn.execute('SELECT * FROM '+table).fetchall():
+            if row[field] is None:
+                continue
+            before = json.loads(row[field])
+            after = rewrite(before, old_key, new_name, field)
+            if before == after:
+                continue
+            updates = {field: json.dumps(after, ensure_ascii=False)}
+            if 'card_id' in row.keys():
+                changed_cards.add(row['card_id'])
+            if table in ('economy_missions', 'easter_rules'):
+                version_field = 'version' if table == 'economy_missions' else 'revision'
+                updates.update({version_field: row[version_field]+1, 'actor': actor, 'updated_at': now})
+                if table == 'economy_missions':
+                    conn.execute('INSERT INTO economy_mission_audit(mission_id,definition_json,actor,created_at) VALUES(?,?,?,?)', (row[primary], updates[field], actor, now))
+            if table == 'custom_definitions':
+                updates.update(actor=actor, updated_at=now)
+            conn.execute('UPDATE '+table+' SET '+','.join(key+'=?' for key in updates)+' WHERE '+primary+'=?', (*updates.values(), row[primary]))
+    if 'foundation_settings' in tables:
+        from systems.easy_questions import CATALOG_KEY
+        for row in conn.execute("SELECT key,value_json FROM foundation_settings WHERE key LIKE 'catalog_mission_history:%'").fetchall():
+            history = json.loads(row['value_json'])
+            before = history.get('filters_after', {})
+            after = rewrite(before, old_key, new_name)
+            if before != after:
+                history['filters_after'] = after
+                conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(history, ensure_ascii=False), row['key']))
+        for key in (CATALOG_KEY, 'group-attacks:catalog', 'mission-board:v1', 'achievement-board:v1'):
+            row = conn.execute('SELECT value_json FROM foundation_settings WHERE key=?', (key,)).fetchone()
+            if not row:
+                continue
+            before = json.loads(row[0]); after = rewrite(before, old_key, new_name)
+            if before != after:
+                after['revision'] += 1
+                conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?', (json.dumps(after, ensure_ascii=False), key))
+    if 'arenas' in tables:
+        _arenas(conn, old_key, new_name, actor, now)
+    conn.execute('DELETE FROM card_trait_registry WHERE trait_key=?', (old_key,))
+    conn.execute('INSERT INTO card_trait_registry VALUES(?,?)', (new_key, new_name))
+    for alias in conn.execute('SELECT old_key,name FROM card_trait_aliases').fetchall():
+        if alias['name'].casefold() == old_key:
+            conn.execute('UPDATE card_trait_aliases SET name=? WHERE old_key=?', (new_name, alias['old_key']))
+    conn.execute('INSERT OR REPLACE INTO card_trait_aliases VALUES(?,?)', (old_key, new_name))
+    return changed_cards

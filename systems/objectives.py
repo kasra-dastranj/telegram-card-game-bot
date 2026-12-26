@@ -153,6 +153,13 @@ def status_in(conn,user,key,version,now=None):
     # Never infer pre-feature history. A new publication counts new events only.
     start=max(start,moment(row[1]));counts=[]
     rows=conn.execute('SELECT kind,payload_json FROM objective_events WHERE user_id=? AND created_at>=? AND created_at<=? ORDER BY seq',(user,start.isoformat(),min(now,end).isoformat() if end else now.isoformat())).fetchall()
+    aliases = {}
+    if any('trait' in goal['filters'] for goal in definition['goals']):
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_trait_aliases'").fetchone():
+            aliases = dict(conn.execute('SELECT old_key,name FROM card_trait_aliases'))
+    def trait_key(value):
+        key = value.strip().casefold()
+        return aliases.get(key, key).casefold()
     for goal in definition['goals']:
         count=best=0;seen=set()
         goal_rows=rows
@@ -165,7 +172,10 @@ def status_in(conn,user,key,version,now=None):
             if data.get('origin') == 'custom' and not goal.get('allow_custom', False):continue
             if 'origin' not in data and data.get('variant')=='friendly' and not goal['allow_friendly']:continue
             filters=goal['filters']
-            matched=all(bool(set(data.get('traits' if k=='trait' else 'collections',[]))&set(v)) if k in ('trait','collection') else data.get(k) in v for k,v in filters.items())
+            matched=all(
+                bool({trait_key(name) for name in data.get('traits', [])} & {trait_key(name) for name in v})
+                if k=='trait' else bool(set(data.get('collections', [])) & set(v))
+                if k=='collection' else data.get(k) in v for k,v in filters.items())
             if not matched:
                 if goal['count']=='streak':count=0
                 continue

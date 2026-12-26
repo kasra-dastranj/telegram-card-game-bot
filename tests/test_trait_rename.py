@@ -123,3 +123,60 @@ def test_mission_history_keeps_progress_after_multiple_renames(tmp_path, catalog
     assert ProgressionMissions(db).list(1)[0]['current_progress'] == 1
     with sqlite3.connect(db.db_path) as conn:
         assert conn.execute('SELECT payload_json FROM reward_ledger').fetchall() == history
+
+
+def test_catalog_correction_removes_old_assignments_before_rename_and_runs_once(tmp_path):
+    from systems.trait_vocabulary_update import apply_once
+    db, client = _client(tmp_path)
+    card = client.post('/api/cards/family', json=_family(
+        traits=['Ruthless', 'marksman', 'shooter', 'cruel', 'military', 'Hero'])).json['card']['id']
+    modes = GameModeSystem(db)
+    modes.set_card_metadata(card, traits=['Ruthless', 'Marksman', 'Hero'])
+    db.get_or_create_player(1)
+    db.get_or_create_player(2)
+    db.add_card_to_player(1, card)
+    db.add_card_to_player(2, card)
+    key = modes.create_invite(1, 'quick', 'normal')['request_id']
+    assert modes.accept_request(key, 2)[0]
+    modes.start_quick_match(key)
+    assert not apply_once(db)
+    assert modes.get_card_metadata(card)['traits'] == ['Ruthless', 'Marksman', 'Hero']
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("UPDATE game_requests SET status='completed' WHERE request_id=?", (key,))
+    assert apply_once(db)
+    assert modes.get_card_metadata(card)['traits'] == ['Hero']
+    for rarity in ('normal', 'epic', 'legend'):
+        assert db.get_card_variant(card, rarity)['traits'] == ['Marksman', 'Ruthless', 'Soldier', 'Hero']
+    modes.set_card_metadata(card, traits=['Ruthless', 'Marksman'])
+    assert apply_once(db)
+    assert modes.get_card_metadata(card)['traits'] == ['Ruthless', 'Marksman']
+    assert {'shooter', 'cruel', 'military'}.isdisjoint(CardTraitRegistry(db).list_traits())
+
+
+def test_catalog_correction_retains_already_renamed_cards(tmp_path):
+    from systems.trait_vocabulary_update import apply_once
+    db, client = _client(tmp_path)
+    card = client.post('/api/cards/family', json=_family(traits=['shooter'])).json['card']['id']
+    assert rename(client).status_code == 200
+    assert apply_once(db)
+    assert db.get_card_variant(card, 'normal')['traits'] == ['Marksman']
+
+
+def test_catalog_correction_rolls_back_after_second_rename(tmp_path, monkeypatch):
+    from systems import trait_vocabulary_update as update
+    db, client = _client(tmp_path)
+    card = client.post('/api/cards/family', json=_family(traits=['shooter', 'Marksman', 'cruel'])).json['card']['id']
+    before = CardTraitRegistry(db).list_traits()
+    original = update.rename_in
+    def fail(conn, old, name, actor):
+        result = original(conn, old, name, actor)
+        if old == 'cruel':
+            raise RuntimeError('interrupted')
+        return result
+    monkeypatch.setattr(update, 'rename_in', fail)
+    with pytest.raises(RuntimeError, match='interrupted'):
+        update.apply_once(db)
+    assert CardTraitRegistry(db).list_traits() == before
+    assert db.get_card_variant(card, 'normal')['traits'] == ['shooter', 'Marksman', 'cruel']
+    with sqlite3.connect(db.db_path) as conn:
+        assert not conn.execute('SELECT 1 FROM foundation_settings WHERE key=?', (update.MARKER,)).fetchone()
