@@ -176,7 +176,8 @@ def test_admin_panel_privacy_and_atomic_validation(scene, monkeypatch):
         {"user_id": 123456701, "cohort": "fresh"}, {"user_id": 11111, "cohort": "prepared"}]}
     assert client.post("/api/playtests", headers=headers, json=data).status_code == 400
     assert analytics.list() == []
-    data["testers"].pop()
+    data.pop("testers")
+    data['group_id'] = -100123
     response = client.post("/api/playtests", headers=headers, json=data)
     assert response.status_code == 201
     key = response.json["id"]
@@ -185,7 +186,7 @@ def test_admin_panel_privacy_and_atomic_validation(scene, monkeypatch):
     assert export.status_code == 200
     assert export.headers["Cache-Control"] == "private, no-store"
     assert "attachment" in export.headers["Content-Disposition"]
-    assert export.json["testers"][0]["tester"] == "T01"
+    assert export.json["scope"] == "group" and export.json["testers"] == []
     assert client.get(f"/api/playtests/{key}/export?from=2026-99-99", headers=headers).status_code == 400
     assert client.post(f"/api/playtests/{key}/stop", headers=headers).status_code == 200
     assert analytics.list()[0]["status"] == "closed"
@@ -211,29 +212,59 @@ def test_continuous_dashboard_and_export_include_players_without_manual_enrollme
     day = overview["by_day"][0]
     assert day["active_players"] == 2 and day["finished_matches"] == 1 and day["coins_in"] == 25
     export = client.get(f"/api/playtests/{CONTINUOUS}/export?from={day['day']}", headers=headers)
-    assert export.status_code == 200
-    payload = export.json
-    assert payload["scope"] == "all_players" and payload["scheduled_end_utc"] is None
-    played = {e["tester"] for e in payload["events"] if e["kind"] == "gameplay"}
-    assert len(played) == 2 and all(alias.startswith("P") for alias in played)
-    assert "456789301" not in export.get_data(as_text=True)
-    assert "new-account-must-stay-private" not in export.get_data(as_text=True)
+    assert export.status_code == 404
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM playtest_members").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM playtest_events").fetchone()[0] == 0
     assert client.post(f"/api/playtests/{CONTINUOUS}/stop", headers=headers).status_code == 400
     assert analytics.list() == []
 
 
-def test_continuous_migration_enrolls_existing_positive_accounts_once(scene):
+def test_migration_stops_automatic_test_and_retains_daily_history(scene):
     db, _, analytics = scene
-    with closing(sqlite3.connect(db.db_path)) as conn, conn:
-        conn.execute("DELETE FROM playtest_events WHERE period_id=?", (CONTINUOUS,))
-        conn.execute("DELETE FROM playtest_members WHERE period_id=?", (CONTINUOUS,))
-        conn.execute("DELETE FROM playtest_periods WHERE id=?", (CONTINUOUS,))
-        conn.execute("UPDATE players SET coins=125 WHERE user_id=123456701")
-        conn.execute("INSERT INTO players(user_id,created_at) VALUES(-1,'fixture')")
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("DELETE FROM playtest_daily_meta")
+        conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key)
+                     VALUES(?, 'old', '2020-01-01T00:00:00Z','9999-12-31T23:59:59Z','{}','00')""", (CONTINUOUS,))
+        conn.execute("INSERT INTO playtest_members VALUES(?,123456701,'P01','automatic','{}')", (CONTINUOUS,))
+        conn.execute("""INSERT INTO playtest_events(period_id,tester,at,kind,economy_v2,mode_revision,match_ref,payload)
+            VALUES(?,'P01',strftime('%Y-%m-%dT%H:%M:%fZ','now'),'gameplay',1,0,'old-match','{"type":"match"}')""",
+            (CONTINUOUS,))
     apply_migration(db.db_path)
     apply_migration(db.db_path)
-    with closing(sqlite3.connect(db.db_path)) as conn, conn:
-        assert conn.execute("SELECT COUNT(*) FROM playtest_periods WHERE id=?", (CONTINUOUS,)).fetchone() == (1,)
-        assert conn.execute("SELECT COUNT(*) FROM playtest_members WHERE period_id=?", (CONTINUOUS,)).fetchone() == (3,)
-        emit_in(conn, "first-observed-match", 123456701, "match", {"result": "win"})
-    assert analytics.export(CONTINUOUS)["testers"][0]["initial"]["stats"]["coins"] == 125
+    db.get_or_create_player(456789301)
+    with sqlite3.connect(db.db_path) as conn:
+        emit_in(conn, 'new-match', 123456701, 'match', {'result': 'win'})
+        assert conn.execute("SELECT COUNT(*) FROM playtest_members").fetchone() == (1,)
+        assert conn.execute("SELECT COUNT(*) FROM playtest_events").fetchone() == (1,)
+        assert conn.execute("SELECT stopped_at FROM playtest_periods WHERE id=?", (CONTINUOUS,)).fetchone()[0]
+    summary = analytics.export(CONTINUOUS, summary_only=True)
+    assert summary['finished_matches'] == 2 and summary['active_players'] == 1
+    assert len(summary['by_day']) == 30
+
+
+def test_group_playtest_only_records_group_events_and_stops(scene):
+    db, modes, analytics = scene
+    body = {'group_id': -100321, 'title': 'group', 'days': 7}
+    period = analytics.start(body)
+    with pytest.raises(ValueError, match='group_running'):
+        analytics.start(body)
+    game = modes.create_group_challenge(123456701, 'quick', 'normal', -100321)
+    key = game['request_id']
+    assert modes.accept_request(key, 123456702)[0]
+    modes.create_group_challenge(987654301, 'quick', 'normal', -100322)
+    with sqlite3.connect(db.db_path) as conn:
+        emit_in(conn, key, 123456701, 'match', {'chat_id': -100321, 'result': 'win'})
+        emit_in(conn, 'elsewhere', 123456701, 'match', {'chat_id': -100322, 'result': 'win'})
+        emit_in(conn, 'private', 123456701, 'daily_claim', {})
+        record_in(conn, 'match:'+key, 123456701, 'quick', 'match', {}, {}, 1, xp=10)
+        conn.execute('UPDATE players SET coins=50 WHERE user_id=123456701')
+    analytics.stop(period)
+    with sqlite3.connect(db.db_path) as conn:
+        emit_in(conn, 'after-stop', 123456701, 'match', {'chat_id': -100321})
+    report = analytics.export(period)
+    assert len(report['testers']) == 2
+    assert report['summary']['finished_matches'] == 1
+    assert report['summary']['by_kind'] == {'match_status': 3, 'gameplay': 1, 'reward': 1}
+    assert '-100321' not in json.dumps(report)
+    assert analytics.export(CONTINUOUS, summary_only=True)['finished_matches'] == 3
