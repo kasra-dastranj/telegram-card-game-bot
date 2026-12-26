@@ -954,11 +954,11 @@ function quickMenuTemplate(): string {
   return `
     <section class="screen quick-menu-screen">
       <header class="section-header"><button class="icon-button" data-action="home" aria-label="بازگشت">←</button><div><p class="eyebrow">QUICK MODE</p><h2>${invite ? "دعوت نبرد" : "حریفت را پیدا کن"}</h2></div></header>
-      ${customSettings.quick_friendly_enabled && !invite ? `<div><button class="secondary-button" data-action="quick-competitive">اصلی ${!friendlySelected ? "✓" : ""}</button><button class="secondary-button" data-action="quick-friendly">دوستانه ${friendlySelected ? "✓" : ""}</button><p>${friendlySelected ? "0 XP / 0 Score / 0 Coin؛ باخت: -1 Heart" : "پاداش رقابتی عادی"}</p></div>` : ""}
+      ${customSettings.quick_friendly_enabled && !invite ? `<div><button class="secondary-button" data-action="quick-friendly" aria-pressed="${friendlySelected}">کارت‌های شخصی‌سازی‌شده: ${friendlySelected ? "روشن" : "خاموش"}</button><p>کارت سفارشی فقط برای مأموریت‌هایی حساب می‌شه که اجازه‌ش رو می‌دن.</p></div>` : ""}
       ${customSettings.order_contact ? `<a href="${escapeHtml(customSettings.order_contact)}" target="_blank" rel="noopener">سفارش کارت سفارشی از ادمین</a>` : ""}
       <div class="quick-hero glass-panel">
         <span class="quick-hero__mark">Q</span>
-        <div><strong>${invite ? "یک بازیکن منتظر توست" : "یک نبرد، یک کارت، یک ویژگی"}</strong><p>${invite ? (!state.incomingInviteInfo ? "در حال بررسی نوع دعوت…" : state.incomingInviteInfo.variant.startsWith("friendly") ? "دعوت دوستانه: 0 XP / 0 Score / 0 Coin؛ باخت: -1 Heart" : "دعوت Quick اصلی؛ پاداش رقابتی عادی") : "انتخاب کارت و حرکت اول نهایی است و قابل تغییر نیست."}</p></div>
+        <div><strong>${invite ? "یک بازیکن منتظر توست" : "یک نبرد، یک کارت، یک ویژگی"}</strong><p>${invite ? (!state.incomingInviteInfo ? "در حال بررسی نوع دعوت…" : state.incomingInviteInfo.variant.startsWith("friendly") ? "دعوت کوییک با امکان استفاده از کارت سفارشی" : "دعوت Quick اصلی؛ پاداش رقابتی عادی") : "انتخاب کارت و حرکت اول نهایی است و قابل تغییر نیست."}</p></div>
       </div>
       ${invite ? `
         <button class="primary-button" data-action="accept-invite" ${state.loading || !state.incomingInviteInfo ? "disabled" : ""}>پذیرش دعوت</button>
@@ -1195,7 +1195,6 @@ function quickResultTemplate(): string {
       <div class="reward-panel glass-panel"><div><small>امتیاز Quick</small><strong>${mine?.scored_stats ? "جمع دو ویژگی" : mine ? labels[mine.selected_stat].short : "—"}</strong></div><div class="reward-list"><span><small>YOU</small><strong>${mine?.final_value ?? "—"}</strong></span><span><small>RIVAL</small><strong>${opponent?.final_value ?? "—"}</strong></span></div></div>
       ${rewardTiles(earned)}
       ${playerProgress(state.resultProfile)}
-      ${quick?.variant?.startsWith("friendly") ? `<p>0 XP / 0 Score / 0 Coin · ${earned?.hearts_lost ? "-1 Heart" : "بدون کسر قلب"}</p>` : ""}
       ${calculation}
       <button class="primary-button" data-action="enter-quick">Quick دوباره</button>
       <button class="secondary-button" data-action="home">بازگشت به پایگاه</button>
@@ -2177,8 +2176,7 @@ ui.addEventListener("click", (event) => {
   if (action === "preview-fusion") void previewFusion();
   if (action === "cancel-fusion") { state.fusion.preview = undefined; render(); }
   if (action === "execute-fusion") void executeFusion();
-  if (action === "quick-friendly") { friendlySelected=true; render(); }
-  if (action === "quick-competitive") { friendlySelected=false; render(); }
+  if (action === "quick-friendly") { friendlySelected=!friendlySelected; render(); }
   if (action === "enter-quick") { api.customSettings().then(value=>{customSettings=value;render();}).catch(()=>{customSettings={quick_friendly_enabled:false};}); friendlySelected=false; stopQuickPolling(); state.quick = undefined; state.incomingInvite = undefined; state.screen = "quickMenu"; render(); }
   if (action === "enter-three") void openThreeMenu();
   if (action === "three-random") void beginThree("random");

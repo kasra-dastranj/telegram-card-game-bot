@@ -631,7 +631,7 @@ def custom_settings():
         flags=settings_in(conn)
         contact=conn.execute("SELECT value_json FROM foundation_settings WHERE key='custom_admin_contact'").fetchone()
         orders=conn.execute("SELECT value_json FROM foundation_settings WHERE key='custom_card_orders_enabled'").fetchone()
-        return jsonify(custom_cards_enabled=flags['custom_cards_enabled'],quick_friendly_enabled=flags['quick_friendly_enabled'] and enabled_in(conn),easy_custom_cards_enabled=flags['easy_custom_cards_enabled'],order_contact=json.loads(contact[0]) if orders and json.loads(orders[0]) and contact else None)
+        return jsonify(custom_cards_enabled=flags['custom_cards_enabled'],quick_friendly_enabled=flags['custom_cards_enabled'] and flags['quick_friendly_enabled'] and enabled_in(conn),easy_custom_cards_enabled=flags['easy_custom_cards_enabled'],order_contact=json.loads(contact[0]) if orders and json.loads(orders[0]) and contact else None)
 
 
 @app.route('/api/v1/custom/cards/<card_id>/image')

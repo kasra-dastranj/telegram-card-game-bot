@@ -124,6 +124,9 @@ class GameModeHandlersMixin:
         query = update.callback_query
         await query.answer()
         mode = query.data.removeprefix("gm_mode_")
+        custom = mode == "quick_custom"
+        if custom:
+            mode = "quick"
         from bot.navigation import menu_context
         try:
             menu_context(self, query)
@@ -160,10 +163,17 @@ class GameModeHandlersMixin:
         from systems.shared_foundation import settings_in
         import sqlite3
         with sqlite3.connect(self.db.db_path) as flags_conn:flags=settings_in(flags_conn)
-        if mode=="quick" and enabled(self.db) and flags["quick_friendly_enabled"]:
-            keyboard.insert(1,[InlineKeyboardButton("🤝 دوستانه",callback_data="gm_variant_quick_friendly")])
+        text = "⚡ Quick Mode\nنوع بازی رو انتخاب کن:" if mode == "quick" else "🃏 Deck Mode\n\nنوع بازی را انتخاب کن:"
+        if mode == "quick" and enabled(self.db) and flags["quick_friendly_enabled"] and flags["custom_cards_enabled"]:
+            if custom:
+                keyboard[0][0] = InlineKeyboardButton("🎯 اصلی / Normal", callback_data="gm_variant_quick_friendly")
+                keyboard[1][0] = InlineKeyboardButton("🎲 Random", callback_data="gm_variant_quick_friendly_random")
+            state = "روشن ✅" if custom else "خاموش ⛔"
+            keyboard.append([InlineKeyboardButton("کارت‌های شخصی‌سازی‌شده: " + state,
+                callback_data="gm_mode_quick" if custom else "gm_mode_quick_custom")])
+            text += "\n\nکارت شخصی‌سازی‌شده فقط برای مأموریت‌هایی حساب می‌شه که اجازه‌ش رو می‌دن."
         await query.edit_message_text(
-            "⚡ Quick Mode\nنوع بازی رو انتخاب کن:" if mode == "quick" else "🃏 Deck Mode\n\nنوع بازی را انتخاب کن:",
+            text,
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
@@ -198,8 +208,8 @@ class GameModeHandlersMixin:
                 **({'target_id': invitation['target']} if invitation else {})
             )
             mode_title = "Quick" if mode == "quick" else "Deck"
-            variant_title = "دوستانه (بدون پاداش؛ باخت یک قلب)" if variant.startswith("friendly") else "Normal" if variant == "normal" else "Random"
-            if mode == "quick" and variant in ("normal", "random"):
+            variant_title = ("Random" if variant.endswith("random") else "Normal") + (" · با کارت سفارشی" if variant.startswith("friendly") else "")
+            if mode == "quick":
                 text = (
                     f"⚔️ کی حاضره نبرد {bidi_isolate(f'Quick-{variant_title}')} با {bidi_isolate(query.from_user.first_name)} رو بپذیره\n"
                     f"⏳ مهلت پذیرش: {self._mode_option(request['request_id'],request['mode'],'invite_group_seconds')} ثانیه"
@@ -279,7 +289,8 @@ class GameModeHandlersMixin:
         from systems.shared_foundation import settings_in
         import sqlite3
         with sqlite3.connect(self.db.db_path) as flags_conn:
-            friendly_enabled = enabled(self.db) and settings_in(flags_conn)['quick_friendly_enabled']
+            flags = settings_in(flags_conn)
+            friendly_enabled = enabled(self.db) and flags['quick_friendly_enabled'] and flags['custom_cards_enabled']
         if not parts or parts in (["game"], ["بازی"]):
             options = [
                 ("quick", "normal"),
@@ -333,7 +344,7 @@ class GameModeHandlersMixin:
             except mode_settings.ModeUnavailableError:
                 continue
             mode_title = "Quick" if mode == "quick" else "Deck"
-            variant_title = "دوستانه (بدون پاداش؛ باخت یک قلب)" if variant.startswith("friendly") else "Normal" if variant == "normal" else "Random"
+            variant_title = ("Random" if variant.endswith("random") else "Normal") + (" · با کارت سفارشی" if variant.startswith("friendly") else "")
             emoji = "⚡" if mode == "quick" else "🃏"
             text = (
                 f"{emoji} دعوت {mode_title} / {variant_title}\n\n"
@@ -473,8 +484,9 @@ class GameModeHandlersMixin:
         username = context.bot.username or "TelBattleBot"
         deep_link = f"https://t.me/{username}?start=gm_{request['invite_token']}"
         share_url = f"https://t.me/share/url?url={quote(deep_link, safe='')}&text={quote('بیا با هم TelBattle بازی کنیم!', safe='')}"
+        invite_type = "کارت‌های شخصی‌سازی‌شده مجازند.\n" if variant.startswith('friendly') else ""
         await query.edit_message_text(
-            "🔗 لینک دعوت آماده شد.\n\n"
+            "🔗 لینک دعوت آماده شد.\n\n" + invite_type +
             f"این لینک یک‌بارمصرف است و فقط {mode_settings.duration(self._mode_option(request['request_id'],mode,'invite_private_seconds'))} اعتبار دارد.",
             reply_markup=InlineKeyboardMarkup(
                 [
@@ -517,7 +529,8 @@ class GameModeHandlersMixin:
                 reason, reason if reason.startswith("برای ورود") else "❌ این دعوت معتبر نیست.")
             await update.effective_message.reply_text(message)
             return True
-        await message.reply_text("✅ دعوت رو قبول کردی؛ بریم بازی!")
+        notice = " کارت‌های شخصی‌سازی‌شده مجازند." if request['variant'].startswith('friendly') else ""
+        await message.reply_text("✅ دعوت رو قبول کردی؛ بریم بازی!" + notice)
         await self._edit_request_panel(context, request, "✅ دعوت پذیرفته شد؛ بازی شروع شد.")
         await self._launch_mode_match(context, request)
         return True
@@ -957,7 +970,7 @@ class GameModeHandlersMixin:
             else:
                 lines.append("🤝 مساوی شد!")
             if report.get("variant") == "friendly":
-                lines.append("🤝 دوستانه · بدون XP، Score و Coin")
+                lines.append("🎨 کارت‌های شخصی‌سازی‌شده مجاز بودند.")
             if report.get("forfeit"):
                 missing = "، ".join(bidi_isolate(names[str(uid)]) for uid in report.get("loser_ids", []))
                 lines.append(f"⏳ {missing}: انتخاب به‌موقع ثبت نشد." if missing else "⏳ نتیجه با پایان مهلت انتخاب مشخص شد.")
@@ -997,7 +1010,7 @@ class GameModeHandlersMixin:
                     if changes:
                         lines.append("اثرها · " + " · ".join(changes))
                 if reward:
-                    parts = [f"{reward['xp']:+d} XP", f"{reward['score']:+d} Score"] if report.get("variant") != "friendly" else []
+                    parts = [f"{reward['xp']:+d} XP", f"{reward['score']:+d} Score"]
                     if reward.get("coins"):
                         parts.append(f"{reward['coins']:+d} Coin")
                     if reward.get("hearts_lost"):

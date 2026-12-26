@@ -310,7 +310,7 @@ async def again(bot, update, context):
         from systems.rematches import create
         request, fresh = create(bot.modes, kind, key, query.from_user.id, update.effective_chat.id)
     except ValueError as error:
-        message = {'friendly_disabled': 'حالت دوستانه فعلاً غیرفعال است؛ از «بتل مبارزه» حالت دیگری انتخاب کن.',
+        message = {'friendly_disabled': 'ورود کارت سفارشی به کوییک فعلاً غیرفعال است؛ از «بتل مبارزه» حالت دیگری انتخاب کن.',
                    'easy_custom_disabled': 'ورود کارت سفارشی فعلاً غیرفعال است؛ از «بتل مبارزه» یک ایزی بدون کارت سفارشی بساز.'}.get(str(error), str(error))
         await query.answer(message, show_alert=True)
         return

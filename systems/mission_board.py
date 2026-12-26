@@ -25,6 +25,7 @@ def goal_text(conn,goal):
             row=conn.execute('SELECT name FROM cards WHERE card_id=?',(value,)).fetchone() if key in ('card_id','opponent_card_id') else None
             names.append(row[0] if row else VALUES.get(value,str(value)))
         parts.append(('شکست/بازی مقابل: ' if key=='opponent_card_id' else 'کارت: ' if key=='card_id' else '')+'، '.join(names)+('…' if len(values)>6 else ''))
+    if goal.get('allow_custom'):parts.append('کارت سفارشی مجاز است')
     if goal['count']!='total':parts.append({'streak':'پشت‌سرهم','opponents':'حریف متفاوت','characters':'شخصیت حریف متفاوت'}[goal['count']])
     return ' · '.join(parts)
 

@@ -157,3 +157,16 @@ def test_reward_and_event_extensions_do_not_need_new_engine(game):
         emit(game,'join',{},'test_clan_join')
         assert o.ObjectiveService(game).claim(1,'test',1,NOW)['rewards'][0]['kind']=='test_gold_claim'
     finally:o.EVENTS.remove('test_clan_join');del o.REWARDS['test_gold_claim']
+
+
+def test_custom_card_progress_requires_explicit_permission(game):
+    for allow in (False, True):
+        data = definition()
+        data['id'] = 'custom' if allow else 'official'
+        data['goals'][0]['allow_custom'] = allow
+        publish(game, data)
+    emit(game, 'first', {'variant': 'friendly', 'origin': 'official', 'result': 'win'})
+    emit(game, 'second', {'variant': 'friendly', 'origin': 'custom', 'result': 'win'})
+    service = o.ObjectiveService(game)
+    assert service.status(1, 'official', 1, NOW)['progress'] == [1]
+    assert service.status(1, 'custom', 1, NOW)['completed']

@@ -78,7 +78,7 @@ class ProgressionMissions:
                 traits=payload.get('traits',[])
                 if trait_key(filters['trait']) not in {trait_key(trait) for trait in traits}:continue
             kind=mission['type'];eligible=False
-            if event_type=='match' and payload.get('qualified'):
+            if event_type=='match' and payload.get('qualified') and payload.get('origin')!='custom':
                 eligible=(kind=='quick_games' and mode in ('quick','legacy_pvp') or kind=='deck_games' and mode in ('deck','three_round') or kind=='competitive_wins' and payload.get('result')=='win' or kind in ('character_games','trait_games') or kind=='easy_games' and mode=='easy')
                 if kind=='period_score':progress+=score
             elif kind=='daily_claims':eligible=event_type=='daily_claim'

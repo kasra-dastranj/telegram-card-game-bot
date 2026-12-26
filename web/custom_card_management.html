@@ -27,7 +27,7 @@
 <div class="row submit-actions"><button id="submit" type="submit" form="cardForm" class="primary">ساخت و تحویل کارت</button><button id="deliverExisting" hidden>تحویل همین کارت به گیرنده‌های انتخاب‌شده</button></div><p class="muted">قبل از ثبت، اطلاعات و گیرنده را بررسی کن. بعد از تحویل تازه، پیام تبریک و مشخصات کارت در پیوی ربات برای گیرنده در صف ارسال قرار می‌گیرد. این صفحه پرداختی انجام نمی‌دهد و از موجودی بازی چیزی کم نمی‌کند.</p>
 <section id="management" hidden><hr><h3>گیرنده‌های این کارت</h3><div id="currentRecipients"></div><p class="muted">گیرنده‌های اخیر نمایش داده می‌شوند؛ لغو دسترسی یک نفر روی بقیه اثر ندارد.</p><details><summary>وضعیت کارت و تصویر</summary><p id="cardStatus"></p><div class="row"><button id="activate">فعال‌کردن پس از بازبینی</button><button id="suspend">تعلیق کارت</button><button id="removeImage" class="danger">حذف دسترسی تصویر و تعلیق</button></div></details></section>
 </section></div>
-<details class="panel"><summary>دسترسی کارت‌های سفارشی در بازی</summary><p class="muted">این تنظیم‌ها سراسری‌اند. تحویل کارت به‌تنهایی حالت‌های بازی را روشن نمی‌کند.</p><label><input id="customEnabled" type="checkbox"> استفاده از کارت‌های سفارشی فعال باشد</label><label><input id="friendlyEnabled" type="checkbox"> Quick دوستانه فعال باشد</label><label><input id="easyEnabled" type="checkbox"> امکان ورود کارت سفارشی به Easy فعال باشد</label><button id="saveSettings">ذخیرهٔ دسترسی‌ها</button></details>
+<details class="panel"><summary>دسترسی کارت‌های سفارشی در بازی</summary><p class="muted">این تنظیم‌ها سراسری‌اند. تحویل کارت به‌تنهایی حالت‌های بازی را روشن نمی‌کند.</p><label><input id="customEnabled" type="checkbox"> استفاده از کارت‌های سفارشی فعال باشد</label><label><input id="friendlyEnabled" type="checkbox"> ورود کارت سفارشی به کوییک فعال باشد</label><label><input id="easyEnabled" type="checkbox"> امکان ورود کارت سفارشی به Easy فعال باشد</label><button id="saveSettings">ذخیرهٔ دسترسی‌ها</button></details>
 </div><script>
 'use strict';
 const $=id=>document.getElementById(id),prefix=location.pathname.replace(/\/custom-cards\/?$/,'');
@@ -99,7 +99,7 @@ function renderSettings(){
  const lines=['کارت فعال و تحویل‌داده‌شده در «کارت‌های من ← شخصی‌سازی‌شده» نمایش داده می‌شود.'];
  if(!settings.progression_v2_enabled)lines.push('پیش‌نیاز نسخهٔ جدید اقتصاد هنوز فعال نیست؛ تنظیم‌های این صفحه به‌تنهایی بازی با کارت سفارشی را فعال نمی‌کنند.');
  lines.push('استفاده از کارت سفارشی: '+(settings.custom_cards_enabled?'روشن':'خاموش'));
- lines.push('Quick دوستانه: '+(settings.custom_cards_enabled&&settings.quick_friendly_enabled&&settings.progression_v2_enabled?'آماده':'غیرفعال'));
+ lines.push('کوییک با کارت سفارشی: '+(settings.custom_cards_enabled&&settings.quick_friendly_enabled&&settings.progression_v2_enabled?'آماده':'غیرفعال'));
  lines.push('Easy با انتخاب «بله»: '+(settings.custom_cards_enabled&&settings.easy_custom_cards_enabled&&settings.progression_v2_enabled?'آماده':'غیرفعال'));
  lines.push('دسترسی حالت‌های بازی را از بخش «دسترسی کارت‌های سفارشی در بازی» پایین صفحه تنظیم کن.');
  $('accessNotice').textContent=lines.join(' · ');

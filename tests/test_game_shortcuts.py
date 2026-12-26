@@ -11,6 +11,8 @@ from bot.game_shortcuts import parse,handle,Query
 
 
 @pytest.mark.parametrize('text,expected',[
+    ('کوییک رندوم سفارشی',{'mode':'quick','variant':'friendly_random','route':''}),
+    ('کوییک اصلی سفارشی',{'mode':'quick','variant':'friendly','route':''}),
     ('کوییک نرمال',{'mode':'quick','variant':'normal','route':''}),
     (' بتل کوییک دوستانه رندوم ',{'mode':'quick','variant':'friendly_random','route':''}),
     ('ایزی ۳ سفارشی',{'mode':'easy','rounds':3,'custom':True}),
@@ -91,7 +93,7 @@ def test_private_variant_inline_and_no_bare_easy(game):
 
 def test_friendly_random_source_parser_does_not_drop_random(game):
     bot,ctx,_=game
-    with sqlite3.connect(bot.db.db_path) as c:c.execute("UPDATE foundation_settings SET value_json='true' WHERE key='quick_friendly_enabled'")
+    with sqlite3.connect(bot.db.db_path) as c:c.execute("UPDATE foundation_settings SET value_json='true' WHERE key IN ('quick_friendly_enabled','custom_cards_enabled')")
     update,panel=event(game,'کوییک دوستانه رندوم لینک',False)
     asyncio.run(handle(bot,update,ctx))
     assert requests(bot.db)[0]['variant']=='friendly_random'

@@ -665,7 +665,7 @@ def test_quick_details_keep_changed_arena_duplicate_stat_and_friendly_cost_priva
     assert 'غیرفعال:' not in text and 'دو بار' not in text
     assert '78 + 78 = 156' in text
     assert '👁 مشاهده کارت حریف' in text and 'reveal_opponent' not in text
-    assert 'دوستانه · بدون XP، Score و Coin' in text and '-1 ❤️' in text
+    assert 'کارت‌های شخصی‌سازی‌شده مجاز بودند' in text and '-1 ❤️' in text
 
 
 def test_quick_details_are_not_sent_to_a_nonparticipant():

@@ -100,7 +100,7 @@ def test_competitive_and_random_exclude_custom(custom,mode):
 
 
 @pytest.mark.parametrize('outcome,loss',[('win',0),('tie',0),('loss',1)])
-def test_friendly_same_engine_frozen_revoke_restart_reward_zero(custom,outcome,loss):
+def test_friendly_same_engine_frozen_revoke_restart_regular_rewards(custom,outcome,loss):
     db,api,_=custom;_,card=activate(custom);enable_v2(custom)
     request=api.modes.create_invite(1,'quick','friendly')
     key=request['request_id'];assert api.modes.accept_request(key,2)[0]
@@ -115,12 +115,13 @@ def test_friendly_same_engine_frozen_revoke_restart_reward_zero(custom,outcome,l
         award={1:{'result':outcome,'card_id':card,'opponent_card_id':'official','opponent_id':2}}
         paid=MatchRewardsSystem.award(conn,key,'quick',award)
     with sqlite3.connect(db.db_path) as conn:again=MatchRewardsSystem.award(conn,key,'quick',award)
-    assert paid['1']['xp']==paid['1']['score']==paid['1']['tp_delta']==0
+    assert paid['1']['xp']=={'win':10,'loss':1,'tie':3}[outcome]
+    assert paid['1']['score']==int(outcome=='win') and paid['1']['tp_delta']==0
     assert paid['1']['hearts_lost']==again['1']['hearts_lost']==loss
-    assert db.get_fight_stats(1)['total_fights']==0
+    assert db.get_fight_stats(1)['total_fights']==1
     assert match_card(db,key,1,card).name=='Same name'
     with sqlite3.connect(db.db_path) as conn:
-        assert conn.execute('SELECT fight_type FROM fight_history WHERE user_id=1').fetchone()[0]=='quick_friendly'
+        assert conn.execute('SELECT fight_type FROM fight_history WHERE user_id=1').fetchone()[0]=='quick'
 
 
 def test_revocation_before_second_card_blocks_start(custom):
@@ -149,7 +150,8 @@ def test_friendly_full_quick_engine_ability_stock_retry(custom,monkeypatch,first
     api.modes.select_quick_stat(key,1,'iq')
     _,report=api.modes.select_quick_stat(key,2,'power')
     assert report['variant']=='friendly'
-    assert all(r['xp']==r['score']==r['tp_delta']==0 for r in report['rewards'].values())
+    assert all(r['xp'] in (1,3,10) and r['tp_delta']==0 for r in report['rewards'].values())
+    assert sum(r['score'] for r in report['rewards'].values())==int(not report['is_tie'])
     assert api.modes.resolve_quick(key)==report
     with sqlite3.connect(db.db_path) as conn:
         assert conn.execute("SELECT quantity FROM player_ability_inventory WHERE user_id=1 AND ability_key='reveal_opponent'").fetchone()[0]==0
@@ -392,7 +394,7 @@ def test_friendly_forfeit_after_start_heart_once_and_queue_separation(custom):
     hearts=db.get_or_create_player(3).hearts
     report=api.modes.forfeit_quick(key,[3])
     assert report['rewards']['3']['hearts_lost']==1
-    assert report['rewards']['3']['xp']==0
+    assert report['rewards']['3']['xp']==1 and report['rewards']['2']['score']==1
     assert api.modes.forfeit_quick(key,[3])==report
     assert db.get_or_create_player(3).hearts==hearts-1
 
@@ -417,7 +419,7 @@ def test_custom_economy_and_official_missions_cannot_be_spoofed_by_name(custom):
         awards={user:{'result':'win' if user==1 else 'loss','card_id':card if user==1 else 'official','easy_final':{'scores':scores,'participants':list(range(1,6))}} for user in range(1,6)}
         MatchRewardsSystem.award(conn,key,'easy',awards)
         base={'mission_id':'test','title':'Test','description':'Test','start':None,'end':None,'status':'active','type':'easy_games','target':1,'filters':{},'eligibility':{},'xp_reward':0,'coin_reward':0,'repeat_policy':'once'}
-        assert ProgressionMissions.progress_in(conn,1,base,config)['current_progress']==1
+        assert ProgressionMissions.progress_in(conn,1,base,config)['current_progress']==0
         assert ProgressionMissions.progress_in(conn,1,{**base,'type':'character_games','filters':{'card_id':'official'}},config)['current_progress']==0
         assert ProgressionMissions.progress_in(conn,1,{**base,'eligibility':{'official_card_id':card}},config)['visible'] is False
 
@@ -435,3 +437,30 @@ def test_restart_does_not_generate_official_forms_for_private_card(custom, rarit
         assert conn.execute('SELECT COUNT(*) FROM card_variants WHERE card_id=?', (card,)).fetchone()[0] == 0
         assert '\n'.join(conn.iterdump()) == before
     assert db.get_card_by_id_for_player(card, 1).rarity.value == rarity
+
+
+def test_custom_quick_menu_toggles_both_choices_and_random_uses_owned_cards(custom, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from bot.handlers.game_modes import GameModeHandlersMixin
+    db, api, _ = custom
+    _, card = activate(custom)
+    enable_v2(custom)
+    handler = GameModeHandlersMixin()
+    handler.db, handler.modes = db, api.modes
+    query = SimpleNamespace(data='gm_mode_quick', from_user=SimpleNamespace(id=1),
+                            message=SimpleNamespace(chat=SimpleNamespace(type='private')),
+                            answer=AsyncMock(), edit_message_text=AsyncMock())
+    for variants in [('normal', 'random'), ('friendly', 'friendly_random'), ('normal', 'random')]:
+        asyncio.run(handler.game_mode_select_handler(SimpleNamespace(callback_query=query), SimpleNamespace()))
+        rows = query.edit_message_text.await_args.kwargs['reply_markup'].inline_keyboard
+        assert [row[0].callback_data for row in rows[:2]] == ['gm_variant_quick_' + v for v in variants]
+        assert len(rows) == 3 and 'مأموریت' in query.edit_message_text.await_args.args[0]
+        query.data = rows[2][0].callback_data
+    monkeypatch.setattr('systems.game_mode_system.random.choice', lambda choices: choices[-1])
+    key = api.modes.create_invite(1, 'quick', 'friendly_random')['request_id']
+    assert api.modes.accept_request(key, 2)[0]
+    state = api.modes.start_quick_match(key)
+    assert state['cards']['1'] == card
+    assert state['phase'] == 'ability_selection'
