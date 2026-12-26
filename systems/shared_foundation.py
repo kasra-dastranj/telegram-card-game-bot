@@ -47,7 +47,7 @@ class MatchContext:
         for value in (self.friendly_loss_hearts, self.competitive_loss_hearts):
             if type(value) is not int or value < 0:
                 raise ValueError("invalid_heart_policy")
-        if type(self.easy_min_qualified_players) is not int or self.easy_min_qualified_players < 5:
+        if type(self.easy_min_qualified_players) is not int or self.easy_min_qualified_players < 3:
             raise ValueError("invalid_easy_threshold")
 
     def to_json(self):

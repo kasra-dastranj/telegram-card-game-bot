@@ -267,7 +267,7 @@ def test_match_matrix_restart_retry_snapshot(game,mode,values,outcome):
 
 
 @pytest.mark.parametrize('rounds,xps,score',[(3,[10,5,3],1),(5,[15,10,8],2),(10,[20,15,13],3),(1,[0,0,0],0)])
-@pytest.mark.parametrize('count',[4,5])
+@pytest.mark.parametrize('count',[2,3,5])
 def test_easy_threshold_shared_rank_partial_attendance(game,rounds,xps,score,count):
     from systems.game_mode_system import GameModeSystem
     GameModeSystem(game)
@@ -279,10 +279,11 @@ def test_easy_threshold_shared_rank_partial_attendance(game,rounds,xps,score,cou
         conn.execute('INSERT INTO game_match_states VALUES(?,?,?)',('easytest',json.dumps(state),datetime.now(timezone.utc).isoformat()))
         awards={user:{'result':'win' if user<=2 else 'loss','card_id':'deadpool','easy_final':{'scores':scores,'participants':list(range(1,count+1))}} for user in range(1,count+1)}
         result=MatchRewardsSystem.award(conn,'easytest','easy',awards)
-    assert result['1']['xp']==(xps[0] if count>=5 else 0)
+    assert result['1']['xp']==(xps[0] if count>=3 else 0)
     assert result['2']['xp']==result['1']['xp']
-    assert result['3']['xp']==(xps[2] if count>=5 else 0)
-    assert result['1']['score']==(score if count>=5 else 0)
+    if count >= 3:
+        assert result['3']['xp'] == xps[2]
+    assert result['1']['score']==(score if count>=3 else 0)
     assert rows(game,'SELECT DISTINCT hearts FROM players')==[(8,)]
 
 

@@ -92,7 +92,7 @@ def test_practice_and_invalid_match_contract_and_risk_remain_separate():
     {'mode': 'unknown'}, {'mode': 'deck', 'variant': 'friendly'},
     {'mode': 'quick', 'variant': 'normal'}, {'mode': 'quick', 'allow_custom_cards': True},
     {'mode': 'easy', 'allow_custom_cards': 'true'}, {'mode': 'quick', 'friendly_loss_hearts': True},
-    {'mode': 'easy', 'easy_min_qualified_players': 4}, {'mode': 'quick', 'policy_version': 'client_policy'},
+    {'mode': 'easy', 'easy_min_qualified_players': 2}, {'mode': 'quick', 'policy_version': 'client_policy'},
 ])
 def test_untrusted_or_ambiguous_context_rejected(kwargs):
     with pytest.raises(ValueError):

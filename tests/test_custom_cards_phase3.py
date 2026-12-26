@@ -196,7 +196,7 @@ def test_private_image_admin_and_recipient_access_only(custom,monkeypatch):
 
 
 @pytest.mark.parametrize('rounds,xp,score',[(3,10,1),(5,15,2),(10,20,3)])
-@pytest.mark.parametrize('count',[4,5])
+@pytest.mark.parametrize('count',[2,3,5])
 def test_custom_easy_normal_rewards_locked_context(custom,rounds,xp,score,count):
     db,api,_=custom;_,card=activate(custom);enable_v2(custom,easy=True)
     request=api.modes.create_easy_lobby(1,-123,rounds,allow_custom_cards=True);key=request['request_id']
@@ -207,8 +207,8 @@ def test_custom_easy_normal_rewards_locked_context(custom,rounds,xp,score,count)
         assert context_in(conn,key,'easy').allow_custom_cards
         awards={user:{'result':'win' if user==1 else 'loss','card_id':card if user==1 else 'official','easy_final':{'scores':state['scores'],'participants':list(range(1,count+1))}} for user in range(1,count+1)}
         paid=MatchRewardsSystem.award(conn,key,'easy',awards)
-    assert paid['1']['xp']==(xp if count==5 else 0)
-    assert paid['1']['score']==(score if count==5 else 0)
+    assert paid['1']['xp']==(xp if count>=3 else 0)
+    assert paid['1']['score']==(score if count>=3 else 0)
     assert all(value['hearts_lost']==0 for value in paid.values())
 
 
