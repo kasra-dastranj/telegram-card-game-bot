@@ -117,6 +117,8 @@ def test_disabled_mode_blocks_new_games_but_keeps_existing_invites_and_queue(gam
 
 def test_easy_lobby_rounds_deadline_and_deck_handoff_are_frozen(game):
     db,modes,_=game;old=modes.create_easy_lobby(1,-100,3)
+    db.add_card(Card('delta','delta',CardRarity.NORMAL,5,6,7,8,[]))
+    for uid in (3,4):db.add_card_to_player(uid,'delta')
     deck=modes.create_invite(3,'deck','random')
     body=settings.read(db);body['modes']['easy'].update(rounds=[5],lobby_seconds=240,choice_seconds=75)
     body['modes']['deck'].update(selection_seconds=90,turn_seconds=80)

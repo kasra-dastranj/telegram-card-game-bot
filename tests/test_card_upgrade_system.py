@@ -137,6 +137,11 @@ def test_upgrade_rejects_while_a_match_is_active(upgrade_db):
 def test_accepted_deck_request_uses_actual_fight_to_lock_collection(upgrade_db):
     database, _ = upgrade_db
     modes = GameModeSystem(database)
+    from systems.deck_system import DeckSystem
+    cards = [card.card_id for card in database.get_all_cards()[:4]]
+    for uid in (501,502):
+        for cid in cards:database.add_card_to_player(uid,cid)
+        assert DeckSystem(database).create_deck(uid,cards)[0]
     request = modes.create_invite(501, "deck", "normal")
     accepted, _, _ = modes.accept_request(request["request_id"], 502)
     assert accepted

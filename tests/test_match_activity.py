@@ -21,13 +21,16 @@ from systems.risk_mode_system import RiskModeSystem, RiskTable, RiskAction
 @pytest.fixture
 def games(tmp_path):
     db = DatabaseManager(str(tmp_path / 'admission.db'))
-    for cid in ('alpha', 'beta', 'gamma'):
+    for cid in ('alpha', 'beta', 'gamma', 'delta'):
         db.add_card(Card(card_id=cid, name=cid, rarity=CardRarity.NORMAL,
                          power=60, speed=40, iq=50, popularity=30, abilities=[]))
     for uid in range(1, 7):
         db.get_or_create_player(uid, first_name=str(uid))
-        for cid in ('alpha', 'beta', 'gamma'):
+        for cid in ('alpha', 'beta', 'gamma', 'delta'):
             db.add_card_to_player(uid, cid)
+        if uid in (1, 2):
+            from systems.deck_system import DeckSystem
+            assert DeckSystem(db).create_deck(uid,['alpha','beta','gamma','delta'])[0]
     modes = GameModeSystem(db)
     modes.mode_access.set_min_level('risk', 1)
     with sqlite3.connect(db.db_path) as conn:

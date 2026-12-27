@@ -105,7 +105,10 @@ def test_invalid_program_atomic_and_stale_editor(scene,bad):
 
 
 def test_deck_new_preview_old_invite_snapshot_and_handoff(scene):
-    db,modes,_=scene;request=modes.create_invite(1,'deck','random');key=request['request_id']
+    db,modes,_=scene
+    db.add_card(Card('d','d',CardRarity.NORMAL,5,5,5,5,[]))
+    for uid in (1,2):db.add_card_to_player(uid,'d')
+    request=modes.create_invite(1,'deck','random');key=request['request_id']
     old=deck_scoring.read(db,key);assert old==deck_scoring.defaults()
     data=mode_settings.read(db);data['deck_scoring'].update(round_win=9,trait=4,normal=0)
     mode_settings.save(db,'admin',data)

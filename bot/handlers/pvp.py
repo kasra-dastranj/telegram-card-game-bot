@@ -1626,8 +1626,12 @@ class PvPHandlersMixin:
             await self._send_group_deck_selection(context, fight_id)
         else:
             context.bot_data.pop(f"pvp_{fight_id}_deck_expected_user", None)
-            await self._send_deck_selection(context, fight_id, challenger_id)
-            await self._send_deck_selection(context, fight_id, opponent_id)
+            first = await self._send_deck_selection(context, fight_id, challenger_id)
+            second = await self._send_deck_selection(context, fight_id, opponent_id)
+            if first is False or second is False:
+                fight = self.db.get_fight_by_id(fight_id)
+                return await self._fail_deck_start(context, fight, 'picker_delivery_failed',
+                                                   'منوی انتخاب دک به هر دو بازیکن نرسید.')
 
     async def _send_group_deck_selection(self, context, fight_id):
         from bot.navigation import private_link
@@ -1689,9 +1693,11 @@ class PvPHandlersMixin:
         )]]
         ch_status = "انتخاب شد" if ch_selected else "در انتظار"
         op_status = "انتخاب شد" if op_selected else "در انتظار"
+        from systems import mode_settings
+        duration = mode_settings.duration(mode_settings.value_for(self.db,'fight:'+fight_id,'deck','selection_seconds'))
         text = (
             f"🗂️ انتخاب دک\n"
-            f"⏳ مهلت انتخاب: ۱ دقیقه\n\n"
+            f"⏳ مهلت انتخاب: {duration}\n\n"
             f"نوبت: {color} {expected_name}\n\n"
             f"🔵 {ch_name} — {ch_status}\n"
             f"🔴 {op_name} — {op_status}"
@@ -1750,6 +1756,7 @@ class PvPHandlersMixin:
                 context.bot_data[f"deck_selection_panel_{fight_id}_{user_id}"] = message_id
         except Exception as e:
             logger.error(f"Failed to send deck selection to {user_id}: {e}")
+            return False
 
     async def _record_pvp_deck_selection(
         self, context, fight_id: str, user_id: int, deck_id: str
@@ -1875,7 +1882,9 @@ class PvPHandlersMixin:
 
             # شروع نبرد
             fight = self.db.get_fight_by_id(fight_id)
-            await self._init_3round_battle(context, fight_id, fight)
+            started = await self._init_3round_battle(context, fight_id, fight)
+            if started is False:
+                return False, "بازی لغو شد؛ دوباره /fight بزن.", False
             return True, "هر دو دک انتخاب شدند", True
 
         if inline_selection:
@@ -1914,6 +1923,6 @@ class PvPHandlersMixin:
             return
 
         try:
-            await query.edit_message_text("✅ دک انتخاب شد.\n\n⏳ منتظر حریف...")
+            await query.edit_message_text("✅ بازی شروع شد." if started else "✅ دک انتخاب شد.\n\n⏳ منتظر حریف...")
         except Exception:
             pass

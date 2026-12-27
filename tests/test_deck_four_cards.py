@@ -210,6 +210,19 @@ def test_final_timeout_is_once_only_and_both_absent_cancel_without_rewards(match
         assert bot.db.get_fight_by_id(key) is None
 
 
+def test_timeout_cannot_forfeit_a_choice_already_saved_before_panel_update(match):
+    bot, context, key, _ = match
+    panel(match, 1)
+    runtime.record(bot.db, key, 1, 'c0', 1)
+    context.job = NS(data={'fight_id':key, 'round':1, 'expected_role':'challenger'})
+    bot._finalize_3round_battle = AsyncMock()
+    asyncio.run(bot.deck_turn_timeout_job(context))
+    bot._finalize_3round_battle.assert_not_awaited()
+    assert bot.db.get_fight_by_id(key)
+    pick(match, 2, 'd0', 1)
+    assert bot.db.get_battle_deck_state(key)['current_round'] == 2
+
+
 def test_final_deadline_is_shared_and_reopening_does_not_extend_it(match):
     bot,_,key,_=match
     with sqlite3.connect(bot.db.db_path) as c:

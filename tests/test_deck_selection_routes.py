@@ -1,4 +1,5 @@
 import asyncio
+import sqlite3
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -61,6 +62,86 @@ def _query(data, uid):
     return SimpleNamespace(data=data, from_user=SimpleNamespace(id=uid),
                            answer=AsyncMock(), edit_message_text=AsyncMock(),
                            edit_message_reply_markup=AsyncMock())
+
+
+@pytest.mark.parametrize('uid,variant', [(1,'normal'), (2,'normal'), (1,'random'), (2,'random')])
+def test_invalid_deck_stops_acceptance_and_sends_only_owner_guidance(deck_ui, uid, variant):
+    handler, context, decks = deck_ui
+    request = handler.modes.create_group_challenge(1, 'deck', variant, -100123)
+    key = request['request_id']
+    with sqlite3.connect(handler.db.db_path) as conn:
+        if variant == 'normal':
+            conn.execute('UPDATE player_decks SET card_id_4=NULL WHERE player_id=?', (uid,))
+        else:
+            conn.execute("DELETE FROM player_cards WHERE user_id=? AND card_id='delta'", (uid,))
+    query = _query('gm_accept_'+key, 2)
+    asyncio.run(handler.game_accept_handler(SimpleNamespace(callback_query=query), context))
+    assert handler.modes.get_request(key)['status'] == 'waiting'
+    assert not handler.db.get_user_active_fights(1)
+    query.answer.assert_awaited_once()
+    sent = context.bot.send_message.await_args.kwargs
+    assert sent['chat_id'] == uid
+    assert sent['reply_markup'].inline_keyboard[0][0].callback_data == ('deck_menu' if variant=='normal' else 'daily_claim')
+    if variant == 'random':
+        assert '3' in sent['text']
+    else:
+        with sqlite3.connect(handler.db.db_path) as conn:
+            conn.execute("UPDATE player_decks SET card_id_4='delta' WHERE player_id=?", (uid,))
+        assert handler.modes.accept_request(key, 2)[0]
+
+
+def test_random_deck_no_arena_releases_both_players(deck_ui):
+    handler, context, _ = deck_ui
+    handler._init_3round_battle = BattleHandlersMixin._init_3round_battle.__get__(handler)
+    handler._random_arena_id = Mock(return_value=None)
+    request = handler.modes.create_group_challenge(1, 'deck', 'random', -100123)
+    key = request['request_id']
+    handler.modes.update_message_reference(key, -100123, 77)
+    query = _query('gm_accept_'+key, 2)
+    asyncio.run(handler.game_accept_handler(SimpleNamespace(callback_query=query), context))
+    assert handler.modes.get_request(key)['status'] == 'cancelled'
+    assert handler.modes.get_state(key)['end_reason'] == 'arena_pool_empty'
+    assert 'زمین' in context.bot.edit_message_text.await_args.kwargs['text']
+    assert not handler.db.get_user_active_fights(1)
+    assert not handler.db.get_user_active_fights(2)
+
+
+def test_private_picker_failure_releases_both_players(deck_ui):
+    handler, context, _ = deck_ui
+    request = handler.modes.create_invite(1, 'deck', 'normal')
+    key = request['request_id']
+    accepted = handler.modes.accept_request(key, 2)[2]
+    context.bot.send_message.side_effect = [RuntimeError('offline'), SimpleNamespace(message_id=52),
+                                            SimpleNamespace(message_id=53), SimpleNamespace(message_id=54)]
+    asyncio.run(handler._launch_deck_match(context, accepted))
+    assert handler.modes.get_state(key)['end_reason'] == 'picker_delivery_failed'
+    assert not handler.db.get_user_active_fights(1)
+    assert not handler.db.get_user_active_fights(2)
+    handler._schedule_mode_job.assert_not_called()
+
+
+def test_failed_handoff_closes_request_before_fight_creation(deck_ui):
+    handler, context, _ = deck_ui
+    request = handler.modes.create_group_challenge(1, 'deck', 'random', -100123)
+    key = request['request_id']
+    handler.modes.update_message_reference(key, -100123, 77)
+    handler.db.create_fight = Mock(side_effect=ValueError('invalid_deck_handoff'))
+    query = _query('gm_accept_'+key, 2)
+    asyncio.run(handler.game_accept_handler(SimpleNamespace(callback_query=query), context))
+    assert handler.modes.get_request(key)['status'] == 'cancelled'
+    assert handler.modes.get_state(key)['end_reason'] == 'launch_failed'
+    assert handler.modes.create_invite(1, 'quick', 'normal')
+    assert handler.modes.create_invite(2, 'quick', 'normal')
+
+
+def test_queue_skips_player_who_lost_a_card_while_waiting(deck_ui):
+    handler, context, _ = deck_ui
+    assert handler.modes.matchmake_random(1, 'deck', 'random')[0] == 'waiting'
+    with sqlite3.connect(handler.db.db_path) as conn:
+        conn.execute("DELETE FROM player_cards WHERE user_id=1 AND card_id='delta'")
+    assert handler.modes.matchmake_random(2, 'deck', 'random')[0] == 'waiting'
+    status, request = handler.modes.matchmake_random(3, 'deck', 'random')
+    assert status == 'matched' and request['creator_id'] == 2
 
 
 @pytest.mark.parametrize('order', [(1, 2), (2, 1)])
@@ -209,6 +290,7 @@ def test_deck_timeout_closes_only_the_panels_for_its_route(deck_ui, source):
     context.job = SimpleNamespace(data={'fight_id': key, 'request_id': request['request_id'], 'player_ids': [1, 2]})
     asyncio.run(handler.deck_selection_timeout_job(context))
     assert handler.db.get_fight_by_id(key).status == FightStatus.CANCELLED
+    assert handler.modes.get_state(request['request_id'])['end_reason'] == 'deck_selection_timeout'
     edits = context.bot.edit_message_text.await_args_list
     if source == 'inline_private':
         assert len(edits) == 1 and edits[0].kwargs['inline_message_id'] == 'friend-invitation'

@@ -52,7 +52,8 @@ def _trigger(conn, name, table, operation, users, kind, payload, *, condition="1
     # Replace pre-group triggers once, including on an existing production database.
     prior = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",
                          ('playtest_' + name,)).fetchone()
-    if prior and 'p.group_id' not in prior[0]:
+    if prior and ('p.group_id' not in prior[0] or
+                  (name in ('stage_start', 'stage_change') and 'end_reason' not in prior[0])):
         conn.execute('DROP TRIGGER playtest_' + name)
     # Group tests capture only events attributable to that chat, even for shared players.
     group = _group_for(table, operation)
@@ -211,6 +212,7 @@ def ensure_match_triggers(conn):
         UNION SELECT opponent_id FROM game_requests WHERE request_id=NEW.request_id"""
     stage_data = """json_object('mode',json_extract(NEW.state_json,'$.mode'),
         'phase',json_extract(NEW.state_json,'$.phase'),'round',json_extract(NEW.state_json,'$.current_round'),
+        'end_reason',json_extract(NEW.state_json,'$.end_reason'),
         'participants',json_array_length(NEW.state_json,'$.players'),
         '_linked_ref','fight:'||json_extract(NEW.state_json,'$.fight_id'))"""
     _trigger(conn, "stage_start", "game_match_states", "INSERT", members, "match_stage",

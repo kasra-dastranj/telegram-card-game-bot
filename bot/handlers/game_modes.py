@@ -26,7 +26,7 @@ from telegram.error import BadRequest
 
 from bot.utils import get_victory_dialog, get_self_invite_message, handle_active_match
 from core.models import FightStatus
-from systems.deck_system import DeckSystem, DECK_SELECTION_TTL_SECONDS
+from systems.deck_system import DeckSystem, DECK_SELECTION_TTL_SECONDS, DeckAdmissionError
 from systems.shared_foundation import eligible_cards
 from systems import mode_settings
 from systems.game_mode_system import (
@@ -414,39 +414,41 @@ class GameModeHandlersMixin:
             await query.answer("ابتدا ربات را Start کن و حداقل یک کارت بگیر.", show_alert=True)
             return
 
-        player_ids = (request["creator_id"], query.from_user.id)
-        if request["mode"] == "deck":
-            if request["variant"] == "normal":
-                deck_system = DeckSystem(self.db)
-                if any(not deck_system.get_valid_decks(user_id) for user_id in player_ids):
-                    await query.answer("هر دو بازیکن باید یک دک کامل چهارکارته داشته باشند.", show_alert=True)
-                    return
-            elif any(len(self.db.get_player_cards(user_id)) < 4 for user_id in player_ids):
-                await query.answer("هر دو بازیکن برای Random Deck حداقل چهار کارت لازم دارند.", show_alert=True)
-                return
-
         inline_message_id = query.inline_message_id
         if inline_message_id:
             self.modes.update_inline_message_reference(request_id, inline_message_id)
         ok, reason, accepted = self.modes.accept_request(request_id, query.from_user.id)
         if not ok:
+            if isinstance(reason, DeckAdmissionError):
+                return await self._explain_deck_issue(context, reason, query.from_user.id, query=query)
             message = "وقت این دعوت تموم شد؛ یه دعوت تازه بگیر." if reason == "expired" else reason if reason.startswith("برای ورود") else "این دعوت قبلاً پذیرفته شده؛ یه دعوت تازه بگیر."
             await query.answer(message, show_alert=True)
             if reason == "expired":
                 await query.edit_message_text("⏳ وقت این دعوت تموم شد؛ یه دعوت تازه بساز.")
             return
         await query.answer("بازی شروع شد!")
-        await query.edit_message_text(
-            f"✅ نبرد شروع شد، بیا اینجا @{context.bot.username} بازی کنیم"
-            if request["mode"] == "quick" else
-            "✅ نبرد شروع شد؛ از منوی انتخاب ادامه بدید."
-        )
+        if request["mode"] == "quick":
+            await query.edit_message_text(f"✅ نبرد شروع شد، بیا اینجا @{context.bot.username} بازی کنیم")
         await self._launch_mode_match(context, accepted)
+
+    @staticmethod
+    async def _explain_deck_issue(context, issue, user_id, *, query=None, message=None):
+        notice = str(issue) if issue.user_id == user_id else 'حریفت باید اول دکش رو کامل کنه.'
+        if query:
+            await query.answer(notice, show_alert=True)
+        elif issue.user_id != user_id:
+            await message.reply_text(notice)
+        button = (InlineKeyboardButton('🎁 دریافت کارت', callback_data='daily_claim') if issue.needs_cards
+                  else InlineKeyboardButton('🗂 مدیریت دک‌ها', callback_data='deck_menu'))
+        try:
+            await context.bot.send_message(chat_id=issue.user_id, text=str(issue),
+                                           reply_markup=InlineKeyboardMarkup([[button]]))
+        except Exception:
+            logger.warning('Could not send private Deck guidance')
 
     @handle_active_match
     async def game_source_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
-        await query.answer()
         selection,source=query.data.removeprefix('gm_source_').rsplit('_',1)
         mode,variant=selection.split('_',1)
         user_id = query.from_user.id
@@ -455,7 +457,11 @@ class GameModeHandlersMixin:
             await query.answer(reason, show_alert=True)
             return
         if source == "queue":
-            status, request = self.modes.matchmake_random(user_id, mode, variant)
+            try:
+                status, request = self.modes.matchmake_random(user_id, mode, variant)
+            except DeckAdmissionError as issue:
+                return await self._explain_deck_issue(context, issue, user_id, query=query)
+            await query.answer()
             if status == "waiting":
                 await query.edit_message_text(
                     "🔎 در حال پیدا کردن حریف تصادفی…\n\n"
@@ -480,6 +486,7 @@ class GameModeHandlersMixin:
             await self._launch_mode_match(context, request)
             return
 
+        await query.answer()
         request = self.modes.create_invite(user_id, mode, variant, query.message.chat_id)
         username = context.bot.username or "TelBattleBot"
         deep_link = f"https://t.me/{username}?start=gm_{request['invite_token']}"
@@ -519,6 +526,9 @@ class GameModeHandlersMixin:
             return True
         ok, reason, request = self.modes.accept_invite(token, update.effective_user.id)
         if not ok:
+            if isinstance(reason, DeckAdmissionError):
+                await self._explain_deck_issue(context, reason, update.effective_user.id, message=message)
+                return True
             messages = {
                 "expired": "⏳ وقت این دعوت تموم شد؛ یه دعوت تازه بگیر.",
                 "accepted": "این دعوت رو یه بازیکن دیگه قبول کرده؛ یه دعوت تازه بگیر.",
@@ -537,13 +547,14 @@ class GameModeHandlersMixin:
 
     async def game_accept_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
-        await query.answer()
         request_id = query.data.removeprefix("gm_accept_")
         if not self.db.get_player_cards(query.from_user.id):
             await query.answer("ابتدا باید حداقل یک کارت داشته باشی.", show_alert=True)
             return
         ok, reason, request = self.modes.accept_request(request_id, query.from_user.id)
         if not ok:
+            if isinstance(reason, DeckAdmissionError):
+                return await self._explain_deck_issue(context, reason, query.from_user.id, query=query)
             message = get_self_invite_message() if reason == "self_accept" else reason if reason.startswith(("برای ورود", "این دعوت فقط")) else (
                 "⏳ وقت این درخواست تموم شد؛ دوباره /fight بزن."
                 if reason == "expired"
@@ -554,15 +565,14 @@ class GameModeHandlersMixin:
                 await query.edit_message_text("⏳ وقت این درخواست تموم شد؛ یک منوی تازه باز کن.",
                     reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('⚔️ بازکردن مبارزه', callback_data='bn_fight')]]))
             return
+        await query.answer()
         if request["mode"] == "quick":
             creator = self.db.get_or_create_player(request["creator_id"])
             text = (
                 f"✅ نبرد بین {bidi_isolate(creator.first_name)} و {bidi_isolate(query.from_user.first_name)} انجام میشه، "
                 f"بیاید اینجا @{context.bot.username} و آماده مبارزه شید!"
             )
-        else:
-            text = "✅ چالش پذیرفته شد؛ ادامه‌ی بازی طبق حالت انتخاب‌شده انجام می‌شود."
-        await query.edit_message_text(text)
+            await query.edit_message_text(text)
         await self._launch_mode_match(context, request)
 
     async def game_cancel_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1022,12 +1032,28 @@ class GameModeHandlersMixin:
     # -------------------- Deck Mode --------------------
 
     async def _launch_deck_match(self, context, request: dict):
+        from systems.deck_runtime import cancel_start
         ch_id, op_id = request["creator_id"], request["opponent_id"]
         chat_id = request.get("origin_chat_id") or ch_id
-        fight_id = self.db.create_fight(ch_id, op_id, chat_id, mode="deck", selection_variant=request["variant"], request_id=request['request_id'])
+        request_id = request['request_id']
+        fight_id = None
+        try:
+            fight_id = self.db.create_fight(ch_id, op_id, chat_id, mode="deck",
+                                            selection_variant=request["variant"], request_id=request_id)
+            await self._prepare_deck_match(context, request, fight_id, ch_id, op_id, chat_id)
+        except Exception:
+            logger.exception('Deck launch failed request=%s fight=%s', request_id, fight_id)
+            cancel_start(self.db, fight_id, 'launch_failed', request_id=request_id)
+            await self._edit_request_panel(context, request, 'شروع بازی انجام نشد. دوباره /fight بزن.')
+
+    async def _prepare_deck_match(self, context, request, fight_id, ch_id, op_id, chat_id):
+        from systems.deck_runtime import cancel_start
         inline_message_id = request.get("origin_inline_message_id")
         if inline_message_id:
             context.bot_data[f"deck_{fight_id}_inline_message_id"] = inline_message_id
+        elif chat_id < 0 and request.get('origin_message_id'):
+            context.bot_data[f'deck_{fight_id}_status_message'] = {
+                'chat_id': chat_id, 'message_id': request['origin_message_id']}
         if request["variant"] == "normal":
             deck_system = DeckSystem(self.db)
             missing = [uid for uid in (ch_id, op_id) if not deck_system.get_valid_decks(uid)]
@@ -1037,13 +1063,10 @@ class GameModeHandlersMixin:
                     request,
                     "⚠️ یکی از بازیکنان دک کامل ندارد؛ ابتدا در پیوی یک دک چهارکارته بسازید.",
                 )
-                self.db.delete_fight(fight_id)
+                cancel_start(self.db, fight_id, 'invalid_deck', request_id=request['request_id'])
                 return
             if not inline_message_id and chat_id < 0:
                 context.bot_data[f'deck_{fight_id}_group_picker'] = True
-                if request.get('origin_message_id'):
-                    context.bot_data[f'deck_{fight_id}_status_message'] = {
-                        'chat_id': chat_id, 'message_id': request['origin_message_id']}
             elif not inline_message_id:
                 from bot.navigation import private_link
                 await self._edit_request_panel(
@@ -1059,7 +1082,8 @@ class GameModeHandlersMixin:
                     datetime.now() + timedelta(seconds=self._mode_option('fight:'+fight_id,'deck','selection_seconds'))
                 ).isoformat(),
             )
-            await self._send_deck_selection_panels(context, fight_id, ch_id, op_id)
+            if await self._send_deck_selection_panels(context, fight_id, ch_id, op_id) is False:
+                return
             self._schedule_mode_job(
                 context,
                 self.deck_selection_timeout_job,
@@ -1081,11 +1105,12 @@ class GameModeHandlersMixin:
                 request,
                 "⚠️ برای Random Deck هر بازیکن حداقل چهار کارت لازم دارد.",
             )
-            self.db.delete_fight(fight_id)
+            cancel_start(self.db, fight_id, 'insufficient_cards', request_id=request['request_id'])
             return
         ch_ids = [card.card_id for card in random.sample(ch_cards, 4)]
         op_ids = [card.card_id for card in random.sample(op_cards, 4)]
-        self.db.update_fight(fight_id, challenger_card_id=ch_ids[0], opponent_card_id=op_ids[0])
+        if not self.db.update_fight(fight_id, challenger_card_id=ch_ids[0], opponent_card_id=op_ids[0]):
+            raise ValueError('deck_cards_unavailable')
         conn = self.modes._connect()
         conn.execute(
             """
@@ -1122,7 +1147,11 @@ class GameModeHandlersMixin:
         fight = self.db.get_fight_by_id(fight_id)
         if not fight or fight.status in (FightStatus.COMPLETED, FightStatus.CANCELLED):
             return
-        self.db.update_fight(fight_id, status=FightStatus.CANCELLED)
+        from systems.deck_runtime import cancel_start
+        if isinstance(getattr(self.db, 'db_path', None), str):
+            cancel_start(self.db, fight_id, 'deck_selection_timeout', request_id=context.job.data['request_id'])
+        else:
+            self.db.update_fight(fight_id, status=FightStatus.CANCELLED)
         context.bot_data.pop(f"pvp_{fight_id}_deck_expected_user", None)
 
         expired_text = "⏳ وقت انتخاب دک تموم شد و بازی لغو شد؛ برای بازی تازه /fight بزن."
