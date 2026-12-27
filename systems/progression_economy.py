@@ -349,8 +349,18 @@ class ProgressionEconomy:
             return row[0],0,'lifetime'
         rule=config['shop'].get(item)
         if not rule or not rule['enabled']:raise ValueError('item_unavailable')
-        window_key=period_bounds(config,rule['window'])[2] if rule['window']!='none' else 'lifetime'
-        count=ProgressionEconomy.counter(conn,user,item,window_key)
+        if item == 'silver_ticket' and rule['window'] == 'weekly':
+            # Count by purchase time so tickets bought under the old Monday key still count.
+            start, end, window_key = period_bounds(config, 'weekly', week_start=4)  # Friday
+            count = conn.execute(
+                """SELECT COUNT(*) FROM reward_ledger
+                   WHERE user_id=? AND source='shop' AND json_extract(payload_json,'$.item')=?
+                     AND created_at>=? AND created_at<?""",
+                (user, item, start.isoformat(), end.isoformat()),
+            ).fetchone()[0]
+        else:
+            window_key=period_bounds(config,rule['window'])[2] if rule['window']!='none' else 'lifetime'
+            count=ProgressionEconomy.counter(conn,user,item,window_key)
         if count>60:raise ValueError('price_limit')
         price=rule['price']*rule['factor']**count
         if price>2**62:raise ValueError('price_limit')

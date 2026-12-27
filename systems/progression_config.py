@@ -209,14 +209,15 @@ def save_config_in(conn,value,actor):
     return cursor.lastrowid
 
 
-def period_bounds(config,period,now=None):
+def period_bounds(config,period,now=None,*,week_start=None):
     now=now or datetime.now(timezone.utc)
     if now.tzinfo is None: now=now.replace(tzinfo=timezone.utc)
     local=now.astimezone(ZoneInfo(config["timezone"]))
     start=local.replace(hour=0,minute=0,second=0,microsecond=0)
     if period=="daily": end=start+timedelta(days=1)
     elif period=="weekly":
-        start-=timedelta(days=(local.weekday()-config["week_start"])%7); end=start+timedelta(days=7)
+        first_day = config["week_start"] if week_start is None else week_start
+        start-=timedelta(days=(local.weekday()-first_day)%7); end=start+timedelta(days=7)
     elif period=="monthly":
         start=start.replace(day=1)
         end=(start.replace(day=28)+timedelta(days=4)).replace(day=1)
