@@ -399,7 +399,7 @@ class Replacement:
         dependent = ('player_card_stacks', 'player_cards', 'card_cooldowns', 'card_cooldown_settings',
                      'card_missions', 'player_card_missions', 'card_mode_metadata', 'card_media_cache',
                      'economy_character_rules', 'claim_receipts', 'card_avatars', 'avatar_face_metadata', 'player_avatar_choices',
-                     'active_skins', 'rare_cards_info')
+                     'active_skins', 'rare_cards_info', 'profile_cards', 'progress_checks')
         for old in self.removed:
             cid = old['card_id']
             for row in self.conn.execute('SELECT deck_id FROM player_decks WHERE card_id_1=? OR card_id_2=? OR card_id_3=? OR card_id_4=?', (cid, cid, cid, cid)).fetchall():
@@ -451,7 +451,7 @@ class Replacement:
                  'rare_card_instances', 'rare_cards_info', 'rare_cards_log', 'card_avatars',
                  'player_avatar_choices', 'avatar_face_metadata', 'retired_card_catalog',
                  # Match snapshots retain the original card identity and metadata.
-                 'objective_cards','deck_pick_tokens','deck_round_choices'}
+                 'objective_cards','deck_pick_tokens','deck_round_choices','profile_cards','progress_checks'}
         # Older installations can still have these unused tables. Leave their
         # schema intact and require a separate review if either contains data.
         for table in ('ability_cooldowns', 'card_wins'):
