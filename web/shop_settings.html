@@ -5,7 +5,9 @@
 <section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><button id="connect" class="primary">اتصال</button><button id="logout" hidden>خروج</button></section><p id="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden><nav class="tabs"><button data-tab="items">آیتم‌ها؛ قیمت به سکه</button><button data-tab="coins">خرید سکه؛ قیمت به تومان</button><button data-tab="custom">کارت سفارشی</button></nav><section id="editor"></section><div class="sticky"><button id="save" class="primary">ذخیرهٔ تغییرات فروشگاه</button><button id="reload">بارگذاری دوباره</button><a href="admin-coins">🪙 افزودن سکه به بازیکن و سابقه</a></div></div>
 <script>
-const $=id=>document.getElementById(id);let token='',catalog=null,tab='items',selected=0,busy=false,dirty=false,blob=null;
+const $=id=>document.getElementById(id);
+let tab=new URLSearchParams(location.search).get('tab')==='custom'?'custom':'items';
+let token='',catalog=null,selected=0,busy=false,dirty=false,blob=null;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const get=path=>path.split('.').reduce((value,key)=>value?.[key],catalog);
 function set(path,value){const parts=path.split('.'),key=parts.pop();let target=catalog;for(const part of parts)target=target[part];target[key]=value;dirty=true;}

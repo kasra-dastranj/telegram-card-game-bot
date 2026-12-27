@@ -11,6 +11,25 @@ from systems.progression_config import config_in, save_config_in
 KEY = 'shop-content:v1'
 MAX_INT = 2**53-1
 
+CUSTOM_ORDER_TEXT = """💰 قیمت کارت‌های شخصی‌سازی‌شده
+نورمال ۳۰۰ · اپیک ۴۰۰ · لجند ۵۰۰
+
+📩 برای سفارش، این اطلاعات رو به پیوی ادمین بفرست.
+• اسم شخصیت و فرم کارت رو بگو. برای نورمال ۱ تریت، اپیک ۲ تریت و لجند ۳ تریت انتخاب کن.
+• نوع کارت رو مشخص کن. سرعتی، قدرتی، محبوبیتی یا هوشی.
+• عدد هر چهار ویژگی رو متناسب با فرم کارت پیشنهاد بده. اگه عددی از حد طبیعی بالاتر باشه، کمترش می‌کنیم.
+• ۱ تا ۱۰ شعار برای بعد از برد بنویس.
+• یک یا چند عکس از شخصیت بفرست که توی قاب کارت جا بشه. ممکنه برای طراحی کارت عکس رو ویرایش کنیم.
+
+اگه کارت مشکلی داشت، یک بار فرصت اصلاح داری. می‌تونی همون کارت رو به ۳ نفر از دوستات هم بدی.
+
+🎮 کجا می‌تونی باهاش بازی کنی؟
+• کوییک، گزینهٔ «کارت‌های شخصی‌سازی‌شده» رو روشن کن و اصلی یا رندوم رو بزن. XP و اسکور عادی حساب می‌شن.
+• ایزی، با فعال کردن کارت‌های سفارشی توی لابی، امتیازها طبق روال عادی حساب می‌شن.
+• دک مود، کارت سفارشی مجاز نیست."""
+
+_OLD_CUSTOM_TEXT = 'کارت خودت را وارد TelBattle کن!\nبرای سفارش شخصیت، تصویر و توضیحات دلخواهت با مدیریت بازی هماهنگ کن.'
+
 
 def definitions():
     from systems.game_mode_system import ABILITY_DEFINITIONS
@@ -30,13 +49,18 @@ def defaults():
             'coins':{'title':'🪙 خرید سکه','text':'بستهٔ موردنظرت را انتخاب کن و برای هماهنگی خرید با مدیریت بازی در ارتباط باش.',
                      'custom_text':'برای خرید تعداد دلخواه سکه، تعداد موردنظرت را به مدیریت بازی بگو.',
                      'enabled':True,'order':10,'packages':[]},
-            'custom':{'title':'🎨 کارت سفارشی','text':'کارت خودت را وارد TelBattle کن!\nبرای سفارش شخصیت، تصویر و توضیحات دلخواهت با مدیریت بازی هماهنگ کن.',
+            'custom':{'title':'🎨 کارت سفارشی','text':CUSTOM_ORDER_TEXT,
                       'image_id':None,'enabled':True,'order':20}}
 
 
 def read_in(conn):
     row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',(KEY,)).fetchone()
-    return json.loads(row[0]) if row else defaults()
+    if not row:
+        return defaults()
+    document = json.loads(row[0])
+    if document['custom']['text'] == _OLD_CUSTOM_TEXT:
+        document['custom']['text'] = CUSTOM_ORDER_TEXT
+    return document
 
 
 def product_in(conn, key, doc=None):
