@@ -392,12 +392,12 @@ def test_permanent_heart_prices_and_capacity(game):
     economy = ProgressionEconomy(game)
     with sqlite3.connect(game.db_path) as conn:
         conn.execute('UPDATE players SET coins=1000000 WHERE user_id=1')
-    for count in range(90):
+    for count in range(92):
         quote = economy.quote(1, 'permanent_heart')
         expected = 100 * 2**count if count < 3 else 800 + 200 * (count - 3)
         assert quote['price'] == expected
         assert economy.purchase(1, quote['quote_id'])['ok']
-    assert rows(game, 'SELECT max_hearts FROM players WHERE user_id=1') == [(98,)]
+    assert rows(game, 'SELECT max_hearts FROM players WHERE user_id=1') == [(100,)]
     assert economy.quote(1, 'permanent_heart')['error_code'] == 'heart_cap'
 
 
@@ -418,11 +418,22 @@ def test_existing_heart_cap_migrates_once_without_changing_players(game):
         assert config_in(conn)[0] == version
 
 
-def test_heart_shop_reserves_future_level_bonus(game):
+@pytest.mark.parametrize('future_hearts', [0, 2, 12])
+def test_heart_shop_uses_current_capacity_only(game, future_hearts):
+    economy = ProgressionEconomy(game)
     with sqlite3.connect(game.db_path) as conn:
-        conn.execute('UPDATE progression_capacities SET purchased_hearts=90 WHERE user_id=1')
-        conn.execute('UPDATE players SET max_hearts=98,coins=10000 WHERE user_id=1')
-    assert ProgressionEconomy(game).quote(1,'permanent_heart')['error_code']=='heart_cap'
+        config = config_in(conn)[1]
+        config['hearts'].update(base=10, reserve_future_level_bonus=True)
+        config['level_rewards']['8']['hearts'] = future_hearts
+        config['level_rewards']['10']['hearts'] = 0
+        save_config_in(conn, config, 'test')
+        conn.execute('UPDATE progression_capacities SET purchased_hearts=86,level_hearts=3 WHERE user_id=1')
+        conn.execute('UPDATE players SET max_hearts=99,coins=10000,hearts=4,last_heart_reset=? WHERE user_id=1',
+                     (datetime.now(timezone.utc).isoformat(),))
+    quote = economy.quote(1, 'permanent_heart')
+    assert economy.purchase(1, quote['quote_id'])['ok']
+    assert rows(game, 'SELECT hearts,max_hearts FROM players WHERE user_id=1') == [(5,100)]
+    assert economy.quote(1, 'permanent_heart')['error_code'] == 'heart_cap'
 
 
 def test_temporary_copy_migration_preserves_data(game,tmp_path):
