@@ -8,7 +8,7 @@ def proof_text(value):
            '👤 مالک فعلی: '+value['owner_name']]
     if value.get('supply') is not None:lines.append('تعداد کل کارت‌ها: '+str(value['supply']).translate(str.maketrans('0123456789','۰۱۲۳۴۵۶۷۸۹')))
     if value.get('stats'):
-        stats=value['stats'];lines.append(f"💪 {stats['power']} · ⚡ {stats['speed']} · 🧠 {stats['iq']} · ❤️ {stats['popularity']}")
+        stats=value['stats'];lines.append(f"\u2066💪 {stats['power']} · 🧠 {stats['iq']} · ❤️ {stats['popularity']} · ⚡ {stats['speed']}\u2069")
     return '\n'.join(lines)
 
 

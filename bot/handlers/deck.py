@@ -198,7 +198,7 @@ class DeckHandlersMixin:
             rv = _rarity_val(card)
             emoji = RARITY_EMOJI.get(rv, '⚪')
             keyboard.append([InlineKeyboardButton(
-                f"{emoji} {card.name}  💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}",
+                f"{emoji} {card.name}  \u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069",
                 callback_data=f"deck_build_pick_{card.card_id}"
             )])
 

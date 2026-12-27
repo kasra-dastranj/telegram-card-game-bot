@@ -45,12 +45,12 @@ def emit_in(conn,event_id,user,kind,payload,now=None):
 
 def card_in(conn,user,card):
     from systems.card_trait_registry import variant_traits
-    row=conn.execute('SELECT COALESCE(p.rarity_override,c.rarity),c.card_type FROM cards c LEFT JOIN player_cards p ON p.card_id=c.card_id AND p.user_id=? WHERE c.card_id=?',(user,card)).fetchone()
+    row=conn.execute('SELECT COALESCE(p.rarity_override,c.rarity),c.card_type,c.origin FROM cards c LEFT JOIN player_cards p ON p.card_id=c.card_id AND p.user_id=? WHERE c.card_id=?',(user,card)).fetchone()
     if not row:return {'card_id':card}
     traits=variant_traits(conn,card,row[0])
     from systems.card_collections import collection_names
     series=conn.execute('SELECT series FROM card_mode_metadata WHERE card_id=?',(card,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_mode_metadata'").fetchone() else None
-    return {'card_id':card,'rarity':row[0],'card_type':row[1],'traits':traits,'collections':collection_names(series[0] if series else None)}
+    return {'card_id':card,'rarity':row[0],'card_type':row[1],'origin':row[2],'traits':traits,'collections':collection_names(series[0] if series else None)}
 
 
 def freeze_card_in(conn,key,user,card):
@@ -119,9 +119,9 @@ def validate(definition):
     if not isinstance(value['goals'],list) or not 1<=len(value['goals'])<=30:raise ValueError('invalid_objective_goals')
     for goal in value['goals']:
         if isinstance(goal,dict) and goal.get('event')=='referral' and (goal.get('count')!='total' or goal.get('filters')):raise ValueError('دعوت معتبر فقط با تعداد کل و بدون فیلتر بازی تعریف می‌شود.')
-        if not isinstance(goal,dict) or set(goal)!={'event','target','filters','count','allow_friendly'}:raise ValueError('invalid_objective_goal')
+        if not isinstance(goal,dict) or set(goal)-{'allow_custom'}!={'event','target','filters','count','allow_friendly'}:raise ValueError('invalid_objective_goal')
         if goal['event'] not in EVENTS or type(goal['target']) is not int or not 1<=goal['target']<=1000000:raise ValueError('invalid_objective_target')
-        if goal['count'] not in ('total','streak','opponents','characters') or type(goal['allow_friendly']) is not bool:raise ValueError('invalid_objective_count')
+        if goal['count'] not in ('total','streak','opponents','characters') or type(goal['allow_friendly']) is not bool or type(goal.get('allow_custom',False)) is not bool:raise ValueError('invalid_objective_count')
         if not isinstance(goal['filters'],dict) or set(goal['filters'])-FILTERS:raise ValueError('invalid_objective_filters')
         for key,items in goal['filters'].items():
             if not isinstance(items,list) or not items or len(items)>100:raise ValueError('invalid_objective_filter_values')
@@ -161,7 +161,9 @@ def status_in(conn,user,key,version,now=None):
             goal_rows=conn.execute("SELECT kind,payload_json FROM objective_events WHERE user_id=? AND kind='referral' AND created_at<=? ORDER BY seq",(user,min(now,end).isoformat() if end else now.isoformat())).fetchall()
         for kind,encoded in goal_rows:
             data=json.loads(encoded)
-            if kind!=goal['event'] or not data.get('eligible',True) or data.get('variant')=='friendly' and not goal['allow_friendly']:continue
+            if kind!=goal['event'] or not data.get('eligible',True):continue
+            if data.get('origin') == 'custom' and not goal.get('allow_custom', False):continue
+            if 'origin' not in data and data.get('variant')=='friendly' and not goal['allow_friendly']:continue
             filters=goal['filters']
             matched=all(bool(set(data.get('traits' if k=='trait' else 'collections',[]))&set(v)) if k in ('trait','collection') else data.get(k) in v for k,v in filters.items())
             if not matched:

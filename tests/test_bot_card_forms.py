@@ -189,3 +189,19 @@ def test_callback_is_registered_and_tokens_stay_short_for_long_card_ids(forms):
         CardInventorySystem.grant_in(conn, 101, key, 'epic')
     button = card_forms.button(handler, context, 101, handler.db.get_card_by_id_for_player(key, 101))
     assert len(button.callback_data.encode()) <= 64
+
+
+def test_profile_pin_is_independent_of_active_form_and_expires_on_consumption(forms):
+    from systems.profile_card import selected
+    handler, context = forms
+    card = handler.db.get_card_by_id_for_player('hero', 101)
+    button = card_forms.profile_button(handler, context, 101, card)
+    _, bot = invoke(handler, context, button.callback_data)
+    assert selected(handler.db, 101)['rarity'] == 'normal'
+    assert any('برداشتن از پروفایل' in b.text
+               for row in bot.edit_message_text.await_args.kwargs['reply_markup'].inline_keyboard for b in row)
+    assert CardInventorySystem(handler.db).activate(101, 'hero', 'epic')['ok']
+    assert selected(handler.db, 101)['rarity'] == 'normal'
+    with sqlite3.connect(handler.db.db_path) as conn:
+        assert CardInventorySystem.consume_in(conn, 101, 'hero', 'normal')
+    assert selected(handler.db, 101) is None

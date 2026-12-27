@@ -337,6 +337,8 @@ class GameModeSystem:
                     json.dumps(definition["effect"], ensure_ascii=False),
                 ),
             )
+        from systems.easy_questions import add_composite_questions_once
+        add_composite_questions_once(conn)
         seed_easy_core_stats_in(conn)
         from systems.account_safety import ensure_in as ensure_safety
         ensure_safety(conn)

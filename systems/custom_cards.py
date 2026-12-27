@@ -198,6 +198,8 @@ class CustomCards:
                 **metadata['hidden_stats'],
             }
             conn.execute('INSERT INTO card_mode_metadata VALUES(?,?,?,?,?) ON CONFLICT(card_id) DO UPDATE SET traits=excluded.traits,series=excluded.series,hidden_stats=excluded.hidden_stats,passive=excluded.passive',(card_id,json.dumps(metadata['traits']),metadata['series'],json.dumps(metadata['hidden_stats']),json.dumps(metadata['passive'])))
+            from systems.card_collections import remember_collections
+            remember_collections(conn, metadata['series'])
             seed_easy_core_stats_in(conn, card_id)
             metadata['hidden_stats'] = json.loads(conn.execute(
                 'SELECT hidden_stats FROM card_mode_metadata WHERE card_id=?', (card_id,)

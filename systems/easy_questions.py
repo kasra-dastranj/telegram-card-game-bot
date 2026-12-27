@@ -25,6 +25,14 @@ class CatalogConflict(ValueError):
     pass
 
 
+def extra_composite_questions():
+    for mode, condition in (('series', 'از مجموعه {series}'), ('trait', 'با ویژگی {trait}')):
+        for stat, label in (('cute', 'کیوت‌ترین'), ('scary', 'ترسناک‌ترین'),
+                            ('funny', 'بامزه‌ترین'), ('charisma', 'کاریزماتیک‌ترین')):
+            yield dict(id=f'{mode}_{stat}', text=f'{label} شخصیت {condition} کیست؟',
+                       formula=stat, enabled=True, filter=mode, filter_value='')
+
+
 def default_catalog():
     questions = [dict(id=q['id'], text=q['text'], formula=q['attribute'], enabled=True,
                       filter='none', filter_value='') for q in DEFAULT_QUESTIONS]
@@ -32,6 +40,7 @@ def default_catalog():
                        formula='iq', enabled=True, filter='trait', filter_value=''),
                   dict(id='series_popularity', text='محبوب‌ترین شخصیت از مجموعه {series} کیست؟',
                        formula='popularity', enabled=True, filter='series', filter_value='')]
+    questions.extend(extra_composite_questions())
     return {'revision': 0, 'stats': {**CORE_STATS, **HIDDEN_STATS}, 'questions': questions}
 
 
@@ -129,6 +138,23 @@ def seed_easy_core_stats_in(conn, card_id=None):
 def catalog_in(conn):
     row = conn.execute('SELECT value_json FROM foundation_settings WHERE key=?', (CATALOG_KEY,)).fetchone()
     return json.loads(row[0]) if row else default_catalog()
+
+
+def add_composite_questions_once(conn):
+    marker = CATALOG_KEY + '_composites_v1'
+    if not conn.execute("INSERT OR IGNORE INTO foundation_settings(key,value_json) VALUES(?, 'true')",
+                        (marker,)).rowcount:
+        return
+    catalog = catalog_in(conn)
+    questions = catalog['questions']
+    existing = {(q['filter'], q['formula']) for q in questions if not q['filter_value']}
+    ids = {q['id'] for q in questions}
+    additions = [q for q in extra_composite_questions()
+                 if q['formula'] in catalog['stats'] and q['id'] not in ids
+                 and (q['filter'], q['formula']) not in existing]
+    if additions:
+        questions.extend(additions)
+        save_catalog_in(conn, catalog, 'easy_composites_v1')
 
 
 def save_catalog_in(conn, data, actor):

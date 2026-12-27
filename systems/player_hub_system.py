@@ -55,6 +55,7 @@ class PlayerHubSystem:
         return PlayerRewardsSystem(self.db).claim_status(player.user_id)
 
     def get_overview(self, user_id: int) -> Dict:
+        from systems.profile_card import selected as selected_card
         from systems.rare_instances import showcase, showcases
         player = self.game.check_and_reset_hearts(self.db.get_or_create_player(user_id))
         progression = self.db.get_player_progression_full(user_id) or {}
@@ -90,6 +91,7 @@ class PlayerHubSystem:
         return {
             'selected_medal':__import__('systems.achievements',fromlist=['selected']).selected(self.db,user_id),
             'avatar': {'image_url': '/api/v1/avatar/render?slot=profile'},
+            'profile_card': selected_card(self.db, user_id),
             'rare_showcase': showcase(self.db,user_id),
             'rare_collection': showcases(self.db,user_id),
             "progression_v2_enabled": v2, "economy": economy,

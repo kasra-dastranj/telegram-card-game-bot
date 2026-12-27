@@ -88,10 +88,12 @@ def register_custom_admin(api):
             from systems.easy_questions import catalog_in
             flags=settings_in(conn)
             stats=catalog_in(conn)['stats']
+            from systems.card_collections import list_collections
+            collections=list_collections(conn)
         # Comparisons are informational; no invented paid-card balance algorithm.
         references=[{'name':card.name,'rarity':card.rarity.value,'power':card.power,'speed':card.speed,'iq':card.iq,'popularity':card.popularity} for card in api.db.get_all_cards() if card.origin=='official']
         return jsonify(orders=orders,cards=cards,grants=grants,official_references=references,settings=flags,
-                       options={'stats':stats,'traits':api.trait_registry.list_traits(),
+                       options={'stats':stats,'collections':collections,'traits':api.trait_registry.list_traits(),
                                 'arenas':[item['arena_id'] for item in api.arena_registry.list_arenas(False)
                                           if api.arena_registry.arena_exists_for_mode(item['arena_id'],'quick',include_draft=True)]})
 

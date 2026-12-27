@@ -256,3 +256,10 @@ def test_legacy_match_with_exhausted_questions_finishes_without_repeating(modes)
     result = modes.resolve_easy_round(key)
     assert result['completed'] and result['state']['rounds'] == 1
     assert len(result['report']['round_history']) == 1
+
+
+def test_hidden_stat_composites_include_shared_traits_and_collections():
+    from systems.easy_questions import question_pool
+    pool = question_pool(default_catalog(), {'hero': 'Hero'}, {'series': 'Series'})
+    for field in ('trait', 'series'):
+        assert {'cute', 'scary', 'funny', 'charisma'} <= {q['formula'] for q in pool if q.get(field)}

@@ -169,3 +169,42 @@ def test_telegram_stat_timer_and_text_use_request_snapshot(game):
     asyncio.run(handler._send_quick_stat_panels(context,request['request_id'],{'players':[1],'ability_choices':{'1':'skip'},'cards':{'1':'alpha'}}))
     assert '۹۵ ثانیه' in context.bot.send_message.await_args.kwargs['text']
     assert handler._schedule_mode_job.call_args.args[2]==95
+
+
+def test_easy_five_rounds_finish_and_reward_three_responders(game):
+    db, modes, _ = game
+    body = settings.read(db)
+    assert body['rewards']['easy']['min_players'] == 3
+    key = modes.create_easy_lobby(1, -100, 5)['request_id']
+    for user in (2, 3):
+        assert modes.join_easy_lobby(key, user)[0]
+    assert modes.start_easy_match(key)[0]
+    body['rewards']['easy']['min_players'] = 4
+    assert put(game, body).status_code == 200
+    for number in range(1, 6):
+        for user in (1, 2, 3):
+            assert modes.select_easy_card(key, user, 'alpha')[0]
+        result = modes.resolve_easy_round(key)
+        assert result['completed'] == (number == 5)
+    assert len(result['report']['round_history']) == 5
+    assert all(r['xp'] == 15 and r['score'] == 2 for r in result['report']['rewards'].values())
+    assert settings.read(db)['rewards']['easy']['min_players'] == 4
+
+
+def test_existing_easy_settings_migrate_once(game):
+    from systems.progression_config import ensure_progression_schema, save_config_in
+    db, _, _ = game
+    with sqlite3.connect(db.db_path) as conn:
+        old, config = config_in(conn)
+        config['easy']['min_players'] = 5
+        config['easy']['rounds']['5']['score'] = 7
+        old = save_config_in(conn, config, 'test')
+        conn.execute("DELETE FROM economy_state WHERE key='easy_min_players_3_applied'")
+        ensure_progression_schema(conn)
+        _, current = config_in(conn)
+        assert current['easy']['min_players'] == 3
+        assert current['easy']['rounds']['5']['score'] == 7
+        assert config_in(conn, old)[1]['easy']['min_players'] == 5
+        save_config_in(conn, config, 'test')
+        ensure_progression_schema(conn)
+        assert config_in(conn)[1]['easy']['min_players'] == 5

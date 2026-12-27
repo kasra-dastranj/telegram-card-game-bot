@@ -58,8 +58,8 @@ async def show_menu(bot, update, context, notice=None, receipt_action=None):
 def card_text(card, replayed=False):
     title = 'این کارت رو قبلاً از همین سیلور کلیم گرفتی:' if replayed else '✨ ببین کی به تیمت اضافه شد!'
     text = (f'{title}\n\n🟣 <b>{isolate(escape(card.name))}</b> {isolate("(Epic)")}\n\n'
-            f'📊 آمار کارت:\n💪 قدرت: {card.power}\n⚡️ سرعت: {card.speed}\n'
-            f'🧠 آی‌کیو: {card.iq}\n❤️ محبوبیت: {card.popularity}\n'
+            f'📊 آمار کارت:\n⚡️ سرعت: {card.speed}\n❤️ محبوبیت: {card.popularity}\n'
+            f'🧠 آی‌کیو: {card.iq}\n💪 قدرت: {card.power}\n'
             f'🎯 مجموع: {card.get_total_stats()}')
     if card.abilities:
         text += '\n\n✨ ابیلیتی‌ها:\n' + '\n'.join('• ' + escape(str(ability)) for ability in card.abilities)

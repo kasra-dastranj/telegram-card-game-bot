@@ -99,6 +99,7 @@ export interface FusionPreview {
 
 export interface ProfileData {
   selected_medal?: MedalData | null;
+  profile_card?: {card_id:string; name:string; rarity:"normal"|"epic"|"legend"} | null;
   rare_showcase?: {card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}|null;
   rare_collection?: Array<{card_id:string;name:string;serial:number;first_edition:boolean;proof_code:string}>;
   avatar?: { image_url: string };
@@ -483,6 +484,9 @@ export interface ShopCatalog {
 export const api = {
   async activity(): Promise<void> { await request('POST','/activity'); },
   async shopCatalog(): Promise<ShopCatalog> {return request('GET','/shop/catalog');},
+  async profileCard(cardId:string, rarity:string, remove:boolean):Promise<{profile:ProfileData}> {
+    return request("POST", "/profile/card", {card_id:cardId, rarity, remove});
+  },
   async rareSelection(cardId:string,serial:number,showcase=false):Promise<{card:CardData;profile:ProfileData}> {
     return request('POST','/rare/selection',{card_id:cardId,serial,showcase});
   },

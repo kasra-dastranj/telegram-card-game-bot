@@ -27,7 +27,9 @@ def unrelated_snapshot(conn, users, *, event_watermark=None, movement_watermark=
     editable = {'players': 'user_id', 'player_progression': 'user_id',
         'progression_capacities': 'user_id', 'player_cards': 'user_id',
         'player_card_stacks': 'user_id', 'player_ability_inventory': 'user_id',
-        'player_economy_items': 'user_id', 'reward_ledger': 'user_id'}
+        'player_economy_items': 'user_id', 'reward_ledger': 'user_id',
+        # Inventory and ledger writes enqueue progress checks for the same players.
+        'progress_checks': 'user_id'}
     snapshot = {}
     placeholders = ','.join('?' for _ in users)
     for name, in conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):

@@ -37,8 +37,8 @@ def details(card):
     # Nonbreaking spaces keep each number with its label on narrow screens.
     return (
         f'آمار پایهٔ کارت {ALERT_FORMS[card.rarity.value]} — '
-        f'قدرت\u00a0{card.power}، سرعت\u00a0{card.speed}، '
-        f'هوش\u00a0{card.iq}، محبوبیت\u00a0{card.popularity}، نوع کارت {card_type}'
+        f'سرعت\u00a0{card.speed}، محبوبیت\u00a0{card.popularity}، '
+        f'هوش\u00a0{card.iq}، قدرت\u00a0{card.power}، نوع کارت {card_type}'
     ).translate(PERSIAN_DIGITS)
 
 

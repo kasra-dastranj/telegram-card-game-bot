@@ -1,7 +1,7 @@
 import type { CardData, ProfileData, StatKey } from "./api";
 
 export const statIcons: Record<StatKey, string> = { power: "💪", speed: "⚡", iq: "🧠", popularity: "❤️" };
-const statNames: Record<StatKey, string> = { power: "قدرت", speed: "سرعت", iq: "هوش", popularity: "محبوبیت" };
+const statNames: Record<StatKey, string> = { speed: "سرعت", popularity: "محبوبیت", iq: "هوش", power: "قدرت" };
 export type Outcome = "win" | "loss" | "tie";
 
 export function safe(value: unknown): string {

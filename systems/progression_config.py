@@ -43,7 +43,7 @@ def seed_config():
                  "three_round":{"win":15,"tie":5,"loss":3,"score":3,"loss_hearts":1},
                  "deck":{"win":15,"tie":5,"loss":3,"score":3,"loss_hearts":1},
                  "risk":{"win":25,"tie":0,"loss":5,"score":0}},
-        "easy":{"min_players":5,"rounds":{"3":{"xp":[10,5,3],"score":1},
+        "easy":{"min_players":3,"rounds":{"3":{"xp":[10,5,3],"score":1},
                     "5":{"xp":[15,10,8],"score":2},"10":{"xp":[20,15,13],"score":3}}},
         "hearts":{"base":8,"cap":20,"reserve_future_level_bonus":True},
         "slots":{"base":3},
@@ -104,7 +104,7 @@ def validate_config(value):
     if set(value['level_rewards'])!={str(level) for level in range(2,value['max_level']+1)}:raise ValueError('invalid_level_rewards')
     for rule in value['level_rewards'].values():
         if not isinstance(rule,dict) or set(rule)!={'coins','slots','silver_claims','hearts'} or any(type(amount) is not int or amount<0 for amount in rule.values()):raise ValueError('invalid_level_rewards')
-    if value["easy"]["min_players"]<5 or value["hearts"]["base"]<1 or value["hearts"]["cap"]<value["hearts"]["base"]:
+    if value["easy"]["min_players"]<3 or value["hearts"]["base"]<1 or value["hearts"]["cap"]<value["hearts"]["base"]:
         raise ValueError("invalid_capacity")
     if value['hearts']['cap']>10000 or value['hearts']['base']>1000 or value['slots']['base']<1 or any(not 1<=level<=value['max_level'] for level in value['mode_levels'].values()):
         raise ValueError('invalid_capacity_or_unlock')
@@ -164,6 +164,15 @@ def ensure_progression_schema(conn):
         conn.execute("INSERT OR IGNORE INTO economy_state VALUES('schema_created_at',?)",(datetime.now(timezone.utc).isoformat(),))
     from systems.playtest_analytics import ensure_economy_triggers
     ensure_economy_triggers(conn)
+    from systems.progress_notices import ensure_schema
+    ensure_schema(conn)
+    # Existing matches retain their original economy version.
+    marker = 'easy_min_players_3_applied'
+    if conn.execute("INSERT OR IGNORE INTO economy_state VALUES(?, '1')", (marker,)).rowcount:
+        _, current = config_in(conn)
+        if current['easy']['min_players'] == 5:
+            current['easy']['min_players'] = 3
+            save_config_in(conn, current, 'easy_min_players_3')
 
 
 def enabled_in(conn):

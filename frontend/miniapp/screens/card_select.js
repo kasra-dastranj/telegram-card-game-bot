@@ -8,10 +8,10 @@ const RARITY_COLORS = {
 };
 
 const STAT_ICONS = {
-  power: { icon: "bolt", color: "rarity-rare", label: "قدرت" },
   speed: { icon: "directions_run", color: "primary", label: "سرعت" },
-  iq: { icon: "psychology", color: "secondary", label: "هوش" },
   popularity: { icon: "favorite", color: "rarity-epic", label: "شهرت" },
+  iq: { icon: "psychology", color: "secondary", label: "هوش" },
+  power: { icon: "bolt", color: "rarity-rare", label: "قدرت" },
 };
 
 function renderCardSelect(state) {

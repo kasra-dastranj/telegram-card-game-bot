@@ -38,12 +38,13 @@ function render(){
  const disabled=!data.rewards_active;
  if(mode!=='easy')for(const [key,label] of Object.entries({win:'XP برد',tie:'XP مساوی',loss:'XP باخت',score:'اسکور برد',loss_hearts:'جان کسرشده در باخت'}))html+=field('rewards.'+mode+'.'+key,label,'number',disabled);
  else{
-  html+=field('rewards.easy.min_players','حداقل شرکت‌کنندهٔ واجد شرایط برای پرداخت پاداش؛ حداقل ۵','number',disabled);
+  html+=field('rewards.easy.min_players','حداقل شرکت‌کنندهٔ واجد شرایط برای پرداخت پاداش؛ حداقل ۳','number',disabled);
   for(const n of [3,5,10]){html+='<h4>بازی '+n+' راندی</h4>';for(let i=0;i<3;i++)html+=field('rewards.easy.rounds.'+n+'.xp.'+i,'XP رتبهٔ '+(i+1),'number',disabled);html+=field('rewards.easy.rounds.'+n+'.score','اسکور نفر اول','number',disabled);}
   html+='<p class="muted">ایزی یک‌راندی طبق قوانین فعلی پاداش این جدول را ندارد.</p>';
  }
  html+='</details>';$('editor').innerHTML=html;
  const heart=$('editor').querySelector('[data-path="base_hearts"]');heart.min='1';heart.max='1000';
+ const minimum=$('editor').querySelector('[data-path="rewards.easy.min_players"]');if(minimum)minimum.min='3';
  const options=$('editor').querySelector('[data-path="modes.easy.random_option_count"]');if(options){options.min='1';options.max='100';}
  for(const el of $('editor').querySelectorAll('input:disabled'))el.dataset.readonly='true';lock(busy);
 }

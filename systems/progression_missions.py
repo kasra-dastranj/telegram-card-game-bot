@@ -78,7 +78,7 @@ class ProgressionMissions:
                 traits=payload.get('traits',[])
                 if trait_key(filters['trait']) not in {trait_key(trait) for trait in traits}:continue
             kind=mission['type'];eligible=False
-            if event_type=='match' and payload.get('qualified'):
+            if event_type=='match' and payload.get('qualified') and payload.get('origin')!='custom':
                 eligible=(kind=='quick_games' and mode in ('quick','legacy_pvp') or kind=='deck_games' and mode in ('deck','three_round') or kind=='competitive_wins' and payload.get('result')=='win' or kind in ('character_games','trait_games') or kind=='easy_games' and mode=='easy')
                 if kind=='period_score':progress+=score
             elif kind=='daily_claims':eligible=event_type=='daily_claim'
@@ -94,13 +94,16 @@ class ProgressionMissions:
                 'can_claim':visible and progress>=mission['target'] and not claimed,'visible':visible,'operation':operation,
                 'xp_reward':mission['xp_reward'],'coin_reward':mission['coin_reward']}
 
+    @classmethod
+    def visible_statuses(cls, conn, user, config):
+        for row in conn.execute('SELECT definition_json FROM economy_missions ORDER BY mission_id'):
+            item = cls.progress_in(conn, user, json.loads(row[0]), config)
+            if item['visible']:
+                yield item
+
     def list(self,user):
         def action(conn,version,config):
-            result=[]
-            for row in conn.execute('SELECT definition_json FROM economy_missions ORDER BY mission_id'):
-                item=self.progress_in(conn,user,json.loads(row[0]),config)
-                if item['visible']:result.append(item)
-            return result
+            return list(self.visible_statuses(conn, user, config))
         result=self.economy.run(action)
         return result if isinstance(result,list) else []
 

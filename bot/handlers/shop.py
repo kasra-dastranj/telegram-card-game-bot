@@ -430,7 +430,7 @@ class ShopHandlersMixin:
         keyboard = []
         for card in eligible:
             keyboard.append([InlineKeyboardButton(
-                f"{card.name} (P:{card.power} S:{card.speed} IQ:{card.iq})",
+                f"{card.name} (P:{card.power} IQ:{card.iq} Pop:{card.popularity} S:{card.speed})",
                 callback_data=f"shop_confirm_{eco_key}_{card.card_id}"
             )])
         keyboard.append([InlineKeyboardButton("🔙 شاپ", callback_data="shop_menu")])

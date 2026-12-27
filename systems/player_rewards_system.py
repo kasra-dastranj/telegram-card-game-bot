@@ -15,6 +15,10 @@ from systems.game_mode_system import ABILITY_DEFINITIONS, GameModeSystem
 from systems.card_inventory_system import CardInventorySystem
 
 
+def mission_priority(item):
+    return (bool(item['reward_claimed']), not item['can_claim'], item['mission_id'] == 'objdaily:main')
+
+
 class PlayerRewardsSystem:
     CLAIM_TIMEZONE = ZoneInfo("Asia/Tehran")
 
@@ -112,7 +116,8 @@ class PlayerRewardsSystem:
         if enabled(self.db):
             from systems.progression_missions import ProgressionMissions
             from systems.mission_board import MissionBoard
-            return MissionBoard(self.db).list(user_id)+ProgressionMissions(self.db).list(user_id)
+            rows = MissionBoard(self.db).list(user_id) + ProgressionMissions(self.db).list(user_id)
+            return sorted(rows, key=mission_priority)
         conn = sqlite3.connect(self.db.db_path)
         conn.row_factory = sqlite3.Row
         try:
@@ -144,7 +149,7 @@ class PlayerRewardsSystem:
                     "completed": bool(row["completed"]), "reward_claimed": bool(row["reward_claimed"]),
                     "rarity": row["rarity"], "can_claim": bool(row["completed"]) and not bool(row["reward_claimed"]) and row["rarity"] == "epic",
                 })
-            return result
+            return sorted(result, key=mission_priority)
         finally:
             conn.close()
 

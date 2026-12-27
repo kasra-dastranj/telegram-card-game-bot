@@ -17,12 +17,29 @@ def button(bot, context, user_id, card):
     counts = CardInventorySystem(bot.db).counts(user_id, card.card_id)
     if sum(counts.get(form, 0) > 0 for form in FORMS) < 2:
         return None
+    token = remember(context, card.card_id)
+    return Button('🔄 انتخاب نوع کارت', callback_data='cf:' + token + ':menu')
+
+
+def remember(context, card_id):
     choices = context.user_data.setdefault('card_form_choices', {})
     while len(choices) >= 40:
         choices.pop(next(iter(choices)))
     token = uuid.uuid4().hex
-    choices[token] = card.card_id
-    return Button('🔄 انتخاب نوع کارت', callback_data='cf:' + token + ':menu')
+    choices[token] = card_id
+    return token
+
+
+def profile_button(bot, context, user_id, card):
+    from systems.profile_card import selected
+    form = card.rarity.value
+    if card.origin != 'official' or form not in FORMS or getattr(context, 'user_data', None) is None:
+        return None
+    current = selected(bot.db, user_id)
+    pinned = current and (current['card_id'], current['rarity']) == (card.card_id, form)
+    title = 'برداشتن از پروفایل' if pinned else 'نمایش در پروفایل'
+    action = 'remove' if pinned else 'pin'
+    return Button('🎴 ' + title, callback_data=f'pc:{remember(context, card.card_id)}:{action}_{form}')
 
 
 def back():
@@ -38,7 +55,21 @@ async def handle(bot, update, context):
     parts = (query.data or '').split(':')
     choices = context.user_data.get('card_form_choices', {})
     card_id = choices.get(parts[1]) if len(parts) == 3 else None
-    if not card_id or parts[2] not in (*FORMS, 'menu'):
+    if not card_id:
+        await query.answer('این دکمه قدیمی است؛ کارتت را دوباره باز کن.', show_alert=True)
+        return
+    action, _, form = parts[2].partition('_')
+    if parts[0] == 'pc' and action in ('pin', 'remove') and form in FORMS:
+        from systems.profile_card import choose
+        try:
+            choose(bot.db, query.from_user.id, card_id, form, remove=action == 'remove')
+        except ValueError:
+            await query.answer('این فرم در موجودی‌ات نیست.', show_alert=True)
+            return
+        await query.answer('کارت منتخب به‌روز شد.')
+        await bot._show_card_info(query, card_id, context, send_sticker=False)
+        return
+    if parts[0] != 'cf' or parts[2] not in (*FORMS, 'menu'):
         await query.answer('این دکمه قدیمی است؛ کارتت را دوباره باز کن.', show_alert=True)
         return
     user_id = query.from_user.id

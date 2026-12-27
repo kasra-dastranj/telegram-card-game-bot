@@ -217,7 +217,7 @@ class FusionHandlersMixin:
         for card in cards:
             rarity_emoji = {"normal": "🟢", "epic": "🟣", "legend": "🟡"}.get(card.rarity.value, "⚪")
             keyboard.append([InlineKeyboardButton(
-                f"{rarity_emoji} {card.name} (P:{card.power} S:{card.speed} IQ:{card.iq} Pop:{card.popularity})",
+                f"{rarity_emoji} {card.name} (P:{card.power} IQ:{card.iq} Pop:{card.popularity} S:{card.speed})",
                 callback_data=f"fusion_upgrade_{fusion_type}_{card.card_id}"
             )])
         keyboard.append([InlineKeyboardButton("🔙 بازگشت", callback_data=f"fusion_start_{fusion_type}")])

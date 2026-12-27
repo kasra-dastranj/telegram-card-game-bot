@@ -47,7 +47,7 @@ class MatchContext:
         for value in (self.friendly_loss_hearts, self.competitive_loss_hearts):
             if type(value) is not int or value < 0:
                 raise ValueError("invalid_heart_policy")
-        if type(self.easy_min_qualified_players) is not int or self.easy_min_qualified_players < 5:
+        if type(self.easy_min_qualified_players) is not int or self.easy_min_qualified_players < 3:
             raise ValueError("invalid_easy_threshold")
 
     def to_json(self):
@@ -120,7 +120,7 @@ def bind_new_context(conn, match_key, mode, selection_variant="normal", *, varia
         freeze_scoring(conn,match_key)
     context = legacy_context(mode, selection_variant, settings_in(conn))
     flags=settings_in(conn)
-    if variant=='friendly' and (mode!='quick' or not flags['quick_friendly_enabled'] or not enabled_in(conn)):
+    if variant=='friendly' and (mode!='quick' or not flags['quick_friendly_enabled'] or not flags['custom_cards_enabled'] or not enabled_in(conn)):
         raise ValueError('friendly_disabled')
     if allow_custom_cards and (mode!='easy' or not flags['easy_custom_cards_enabled'] or not flags['custom_cards_enabled'] or not enabled_in(conn)):
         raise ValueError('easy_custom_disabled')
@@ -254,9 +254,6 @@ def future_settlement_policy(context, outcome, *, valid=True, qualified_player_i
         raise ValueError("invalid_match_result")
     if not valid:
         return SettlementDecision(False, False, 0, "invalid")
-    if context.mode == "quick" and context.variant == "friendly":
-        return SettlementDecision(False, False, context.friendly_loss_hearts if outcome == "loss" else 0,
-                                  "none")
     if context.mode == "practice":
         return SettlementDecision(False, False, 0, "none")
     if context.mode == "easy":
@@ -274,7 +271,6 @@ def project_future_award(item, decision):
     """Preview only: separate reward and ranked effects from heart loss.
 
     Phase 2 must connect ranked_progress to ALL history/mission/achievement writers.
-    Never pass this preview into an unaware legacy history writer for Friendly.
     """
     result = dict(item)
     if not decision.reward_eligible:

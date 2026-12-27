@@ -267,7 +267,7 @@ def test_match_matrix_restart_retry_snapshot(game,mode,values,outcome):
 
 
 @pytest.mark.parametrize('rounds,xps,score',[(3,[10,5,3],1),(5,[15,10,8],2),(10,[20,15,13],3),(1,[0,0,0],0)])
-@pytest.mark.parametrize('count',[4,5])
+@pytest.mark.parametrize('count',[2,3,5])
 def test_easy_threshold_shared_rank_partial_attendance(game,rounds,xps,score,count):
     from systems.game_mode_system import GameModeSystem
     GameModeSystem(game)
@@ -279,10 +279,11 @@ def test_easy_threshold_shared_rank_partial_attendance(game,rounds,xps,score,cou
         conn.execute('INSERT INTO game_match_states VALUES(?,?,?)',('easytest',json.dumps(state),datetime.now(timezone.utc).isoformat()))
         awards={user:{'result':'win' if user<=2 else 'loss','card_id':'deadpool','easy_final':{'scores':scores,'participants':list(range(1,count+1))}} for user in range(1,count+1)}
         result=MatchRewardsSystem.award(conn,'easytest','easy',awards)
-    assert result['1']['xp']==(xps[0] if count>=5 else 0)
+    assert result['1']['xp']==(xps[0] if count>=3 else 0)
     assert result['2']['xp']==result['1']['xp']
-    assert result['3']['xp']==(xps[2] if count>=5 else 0)
-    assert result['1']['score']==(score if count>=5 else 0)
+    if count >= 3:
+        assert result['3']['xp'] == xps[2]
+    assert result['1']['score']==(score if count>=3 else 0)
     assert rows(game,'SELECT DISTINCT hearts FROM players')==[(8,)]
 
 
@@ -836,3 +837,26 @@ def test_telegram_shop_confirmation_uses_same_atomic_quote(game):
     asyncio.run(handle(SimpleNamespace(db=game),update,context))
     assert rows(game,'SELECT coins FROM players WHERE user_id=1')==[(900,)]
     assert rows(game,"SELECT quantity FROM player_economy_items WHERE user_id=1 AND item='silver_ticket'")==[(1,)]
+
+
+def test_upgrade_notice_only_on_crossing_with_current_item_count(game):
+    from bot.progress_notifications import message
+    from systems.progress_notices import pending, finish
+    with sqlite3.connect(game.db_path) as conn:
+        conn.execute('DELETE FROM progress_checks')
+        conn.execute("UPDATE player_card_stacks SET quantity=2 WHERE user_id=1")
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'normal')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+    notices = pending(game)
+    assert len(notices) == 2
+    for user, key, info in notices:
+        text, keyboard = message(info)
+        assert user == 1 and 'Deadpool' in text
+        assert ('کارت ارتقا کم داری' in text) == (info['form'] == 'epic')
+        assert keyboard.inline_keyboard[0][0].callback_data == 'v2_cards_0'
+        finish(game, user, key, True)
+    with sqlite3.connect(game.db_path) as conn:
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'normal')
+        CardInventorySystem.grant_in(conn, 1, 'deadpool', 'epic')
+    assert pending(game) == []

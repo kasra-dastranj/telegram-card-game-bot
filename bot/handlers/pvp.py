@@ -560,7 +560,7 @@ class PvPHandlersMixin:
             rarity_colors = {CardRarity.NORMAL: "🟢", CardRarity.EPIC: "🟣", CardRarity.LEGEND: "🟡", CardRarity.RARE: "🔵"}
             for card in cards:
                 color = rarity_colors.get(card.rarity, "⚪")
-                stats = f"💪{card.power} ⚡{card.speed} 🧠{card.iq} ❤️{card.popularity}"
+                stats = f"\u2066💪{card.power} 🧠{card.iq} ❤️{card.popularity} ⚡{card.speed}\u2069"
                 keyboard.append([InlineKeyboardButton(f"{color} {card.name} ({stats})", callback_data=f"pvp_card_{fight_id}_{card.card_id}")])
             total_pages = (total_count + 5) // 6
             nav_buttons = []

@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from migrations.migrate_card_trait_registry import copy_database
+from systems.easy_questions import add_composite_questions_once
 from systems.shared_foundation import ensure_foundation_schema, settings_in
 
 
@@ -18,6 +19,7 @@ def apply_migration(database):
         with conn:
             conn.execute('BEGIN IMMEDIATE')
             ensure_foundation_schema(conn)
+            add_composite_questions_once(conn)
             settings_in(conn)
             if conn.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
                 raise RuntimeError('Migration integrity check failed')

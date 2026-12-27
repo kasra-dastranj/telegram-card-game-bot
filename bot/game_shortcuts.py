@@ -16,10 +16,11 @@ def parse(text):
     if value in ('ادامه بازی','لغو دعوت'):return {'action':value}
     match=re.fullmatch(r'ایزی\s*([0-9]+)(?:\s+(سفارشی))?',value)
     if match:return {'mode':'easy','rounds':int(match[1]),'custom':bool(match[2])}
-    match=re.fullmatch(r'(کوییک|کوئیک|کویک|دک) (اصلی|نرمال|رندوم|دوستانه|دوستانه رندوم)( لینک| حریف تصادفی)?',value)
+    match=re.fullmatch(r'(کوییک|کوئیک|کویک|دک) (اصلی|نرمال|رندوم|دوستانه|دوستانه رندوم|اصلی سفارشی|نرمال سفارشی|رندوم سفارشی)( لینک| حریف تصادفی)?',value)
     if not match:return None
     mode='deck' if match[1]=='دک' else 'quick'
-    variant={'اصلی':'normal','نرمال':'normal','رندوم':'random','دوستانه':'friendly','دوستانه رندوم':'friendly_random'}[match[2]]
+    variant={'اصلی':'normal','نرمال':'normal','رندوم':'random','دوستانه':'friendly','دوستانه رندوم':'friendly_random',
+             'اصلی سفارشی':'friendly','نرمال سفارشی':'friendly','رندوم سفارشی':'friendly_random'}[match[2]]
     if mode=='deck' and (variant.startswith('friendly') or match[3]):return None
     return {'mode':mode,'variant':variant,'route':(match[3] or '').strip()}
 
@@ -97,7 +98,7 @@ async def handle(bot,update,context):
                     query.data=command;await bot.game_source_handler(proxy,context)
     except ValueError as exc:
         error={'invalid_round_count':'تعداد راند ایزی باید ۱، ۳، ۵ یا ۱۰ باشد.',
-            'friendly_disabled':'حالت دوستانه فعلاً غیرفعال است.',
+            'friendly_disabled':'ورود کارت سفارشی به کوییک فعلاً غیرفعال است.',
             'easy_custom_disabled':'ورود کارت سفارشی فعلاً غیرفعال است.'}.get(str(exc),str(exc))
         await message.reply_text(error,parse_mode=None)
     return True

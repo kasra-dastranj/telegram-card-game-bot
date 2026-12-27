@@ -54,7 +54,7 @@ def custom_gameplay_notice(db):
         return 'استفاده از کارت شخصی‌سازی‌شده در بازی فعلاً از تنظیمات مدیریت غیرفعاله؛ کارتت توی موجودیت محفوظ می‌مونه.'
     modes = []
     if flags['quick_friendly_enabled']:
-        modes.append('Quick دوستانه')
+        modes.append('کوییک با کارت سفارشی')
     if flags['easy_custom_cards_enabled']:
         modes.append('Easy با انتخاب «بله»')
     modes.append('تمرین با ASO')
