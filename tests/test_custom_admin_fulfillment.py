@@ -196,3 +196,21 @@ def test_custom_collection_options_and_round_trip(custom):
     edit['card']['collections'] = ['سریال']
     assert post(custom, 'revise', edit).status_code == 200
     assert custom[1].modes.get_card_metadata(key)['collections'] == ['سریال']
+
+
+def test_trait_update_clears_preexisting_custom_and_rare_assignments(custom):
+    from systems.trait_vocabulary_update import apply_once
+    from core.models import Card, CardRarity
+    db, api, _ = custom
+    data = form()
+    data['card']['traits'] = ['Ruthless', 'Marksman', 'Hero']
+    key = post(custom, 'fulfill', data).get_json()['card_id']
+    db.add_card(Card('rare', 'Rare', CardRarity.RARE, 5, 6, 7, 8, []))
+    api.modes.set_card_metadata('rare', traits=['marksman', 'cruel', 'military', 'shooter'])
+    assert apply_once(db)
+    assert api.modes.get_card_metadata(key)['traits'] == ['Hero']
+    payload = json.loads(definition(custom, key)['payload_json'])
+    assert payload['traits'] == payload['metadata']['traits'] == ['Hero']
+    assert api.modes.get_card_metadata('rare')['traits'] == ['Ruthless', 'Soldier', 'Marksman']
+    assert definition(custom, key)['status'] == 'active'
+    assert count(custom, 'custom_grants') == 2

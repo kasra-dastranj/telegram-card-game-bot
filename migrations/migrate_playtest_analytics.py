@@ -1,4 +1,4 @@
-"""Prepare only the additive playtest schema, using the owner backup/copy workflow."""
+"""Upgrade playtest storage on an owner-reviewed backup or preview copy."""
 
 import argparse
 import sqlite3
@@ -27,7 +27,8 @@ def apply_migration(database):
         ensure_schema(conn)
         ensure_match_triggers(conn)
         after = _objects(conn)
-        if any(after.get(key) != sql for key, sql in before.items()):
+        if any(after.get(key) != sql for key, sql in before.items()
+               if not key[1].startswith('playtest_')):
             raise RuntimeError("Existing SQLite objects changed")
         added = sorted(name for (_, name) in after.keys() - before.keys())
         if any(not name.startswith("playtest_") for name in added):
