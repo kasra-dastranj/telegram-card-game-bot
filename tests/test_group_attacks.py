@@ -501,6 +501,41 @@ def test_private_message_failure_refunds_opted_player(scene):
     with sqlite3.connect(db.db_path) as conn:require_free_in(conn,1)
 
 
+@pytest.mark.parametrize('photo_sent', [True, False])
+def test_reroll_shows_new_arena_before_stat_selection(scene, monkeypatch, photo_sent):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from bot.group_attacks import handle
+
+    db, system = scene
+    event = setup(scene)
+    key = event['id']
+    system.modes.grant_ability(1, 'reroll_arena', 1)
+    joined = system.join(key, 0, 1, -100)
+    system.choose_card(key, 0, 1, joined['slots'][0]['cards'].index('strong'))
+    arena = dict(joined['slots'][0]['arena'], id='forest', arena_id='forest',
+                 name='جنگل', name_fa='جنگل', disabled_stats=['speed'])
+    monkeypatch.setattr(system.modes, '_random_arena', lambda exclude=None: arena)
+    send = AsyncMock(return_value=photo_sent)
+    monkeypatch.setattr('bot.battle_visual_delivery.send_arena', send)
+    context = NS(bot_data={}, bot=NS(send_message=AsyncMock()))
+    query = NS(data=f'ga_ability:{key}:0:reroll_arena', from_user=NS(id=1),
+               message=NS(chat_id=1), answer=AsyncMock(), edit_message_text=AsyncMock())
+    update = NS(callback_query=query, effective_user=query.from_user)
+    asyncio.run(handle(NS(db=db, modes=system.modes), update, context))
+    send.assert_awaited_once_with(context, 1, key, arena, 'quick')
+    if photo_sent:
+        context.bot.send_message.assert_not_called()
+    else:
+        assert 'سرعت' in context.bot.send_message.await_args.kwargs['text']
+    panel = query.edit_message_text.await_args
+    assert 'جنگل' in panel.args[0]
+    assert all('speed' not in row[0].callback_data for row in panel.kwargs['reply_markup'].inline_keyboard)
+    assert system.get(key)['slots'][0]['phase'] == 'stat'
+    assert not system.modes.list_player_abilities(1)
+
+
 def test_concurrent_final_choice_pays_once(scene):
     db,engine=scene;event=setup(scene)
     joined=engine.join(event['id'],0,1,-100)
