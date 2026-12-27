@@ -361,8 +361,17 @@ class ProgressionEconomy:
         else:
             window_key=period_bounds(config,rule['window'])[2] if rule['window']!='none' else 'lifetime'
             count=ProgressionEconomy.counter(conn,user,item,window_key)
-        if count>60:raise ValueError('price_limit')
-        price=rule['price']*rule['factor']**count
+        if item == 'permanent_heart' and rule['factor'] > 1:
+            price = rule['price']
+            remaining = count
+            while remaining and 0 < price < 800:
+                price *= rule['factor']
+                remaining -= 1
+            if price >= 800:
+                price += 200 * remaining
+        else:
+            if count>60:raise ValueError('price_limit')
+            price=rule['price']*rule['factor']**count
         if price>2**62:raise ValueError('price_limit')
         return price,count,window_key
 

@@ -388,10 +388,40 @@ def test_shop_quotes_price_escalation_concurrency(game,item):
     assert economy.purchase(1,quote2['quote_id'])['error_code']=='price_changed'
 
 
+def test_permanent_heart_prices_and_capacity(game):
+    economy = ProgressionEconomy(game)
+    with sqlite3.connect(game.db_path) as conn:
+        conn.execute('UPDATE players SET coins=1000000 WHERE user_id=1')
+    for count in range(90):
+        quote = economy.quote(1, 'permanent_heart')
+        expected = 100 * 2**count if count < 3 else 800 + 200 * (count - 3)
+        assert quote['price'] == expected
+        assert economy.purchase(1, quote['quote_id'])['ok']
+    assert rows(game, 'SELECT max_hearts FROM players WHERE user_id=1') == [(98,)]
+    assert economy.quote(1, 'permanent_heart')['error_code'] == 'heart_cap'
+
+
+def test_existing_heart_cap_migrates_once_without_changing_players(game):
+    from systems.progression_config import ensure_progression_schema
+    with sqlite3.connect(game.db_path) as conn:
+        config = config_in(conn)[1]
+        config['hearts']['cap'] = 20
+        save_config_in(conn, config, 'old-settings')
+        conn.execute("DELETE FROM economy_state WHERE key='permanent_heart_cap_100_applied'")
+        conn.execute('UPDATE players SET hearts=4,max_hearts=18 WHERE user_id=1')
+        conn.execute('UPDATE progression_capacities SET purchased_hearts=10 WHERE user_id=1')
+        ensure_progression_schema(conn)
+        version, updated = config_in(conn)
+        assert updated['hearts']['cap'] == 100
+        assert conn.execute('SELECT hearts,max_hearts FROM players WHERE user_id=1').fetchone() == (4,18)
+        ensure_progression_schema(conn)
+        assert config_in(conn)[0] == version
+
+
 def test_heart_shop_reserves_future_level_bonus(game):
     with sqlite3.connect(game.db_path) as conn:
-        conn.execute('UPDATE progression_capacities SET purchased_hearts=10 WHERE user_id=1')
-        conn.execute('UPDATE players SET max_hearts=18,coins=10000 WHERE user_id=1')
+        conn.execute('UPDATE progression_capacities SET purchased_hearts=90 WHERE user_id=1')
+        conn.execute('UPDATE players SET max_hearts=98,coins=10000 WHERE user_id=1')
     assert ProgressionEconomy(game).quote(1,'permanent_heart')['error_code']=='heart_cap'
 
 

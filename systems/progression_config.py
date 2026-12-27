@@ -45,7 +45,7 @@ def seed_config():
                  "risk":{"win":25,"tie":0,"loss":5,"score":0}},
         "easy":{"min_players":3,"rounds":{"3":{"xp":[10,5,3],"score":1},
                     "5":{"xp":[15,10,8],"score":2},"10":{"xp":[20,15,13],"score":3}}},
-        "hearts":{"base":8,"cap":20,"reserve_future_level_bonus":True},
+        "hearts":{"base":8,"cap":100,"reserve_future_level_bonus":True},
         "slots":{"base":3},
         "claim":{"daily_ticket_percent":20,"silver_tickets":3,"duplicate_threshold":3,
                  "duplicate_factor":0.5,"base_weight":1,"weights":{},"daily_pool":[],"silver_pool":[]},
@@ -173,6 +173,12 @@ def ensure_progression_schema(conn):
         if current['easy']['min_players'] == 5:
             current['easy']['min_players'] = 3
             save_config_in(conn, current, 'easy_min_players_3')
+    marker = 'permanent_heart_cap_100_applied'
+    if conn.execute("INSERT OR IGNORE INTO economy_state VALUES(?, '1')", (marker,)).rowcount:
+        _, current = config_in(conn)
+        if current['hearts']['cap'] != 100:
+            current['hearts']['cap'] = max(100, current['hearts']['base'])
+            save_config_in(conn, current, 'permanent_heart_cap_100')
 
 
 def enabled_in(conn):

@@ -171,6 +171,6 @@ def test_capacity_rewards_and_reservation_ignore_edited_past_levels(scene):
         assert c.execute('SELECT level_hearts,level_slots,purchased_hearts,purchased_slots FROM progression_capacities WHERE user_id=2').fetchone()==(2,3,0,0)
     data=read(db);data['levels'][1]['rewards']=[{'kind':'max_hearts','amount':20}];save(db,data)
     assert ProgressionEconomy(db).quote(2,'permanent_heart')['ok']
-    data=read(db);data['levels'][2]['rewards']=[{'kind':'max_hearts','amount':20}];save(db,data)
+    data=read(db);data['levels'][2]['rewards']=[{'kind':'max_hearts','amount':100}];save(db,data)
     award(db,2,200,'cap-clipped')
-    with sqlite3.connect(db.db_path) as c:assert c.execute('SELECT max_hearts FROM players WHERE user_id=2').fetchone()[0]==20
+    with sqlite3.connect(db.db_path) as c:assert c.execute('SELECT max_hearts FROM players WHERE user_id=2').fetchone()[0]==100

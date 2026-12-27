@@ -58,7 +58,7 @@ def read(db,key=None,mode=None):
         from systems.request_controls import current_in as controls_in,CATEGORIES
         return {**result,'deck_scoring':scoring_in(conn),'economy_version':version,'rewards_active':enabled_in(conn),
                 'request_controls':controls_in(conn),'request_categories':{k:v[0] for k,v in CATEGORIES.items()},
-                'base_hearts':config['hearts']['base'],
+                'base_hearts':config['hearts']['base'], 'heart_cap':config['hearts']['cap'],
                 'rewards':{'quick':config['match']['quick'],'deck':config['match']['deck'],'easy':config['easy']}}
 
 
@@ -104,8 +104,11 @@ def save(db,actor,body):
         base=body.get('base_hearts',config['hearts']['base'])
         if type(base) is not int or not 1<=base<=1000:raise ValueError('جان پایه باید عددی بین ۱ تا ۱۰۰۰ باشد.')
         candidate['hearts']['base']=base
-        # Preserve the existing headroom for future permanent-heart purchases.
-        candidate['hearts']['cap']+=base-config['hearts']['base']
+        # Keep the 100-heart ceiling when changing the starting capacity.
+        if config['hearts']['cap'] == 100:
+            if base > 100:raise ValueError('جان پایه نمی‌تواند از سقف ۱۰۰ قلب بیشتر باشد.')
+        else:
+            candidate['hearts']['cap']+=base-config['hearts']['base']
         # Full existing economy validation protects rank rewards, player thresholds and shapes.
         from systems.progression_config import validate_config
         candidate=validate_config(candidate)
