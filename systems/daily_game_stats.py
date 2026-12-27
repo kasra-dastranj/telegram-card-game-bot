@@ -23,6 +23,16 @@ def ensure_daily(conn):
         COALESCE((SELECT started_at FROM playtest_periods WHERE id='all-players'),
                  strftime('%Y-%m-%dT%H:%M:%fZ','now')))""").rowcount:
         _carry_recent_totals(conn)
+    # Prune once per new day, keeping repeated startup and deployment checks read-only.
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS playtest_daily_retention AFTER INSERT ON playtest_daily
+        BEGIN
+        DELETE FROM playtest_daily_matches WHERE day<date(NEW.day,'-29 days');
+        DELETE FROM playtest_daily_active WHERE day<date(NEW.day,'-29 days');
+        DELETE FROM playtest_daily WHERE day<date(NEW.day,'-29 days');
+        END""")
+
+
+def ensure_daily_triggers(conn):
     conn.execute(f"""CREATE TRIGGER IF NOT EXISTS playtest_daily_gameplay AFTER INSERT ON objective_events
         BEGIN
         INSERT INTO playtest_daily(day,events,coins_in,coins_out) VALUES({DAY},1,0,0)
@@ -32,14 +42,13 @@ def ensure_daily(conn):
             ON CONFLICT DO NOTHING;
         END""")
     conn.execute(f"""CREATE TRIGGER IF NOT EXISTS playtest_daily_reward AFTER INSERT ON reward_ledger
+        WHEN NEW.event_type != 'tester_provision'
         BEGIN
         INSERT INTO playtest_daily(day,events,coins_in,coins_out)
             VALUES({DAY},1,max(0,NEW.coins),max(0,-NEW.coins))
             ON CONFLICT(day) DO UPDATE SET events=events+1,
                 coins_in=coins_in+excluded.coins_in, coins_out=coins_out+excluded.coins_out;
         END""")
-    for table in ('playtest_daily_matches', 'playtest_daily_active', 'playtest_daily'):
-        conn.execute(f"DELETE FROM {table} WHERE day<date('now','+03:30','-29 days')")
 
 
 def ensure_match_counts(conn):

@@ -89,9 +89,9 @@ def apply_once(db):
             return False
         ensure_trait_registry_schema(conn)
         aliases = dict(conn.execute('SELECT old_key,name FROM card_trait_aliases'))
-        changes = {old: new for old, new in RENAMES.items() if old not in aliases}
-        if not any(conn.execute('SELECT 1 FROM card_trait_registry WHERE trait_key=?', (old,)).fetchone()
-                   for old in changes):
+        registered = {row[0] for row in conn.execute('SELECT trait_key FROM card_trait_registry')}
+        changes = {old: new for old, new in RENAMES.items() if old in registered and old not in aliases}
+        if not changes:
             return True
         retired = {name.casefold() for name in changes.values() if name != 'Soldier'}
         changed = _remove_old_assignments(conn, retired)

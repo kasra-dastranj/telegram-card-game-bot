@@ -97,7 +97,6 @@ def ensure_schema(conn):
             at TEXT NOT NULL,kind TEXT NOT NULL,config_version INTEGER,economy_v2 INTEGER NOT NULL,
             mode_revision INTEGER NOT NULL,match_ref TEXT,payload TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS playtest_member_user ON playtest_members(user_id,period_id)",
-        "CREATE INDEX IF NOT EXISTS playtest_active_group ON playtest_periods(group_id,ends_at) WHERE stopped_at IS NULL",
         "CREATE INDEX IF NOT EXISTS playtest_event_ref ON playtest_events(period_id,match_ref) WHERE match_ref IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS playtest_event_time ON playtest_events(period_id,at,id)",
         """CREATE INDEX IF NOT EXISTS playtest_event_latest
@@ -119,6 +118,7 @@ def ensure_schema(conn):
         conn.execute(sql)
     if 'group_id' not in {row[1] for row in conn.execute('PRAGMA table_info(playtest_periods)')}:
         conn.execute('ALTER TABLE playtest_periods ADD COLUMN group_id INTEGER')
+    conn.execute("CREATE INDEX IF NOT EXISTS playtest_active_group ON playtest_periods(group_id,ends_at) WHERE stopped_at IS NULL")
     from systems.daily_game_stats import ensure_daily
     ensure_daily(conn)
     conn.execute('DROP TRIGGER IF EXISTS playtest_enroll_player')
@@ -161,6 +161,9 @@ def ensure_economy_triggers(conn):
     """Reattach telemetry if the owner recreates an already instrumented ledger."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='playtest_periods'").fetchone():
         return
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='playtest_daily'").fetchone():
+        from systems.daily_game_stats import ensure_daily_triggers
+        ensure_daily_triggers(conn)
     _trigger(conn, "reward", "reward_ledger", "INSERT", "NEW.user_id", "reward", """
         json_object('source',NEW.source,'type',NEW.event_type,'coins',NEW.coins,'xp',NEW.xp,
                     'score',NEW.score,'hearts',NEW.hearts,'applied_config_version',NEW.config_version,

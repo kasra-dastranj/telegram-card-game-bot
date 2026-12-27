@@ -1,4 +1,4 @@
-"""Prepare only the additive playtest schema, using the owner backup/copy workflow."""
+"""Upgrade playtest storage on an owner-reviewed backup or preview copy."""
 
 import argparse
 import sqlite3

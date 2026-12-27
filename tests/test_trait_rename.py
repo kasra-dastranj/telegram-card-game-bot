@@ -162,6 +162,14 @@ def test_catalog_correction_retains_already_renamed_cards(tmp_path):
     assert db.get_card_variant(card, 'normal')['traits'] == ['Marksman']
 
 
+def test_catalog_correction_keeps_unrelated_target_without_source(tmp_path):
+    from systems.trait_vocabulary_update import apply_once
+    db, client = _client(tmp_path)
+    card = client.post('/api/cards/family', json=_family(traits=['shooter', 'Ruthless'])).json['card']['id']
+    assert apply_once(db)
+    assert db.get_card_variant(card, 'normal')['traits'] == ['Marksman', 'Ruthless']
+
+
 def test_catalog_correction_rolls_back_after_second_rename(tmp_path, monkeypatch):
     from systems import trait_vocabulary_update as update
     db, client = _client(tmp_path)
