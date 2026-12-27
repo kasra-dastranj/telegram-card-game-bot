@@ -420,6 +420,35 @@ def test_bot_denies_wrong_group_or_nonmember_before_escrow(scene):
     assert not system.get(event['id'])['participants']
 
 
+@pytest.mark.parametrize('reason', ['hearts', 'tutorial', 'arena'])
+def test_join_explains_block_without_reserving_stakes(scene, reason):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+    from bot.group_attacks import handle
+    from systems import learning, player_hearts
+
+    db, system = scene
+    event = setup(scene)
+    with sqlite3.connect(db.db_path) as conn:
+        if reason == 'hearts':
+            conn.execute('UPDATE players SET hearts=0, last_heart_reset=? WHERE user_id=1', (now_utc().isoformat(),))
+            expected = player_hearts.EMPTY_MESSAGE
+        elif reason == 'tutorial':
+            learning.write_in(conn, 1, 'claim')
+            expected = learning.BLOCKED
+        else:
+            system.modes._random_arena = Mock(side_effect=ValueError('arena_pool_empty'))
+            expected = 'زمین بازی در دسترس نیست؛ بعداً دوباره امتحان کن.'
+    bot = NS(db=db, modes=system.modes, is_user_in_channel=AsyncMock(return_value=True))
+    context = NS(bot=NS(get_chat_member=AsyncMock(return_value=NS(status='member'))))
+    query = NS(data='ga_join:'+event['id']+':0', from_user=NS(id=1), message=NS(chat_id=1), answer=AsyncMock())
+    asyncio.run(handle(bot, NS(callback_query=query), context))
+    query.answer.assert_awaited_once_with(expected, show_alert=True)
+    assert not system.get(event['id'])['participants']
+    assert scalar(db, 'SELECT coins FROM players WHERE user_id=1') == 1000
+
+
 def test_daily_entry_limit_is_shared_between_groups_and_stakes_atomic(scene):
     db,engine=scene
     event=setup(scene,mutate=lambda c,a:c.update(user_daily_limit=1))

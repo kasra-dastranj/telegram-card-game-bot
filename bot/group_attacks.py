@@ -14,6 +14,8 @@ from core.display_text import isolate,ratio,signed
 from core.models import Card,CardRarity
 from systems.attack_catalog import read,write,remove,records
 from systems.group_attacks import GroupAttacks,now_utc,date,effective,STATS
+from systems.learning import BLOCKED as TUTORIAL_BLOCKED
+from systems.player_hearts import EMPTY_MESSAGE as NO_HEARTS
 
 logger=logging.getLogger(__name__)
 LABELS={'power':'💪 قدرت','speed':'⚡ سرعت','iq':'🧠 هوش','popularity':'❤️ محبوبیت'}
@@ -23,6 +25,10 @@ ERRORS={'attack_closed':'این حمله تموم شده؛ منتظر حملهٔ
         'attack_daily_limit':'سهم حمله‌های امروزت تموم شده؛ فردا دوباره بیا.',
         'attack_stake_shortage':'سکه یا قلبت برای جریمهٔ احتمالی کافی نیست؛ چیزی کم نشد.',
         'attack_no_cards':'اول کارت‌های اولیه‌ت رو از /start بگیر.',
+        NO_HEARTS: NO_HEARTS,
+        TUTORIAL_BLOCKED: TUTORIAL_BLOCKED,
+        'arena_pool_empty':'زمین بازی در دسترس نیست؛ بعداً دوباره امتحان کن.',
+        'progression_v2_disabled':'حمله فعلاً غیرفعاله.',
         'attack_choice_locked':'این انتخاب قبلاً ثبت شده؛ از آخرین دکمه‌ها ادامه بده.',
         'attack_choice_expired':'وقت این انتخاب تموم شده؛ نتیجه از پنل گروه مشخص می‌شه.',
         'no_alternative_arena':'زمین جایگزین آماده نیست؛ ابیلیتی مصرف نشد.',
@@ -254,7 +260,11 @@ async def handle(bot,update,context):
             if 'message is not modified' not in str(exc).lower():raise
     except (ValueError,IndexError) as exc:
         from systems.match_activity import ActiveMatchError,BUSY_MESSAGE
-        await query.answer(BUSY_MESSAGE if isinstance(exc,ActiveMatchError) else ERRORS.get(str(exc),'این انتخاب قابل انجام نیست؛ از آخرین پنل ادامه بده.'),show_alert=True)
+        message = BUSY_MESSAGE if isinstance(exc, ActiveMatchError) else ERRORS.get(str(exc))
+        if not message and query.data.startswith('ga_join:'):
+            logger.exception('Unexpected group attack admission error')
+            message = 'ورود به حمله انجام نشد؛ دوباره امتحان کن.'
+        await query.answer(message or 'این انتخاب قابل انجام نیست؛ از آخرین پنل ادامه بده.', show_alert=True)
     except Exception:
         if query.data.startswith(('ga_join:','ga_card:','ga_ability:','ga_stat:')):
             engine(bot).cancel(event_id)  # Never turn a failed private delivery into a paid loss.
