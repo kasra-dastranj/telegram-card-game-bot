@@ -223,6 +223,11 @@ def test_continuous_dashboard_and_export_include_players_without_manual_enrollme
 def test_migration_stops_automatic_test_and_retains_daily_history(scene):
     db, _, analytics = scene
     with sqlite3.connect(db.db_path) as conn:
+        # Recreate the previous schema where the group column did not exist.
+        for name, in conn.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'playtest_*'").fetchall():
+            conn.execute('DROP TRIGGER ' + name)
+        conn.execute('DROP INDEX playtest_active_group')
+        conn.execute('ALTER TABLE playtest_periods DROP COLUMN group_id')
         conn.execute("DELETE FROM playtest_daily_meta")
         conn.execute("""INSERT INTO playtest_periods(id,title,started_at,ends_at,settings,export_key)
                      VALUES(?, 'old', '2020-01-01T00:00:00Z','9999-12-31T23:59:59Z','{}','00')""", (CONTINUOUS,))
