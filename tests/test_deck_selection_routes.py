@@ -120,6 +120,23 @@ def test_private_picker_failure_releases_both_players(deck_ui):
     handler._schedule_mode_job.assert_not_called()
 
 
+def test_normal_deck_no_arena_reports_cancellation_on_final_confirmation(deck_ui):
+    handler, context, decks = deck_ui
+    request, fight_id = _launch(handler, context, 'inline_private')
+    handler._init_3round_battle = BattleHandlersMixin._init_3round_battle.__get__(handler)
+    handler._random_arena_id = Mock(return_value=None)
+    assert asyncio.run(handler._record_pvp_deck_selection(context, fight_id, 1, decks[1]))[0]
+
+    confirm = _query(handler._inline_deck_result_id(fight_id, 2, decks[2]), 2)
+    asyncio.run(handler.pvp_inline_deck_confirm_handler(SimpleNamespace(callback_query=confirm), context))
+
+    assert 'بازی لغو شد' in confirm.answer.await_args.args[0]
+    confirm.edit_message_text.assert_not_awaited()
+    assert handler.modes.get_state(request['request_id'])['end_reason'] == 'arena_pool_empty'
+    assert not handler.db.get_user_active_fights(1)
+    assert not handler.db.get_user_active_fights(2)
+
+
 def test_failed_handoff_closes_request_before_fight_creation(deck_ui):
     handler, context, _ = deck_ui
     request = handler.modes.create_group_challenge(1, 'deck', 'random', -100123)

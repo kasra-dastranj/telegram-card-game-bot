@@ -379,7 +379,7 @@ class BattleHandlersMixin:
         if not challenger_card or not opponent_card:
             logger.error(f"Cards not found for fight {fight_id}")
             if arena_mode == 'deck':
-                await self._fail_deck_start(context, fight, 'cards_unavailable', 'کارت‌های دک در دسترس نیستند.')
+                return await self._fail_deck_start(context, fight, 'cards_unavailable', 'کارت‌های دک در دسترس نیستند.')
             return
 
         # Deck همیشه یک زمین تصادفی و ثابت برای هر سه راوند دارد.
@@ -387,7 +387,7 @@ class BattleHandlersMixin:
         if not arena_id:
             logger.error("battle_start_blocked_empty_arena_pool fight_id=%s mode=%s", fight_id, arena_mode)
             if arena_mode == 'deck':
-                await self._fail_deck_start(context, fight, 'arena_pool_empty', 'فعلاً زمین فعالی برای دک مود وجود نداره.')
+                return await self._fail_deck_start(context, fight, 'arena_pool_empty', 'فعلاً زمین فعالی برای دک مود وجود نداره.')
             return
         await self._start_battle_with_arena(context, fight_id, fight, challenger_card, opponent_card, arena_id, query)
 
