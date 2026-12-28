@@ -36,6 +36,34 @@ ERR_DECK_NOT_FOUND  = "دک یافت نشد."
 ERR_NOT_OWNER       = "این دک متعلق به شما نیست."
 
 
+class DeckAdmissionError(ValueError):
+    def __init__(self, user_id, count):
+        self.user_id = user_id
+        self.needs_cards = count < CARD_COUNT
+        if self.needs_cards:
+            message = f'برای دک {CARD_COUNT} کارت متفاوت لازم داری. الان {count} کارت داری.'
+        else:
+            message = 'برای بازی یک دک چهارکارتی بساز یا دک قبلیت رو کامل کن.'
+        super().__init__(message)
+
+
+def admission_error_in(conn, user_id, variant):
+    """Validate ownership in the same transaction that accepts the invitation."""
+    owned = {row[0] for row in conn.execute(
+        """SELECT c.card_id FROM player_cards p JOIN cards c USING(card_id)
+           WHERE p.user_id=? AND c.origin='official'""", (user_id,))}
+    if len(owned) >= CARD_COUNT:
+        if variant == 'random':
+            return None
+        for row in conn.execute(
+            'SELECT card_id_1,card_id_2,card_id_3,card_id_4 FROM player_decks WHERE player_id=? AND is_valid=1',
+            (user_id,),
+        ):
+            if len(set(row)) == CARD_COUNT and owned.issuperset(row):
+                return None
+    return DeckAdmissionError(user_id, len(owned))
+
+
 class DeckSystem:
     """سیستم مدیریت دک‌های بازیکنان"""
 
@@ -217,7 +245,9 @@ class DeckSystem:
         for d in raw_decks:
             cards = self._load_deck_cards(player_id, d)
             total_pts = self._calc_points(cards)
-            valid=bool(d['is_valid']) and len(cards)==CARD_COUNT and len({c.card_id for c in cards})==CARD_COUNT
+            valid = (bool(d['is_valid']) and len(cards) == CARD_COUNT
+                     and len({c.card_id for c in cards}) == CARD_COUNT
+                     and all(c.card_id in owned_ids and is_card_eligible(c, MatchContext("deck")) for c in cards))
             missing=any(d.get(key) and d[key] not in owned_ids for key in CARD_KEYS)
             result.append({
                 'deck_id':     d['deck_id'],

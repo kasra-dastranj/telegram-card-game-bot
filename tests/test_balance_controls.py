@@ -105,7 +105,10 @@ def test_invalid_program_atomic_and_stale_editor(scene,bad):
 
 
 def test_deck_new_preview_old_invite_snapshot_and_handoff(scene):
-    db,modes,_=scene;request=modes.create_invite(1,'deck','random');key=request['request_id']
+    db,modes,_=scene
+    db.add_card(Card('d','d',CardRarity.NORMAL,5,5,5,5,[]))
+    for uid in (1,2):db.add_card_to_player(uid,'d')
+    request=modes.create_invite(1,'deck','random');key=request['request_id']
     old=deck_scoring.read(db,key);assert old==deck_scoring.defaults()
     data=mode_settings.read(db);data['deck_scoring'].update(round_win=9,trait=4,normal=0)
     mode_settings.save(db,'admin',data)
@@ -160,7 +163,7 @@ def test_dynamic_deck_help_zero_bonuses_and_api_level_save(scene):
     assert award(db,2,100,'api-level')['level_coins']==17
 
 
-def test_capacity_rewards_and_reservation_ignore_edited_past_levels(scene):
+def test_capacity_rewards_ignore_edited_past_levels(scene):
     from systems.progression_economy import ProgressionEconomy
     db,_,_=scene;data=read(db)
     for row in data['levels']:row['rewards']=[]
@@ -171,6 +174,7 @@ def test_capacity_rewards_and_reservation_ignore_edited_past_levels(scene):
         assert c.execute('SELECT level_hearts,level_slots,purchased_hearts,purchased_slots FROM progression_capacities WHERE user_id=2').fetchone()==(2,3,0,0)
     data=read(db);data['levels'][1]['rewards']=[{'kind':'max_hearts','amount':20}];save(db,data)
     assert ProgressionEconomy(db).quote(2,'permanent_heart')['ok']
-    data=read(db);data['levels'][2]['rewards']=[{'kind':'max_hearts','amount':20}];save(db,data)
+    data=read(db);data['levels'][2]['rewards']=[{'kind':'max_hearts','amount':100}];save(db,data)
+    assert ProgressionEconomy(db).quote(2,'permanent_heart')['ok']
     award(db,2,200,'cap-clipped')
-    with sqlite3.connect(db.db_path) as c:assert c.execute('SELECT max_hearts FROM players WHERE user_id=2').fetchone()[0]==20
+    with sqlite3.connect(db.db_path) as c:assert c.execute('SELECT max_hearts FROM players WHERE user_id=2').fetchone()[0]==100

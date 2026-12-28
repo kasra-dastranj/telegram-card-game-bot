@@ -13,8 +13,7 @@ PRODUCTS = {
     'permanent_heart': ('❤️', 'قلب دائمی', 'ظرفیت قلب‌هات یکی بیشتر می‌شه.', '#ffca80'),
 }
 STATUSES = {'hearts_full': 'قلب‌هات پره', 'heart_cap': 'ظرفیتت به سقف رسیده',
-            'stock_empty': 'فعلاً ناموجود', 'price_limit': 'فعلاً قابل خرید نیست',
-            'heart_policy_unset': 'فعلاً قابل خرید نیست'}
+            'stock_empty': 'فعلاً ناموجود', 'price_limit': 'فعلاً قابل خرید نیست'}
 
 
 def product(item):

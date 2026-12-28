@@ -46,7 +46,7 @@ class ProgressionEconomy:
                     'quote_expired':'پیش‌نمایش منقضی شده؛ دوباره قیمت را بگیر.',
                     'quote_not_found':'پیش‌نمایش خرید پیدا نشد؛ دوباره قیمت را بگیر.',
                     'hearts_full':'قلب‌ها پر هستند؛ هزینه‌ای پرداخت نشد.',
-                    'heart_cap':'ظرفیت قلب با احتساب جوایز آینده به سقف رسیده است.',
+                    'heart_cap':'ظرفیت قلب‌هات به سقف رسیده.',
                     'stock_empty':'موجودی این کالا تمام شده است.',
                     'active_match':'تا پایان مسابقه نمی‌توانی کارت را تغییر بدهی.',
                     'card_ineligible':'این کارت برای این عملیات مجاز نیست.',
@@ -349,10 +349,29 @@ class ProgressionEconomy:
             return row[0],0,'lifetime'
         rule=config['shop'].get(item)
         if not rule or not rule['enabled']:raise ValueError('item_unavailable')
-        window_key=period_bounds(config,rule['window'])[2] if rule['window']!='none' else 'lifetime'
-        count=ProgressionEconomy.counter(conn,user,item,window_key)
-        if count>60:raise ValueError('price_limit')
-        price=rule['price']*rule['factor']**count
+        if item == 'silver_ticket' and rule['window'] == 'weekly':
+            # Count by purchase time so tickets bought under the old Monday key still count.
+            start, end, window_key = period_bounds(config, 'weekly', week_start=4)  # Friday
+            count = conn.execute(
+                """SELECT COUNT(*) FROM reward_ledger
+                   WHERE user_id=? AND source='shop' AND json_extract(payload_json,'$.item')=?
+                     AND created_at>=? AND created_at<?""",
+                (user, item, start.isoformat(), end.isoformat()),
+            ).fetchone()[0]
+        else:
+            window_key=period_bounds(config,rule['window'])[2] if rule['window']!='none' else 'lifetime'
+            count=ProgressionEconomy.counter(conn,user,item,window_key)
+        if item == 'permanent_heart' and rule['factor'] > 1:
+            price = rule['price']
+            remaining = count
+            while remaining and 0 < price < 800:
+                price *= rule['factor']
+                remaining -= 1
+            if price >= 800:
+                price += 200 * remaining
+        else:
+            if count>60:raise ValueError('price_limit')
+            price=rule['price']*rule['factor']**count
         if price>2**62:raise ValueError('price_limit')
         return price,count,window_key
 
@@ -393,16 +412,8 @@ class ProgressionEconomy:
         capacity=capacities_in(conn,user,config)
         current=conn.execute('SELECT hearts FROM players WHERE user_id=?',(user,)).fetchone()[0]
         if item=='refill' and current>=capacity['max_hearts']:raise ValueError('hearts_full')
-        if item=='permanent_heart':
-            reserve=config['hearts']['reserve_future_level_bonus']
-            if reserve is None:raise ValueError('heart_policy_unset')
-            pending=max(0,sum(rule['hearts'] for rule in config['level_rewards'].values())-capacity['level_hearts']) if reserve and not capacity['legacy'] else 0
-            from systems.level_program import active_in as level_program_in
-            program=level_program_in(conn)
-            if reserve and program and not capacity['legacy']:
-                level=conn.execute('SELECT level FROM player_progression WHERE user_id=?',(user,)).fetchone()[0]
-                pending=sum(r['amount'] for row in program['levels'] if row['level']>level for r in row['rewards'] if r['kind']=='max_hearts')
-            if capacity['max_hearts']+pending>=config['hearts']['cap']:raise ValueError('heart_cap')
+        if item == 'permanent_heart' and capacity['max_hearts'] >= config['hearts']['cap']:
+            raise ValueError('heart_cap')
         stock=config['shop'][item]['stock']
         if stock is not None:
             sold=conn.execute("SELECT COUNT(*) FROM reward_ledger WHERE source='shop' AND json_extract(payload_json,'$.item')=?",(item,)).fetchone()[0]

@@ -201,7 +201,7 @@ def test_catalog_shows_real_availability_and_server_still_enforces_it(shop,condi
     else:
         with sqlite3.connect(bot.db.db_path) as conn:
             if condition=='hearts_full':conn.execute('UPDATE players SET hearts=8 WHERE user_id=1')
-            else:conn.execute('UPDATE progression_capacities SET base_hearts=20 WHERE user_id=1')
+            else:conn.execute('UPDATE progression_capacities SET base_hearts=100 WHERE user_id=1')
     click()
     products = renderer.call_args.args[0]['products']
     if condition=='disabled':assert not any(p['item']=='silver_ticket' for p in products)

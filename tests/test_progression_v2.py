@@ -388,11 +388,52 @@ def test_shop_quotes_price_escalation_concurrency(game,item):
     assert economy.purchase(1,quote2['quote_id'])['error_code']=='price_changed'
 
 
-def test_heart_shop_reserves_future_level_bonus(game):
+def test_permanent_heart_prices_and_capacity(game):
+    economy = ProgressionEconomy(game)
     with sqlite3.connect(game.db_path) as conn:
+        conn.execute('UPDATE players SET coins=1000000 WHERE user_id=1')
+    for count in range(92):
+        quote = economy.quote(1, 'permanent_heart')
+        expected = 100 * 2**count if count < 3 else 800 + 200 * (count - 3)
+        assert quote['price'] == expected
+        assert economy.purchase(1, quote['quote_id'])['ok']
+    assert rows(game, 'SELECT max_hearts FROM players WHERE user_id=1') == [(100,)]
+    assert economy.quote(1, 'permanent_heart')['error_code'] == 'heart_cap'
+
+
+def test_existing_heart_cap_migrates_once_without_changing_players(game):
+    from systems.progression_config import ensure_progression_schema
+    with sqlite3.connect(game.db_path) as conn:
+        config = config_in(conn)[1]
+        config['hearts']['cap'] = 20
+        save_config_in(conn, config, 'old-settings')
+        conn.execute("DELETE FROM economy_state WHERE key='permanent_heart_cap_100_applied'")
+        conn.execute('UPDATE players SET hearts=4,max_hearts=18 WHERE user_id=1')
         conn.execute('UPDATE progression_capacities SET purchased_hearts=10 WHERE user_id=1')
-        conn.execute('UPDATE players SET max_hearts=18,coins=10000 WHERE user_id=1')
-    assert ProgressionEconomy(game).quote(1,'permanent_heart')['error_code']=='heart_cap'
+        ensure_progression_schema(conn)
+        version, updated = config_in(conn)
+        assert updated['hearts']['cap'] == 100
+        assert conn.execute('SELECT hearts,max_hearts FROM players WHERE user_id=1').fetchone() == (4,18)
+        ensure_progression_schema(conn)
+        assert config_in(conn)[0] == version
+
+
+@pytest.mark.parametrize('future_hearts', [0, 2, 12])
+def test_heart_shop_uses_current_capacity_only(game, future_hearts):
+    economy = ProgressionEconomy(game)
+    with sqlite3.connect(game.db_path) as conn:
+        config = config_in(conn)[1]
+        config['hearts'].update(base=10, reserve_future_level_bonus=True)
+        config['level_rewards']['8']['hearts'] = future_hearts
+        config['level_rewards']['10']['hearts'] = 0
+        save_config_in(conn, config, 'test')
+        conn.execute('UPDATE progression_capacities SET purchased_hearts=86,level_hearts=3 WHERE user_id=1')
+        conn.execute('UPDATE players SET max_hearts=99,coins=10000,hearts=4,last_heart_reset=? WHERE user_id=1',
+                     (datetime.now(timezone.utc).isoformat(),))
+    quote = economy.quote(1, 'permanent_heart')
+    assert economy.purchase(1, quote['quote_id'])['ok']
+    assert rows(game, 'SELECT hearts,max_hearts FROM players WHERE user_id=1') == [(5,100)]
+    assert economy.quote(1, 'permanent_heart')['error_code'] == 'heart_cap'
 
 
 def test_temporary_copy_migration_preserves_data(game,tmp_path):
@@ -522,13 +563,38 @@ def test_last_copy_sell_invalidates_deck_with_reason(game):
     assert item['deck_id']==deck and not item['is_valid'] and 'کلکسیون' in item['invalid_reason']
 
 
+def test_silver_ticket_resets_friday_at_tehran_midnight(game, monkeypatch):
+    from systems import progression_config
+
+    class Clock(datetime):
+        instant = datetime(2026, 12, 24, 20, 29, 59, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr(progression_config, 'datetime', Clock)
+    with sqlite3.connect(game.db_path) as conn:
+        version, config = config_in(conn)
+        for index, timestamp in enumerate(('2026-12-24T20:30:00+00:00', '2026-12-28T10:00:00+00:00')):
+            apply_in(conn, f'old-ticket:{index}', 1, 'shop', 'shop_purchase', version,
+                     payload={'item': 'silver_ticket', 'window_key': '2026-12-21'},
+                     inventory={'silver_ticket': 1}, now=datetime.fromisoformat(timestamp))
+        Clock.instant = datetime(2026, 12, 31, 20, 29, 59, tzinfo=timezone.utc)
+        assert ProgressionEconomy.price_in(conn, 1, 'silver_ticket', config) == (400, 2, '2026-12-25')
+        assert period_bounds(config, 'weekly')[2] == '2026-12-28'
+        Clock.instant += timedelta(seconds=1)
+        assert ProgressionEconomy.price_in(conn, 1, 'silver_ticket', config) == (100, 0, '2027-01-01')
+        assert ProgressionEconomy.price_in(conn, 1, 'permanent_heart', config)[2] == 'lifetime'
+
+
 def test_shop_window_reset_keeps_ticket_inventory(game):
     economy=ProgressionEconomy(game)
     with sqlite3.connect(game.db_path) as conn:conn.execute('UPDATE players SET coins=10000 WHERE user_id=1')
     quote=economy.quote(1,'silver_ticket');assert economy.purchase(1,quote['quote_id'])['ok']
     assert economy.quote(1,'silver_ticket')['price']==200
     with sqlite3.connect(game.db_path) as conn:
-        conn.execute("UPDATE reward_ledger SET payload_json=json_set(payload_json,'$.window_key','2026-01-05') WHERE source='shop'")
+        conn.execute("UPDATE reward_ledger SET created_at='2026-01-05T00:00:00+00:00' WHERE source='shop'")
     assert economy.quote(1,'silver_ticket')['price']==100
     assert economy.inventory(1)['items']['silver_ticket']==1
 

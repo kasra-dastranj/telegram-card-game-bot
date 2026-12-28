@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from systems.arena_registry import ArenaRegistry
+from systems.deck_system import admission_error_in
 from systems.match_rewards_system import MatchRewardsSystem
 from systems.mode_access_system import ModeAccessSystem
 from systems.card_trait_registry import ensure_trait_registry_schema, remember_card_traits
@@ -524,6 +525,10 @@ class GameModeSystem:
         from systems.match_activity import require_free_in
         try:
             require_free_in(conn, creator_id)
+            if mode == 'deck':
+                issue = admission_error_in(conn, creator_id, variant)
+                if issue:
+                    raise issue
         except Exception:
             conn.close()
             raise
@@ -563,7 +568,10 @@ class GameModeSystem:
             (mode, variant, creator_id, now),
         ).fetchall()
         from systems.match_activity import active_in
-        row = next((candidate for candidate in row if not active_in(conn, candidate['creator_id']) and self.mode_access.check_in(conn,candidate['creator_id'],mode)[0]), None)
+        row = next((candidate for candidate in row
+                    if not active_in(conn, candidate['creator_id'])
+                    and self.mode_access.check_in(conn, candidate['creator_id'], mode)[0]
+                    and (mode != 'deck' or not admission_error_in(conn, candidate['creator_id'], variant))), None)
         if row:
             request_id = row["request_id"]
             updated = conn.execute(
@@ -642,6 +650,13 @@ class GameModeSystem:
             conn.rollback()
             conn.close()
             return False, str(exc), dict(row)
+        if row['mode'] == 'deck':
+            for uid in (opponent_id, row['creator_id']):
+                issue = admission_error_in(conn, uid, row['variant'])
+                if issue:
+                    conn.rollback()
+                    conn.close()
+                    return False, issue, dict(row)
         updated = conn.execute(
             """
             UPDATE game_requests

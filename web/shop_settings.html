@@ -5,7 +5,9 @@
 <section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><button id="connect" class="primary">اتصال</button><button id="logout" hidden>خروج</button></section><p id="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden><nav class="tabs"><button data-tab="items">آیتم‌ها؛ قیمت به سکه</button><button data-tab="coins">خرید سکه؛ قیمت به تومان</button><button data-tab="custom">کارت سفارشی</button></nav><section id="editor"></section><div class="sticky"><button id="save" class="primary">ذخیرهٔ تغییرات فروشگاه</button><button id="reload">بارگذاری دوباره</button><a href="admin-coins">🪙 افزودن سکه به بازیکن و سابقه</a></div></div>
 <script>
-const $=id=>document.getElementById(id);let token='',catalog=null,tab='items',selected=0,busy=false,dirty=false,blob=null;
+const $=id=>document.getElementById(id);
+let tab=new URLSearchParams(location.search).get('tab')==='custom'?'custom':'items';
+let token='',catalog=null,selected=0,busy=false,dirty=false,blob=null;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const get=path=>path.split('.').reduce((value,key)=>value?.[key],catalog);
 function set(path,value){const parts=path.split('.'),key=parts.pop();let target=catalog;for(const part of parts)target=target[part];target[key]=value;dirty=true;}
@@ -26,7 +28,7 @@ function render(){
   html='<h2>آیتم‌ها و ابیلیتی کارت‌ها</h2><label>آیتم<select id="item">'+catalog.items.map((p,index)=>`<option value="${index}" ${index===selected?'selected':''}>${esc(p.title)}</option>`).join('')+'</select></label>';
   html+=field(path+'.title','نام نمایشی','text','maxlength="80"')+field(path+'.description','توضیحات آیتم','textarea','maxlength="1000"');
   html+='<div class="row">'+field(path+'.price','قیمت پایه به سکه','number','min="0" step="1"')+field(path+'.order','جایگاه در فهرست','number','min="0" step="1"')+'</div>'+field(path+'.enabled','فروش فعال باشد','checkbox');
-  if(!p.key.startsWith('ability:'))html+=`<details><summary>تنظیمات قیمت و موجودی</summary><p class="muted">این تنظیمات فعلی آیتم است. ضریب ۱ یعنی قیمت ثابت؛ برای ضریب بالاتر قیمت خریدهای بعدی افزایش می‌یابد.</p>${field(path+'.factor','ضریب افزایش قیمت','number','min="1" step="1"')}<label>زمان شروع دوبارهٔ شمارش خریدها<select data-path="${path}.window">${[['none','همیشگی'],['daily','روزانه'],['weekly','هفتگی']].map(([key,title])=>`<option value="${key}" ${p.window===key?'selected':''}>${title}</option>`).join('')}</select></label>${field(path+'.stock','تیراژ کل فروش؛ خالی یعنی نامحدود','number','min="0" step="1"')}</details>`;
+  if(!p.key.startsWith('ability:'))html+=`<details><summary>تنظیمات قیمت و موجودی</summary><p class="muted">این تنظیمات فعلی آیتم است. ضریب ۱ یعنی قیمت ثابت؛ ${p.key==='permanent_heart'?'با ضریب بالاتر، از ۸۰۰ سکه به بعد هر خرید ۲۰۰ سکه به قیمت بعدی اضافه می‌کند.':'برای ضریب بالاتر قیمت خریدهای بعدی افزایش می‌یابد.'}</p>${field(path+'.factor','ضریب افزایش قیمت','number','min="1" step="1"')}<label>زمان شروع دوبارهٔ شمارش خریدها<select data-path="${path}.window">${[['none','همیشگی'],['daily','روزانه'],['weekly',p.key==='silver_ticket'?'هفتگی (جمعه ساعت ۰۰:۰۰)':'هفتگی']].map(([key,title])=>`<option value="${key}" ${p.window===key?'selected':''}>${title}</option>`).join('')}</select></label>${field(path+'.stock','تیراژ کل فروش؛ خالی یعنی نامحدود','number','min="0" step="1"')}</details>`;
   if(p.key==='upgrade_card'||p.key.startsWith('ability:'))html+=`<p><a href="item-cards?item=${encodeURIComponent(p.key)}" target="_blank" rel="noopener">تنظیم استیکر WEBP این آیتم</a></p><p class="muted">اسم این آیتم با پنل استیکر مشترک است. تغییرات این صفحه را قبل از بازکردن پنل استیکر ذخیره کن.</p>`;
   html+='<p class="muted"><a href="avatar-items">قیمت و عکس قاب‌ها و پس‌زمینه‌ها</a> از بخش ظاهر آواتار تنظیم می‌شوند.</p>';
  }else if(tab==='coins'){

@@ -112,18 +112,25 @@ def test_expiry_manual_stop_and_date_slices(scene):
 
 def test_deck_handoff_links_durable_request_and_fight(scene):
     db, modes, analytics = scene
+    for cid in ('a', 'b', 'c', 'd'):
+        db.add_card(Card(cid,cid,CardRarity.NORMAL,5,5,5,5,[]))
+        for uid in (123456701,123456702):
+            db.add_card_to_player(uid,cid)
     period = start(analytics)
     with closing(modes._connect()) as conn, conn:
-        match = modes._insert_request(conn, 123456701, "deck", "normal", "invite_link", 60)
+        match = modes._insert_request(conn, 123456701, "deck", "random", "invite_link", 60)
     assert modes.accept_request(match["request_id"], 123456702)[0]
-    fight = db.create_fight(123456701, 123456702, 123456701, mode="deck", request_id=match["request_id"])
+    fight = db.create_fight(123456701, 123456702, 123456701, mode="deck", selection_variant="random", request_id=match["request_id"])
     with closing(sqlite3.connect(db.db_path)) as conn, conn:
         emit_in(conn, f"fight:{fight}:3", 123456701, "round", {"mode": "deck", "result": "win"})
         db_match_key = f"fight:{fight}"
         record_in(conn, "match:" + db_match_key, 123456701, "deck", "match", {}, {}, 1, xp=10)
+        from systems.deck_runtime import finish_request_in
+        finish_request_in(conn, fight, 'played', completed=True)
     data = analytics.export(period)
     assert len({event["match"] for event in data["events"]}) == 1
     assert "delegated" in [event["data"].get("phase") for event in data["events"]]
+    assert "played" in [event["data"].get("end_reason") for event in data["events"]]
     assert fight not in json.dumps(data)
 
 

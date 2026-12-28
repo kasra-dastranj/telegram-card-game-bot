@@ -96,7 +96,8 @@ def test_invalid_precondition_does_not_grant_partial_kit(db, reason, monkeypatch
         monkeypatch.setattr('scripts.provision_economy_testers.CardUpgradeSystem._active_match', lambda conn, user:user==2)
     with sqlite3.connect(db.db_path) as conn:
         if reason == 'capacity':
-            conn.execute('UPDATE players SET max_hearts=24 WHERE user_id=2')
+            cap = config_in(conn)[1]['hearts']['cap']
+            conn.execute('UPDATE players SET max_hearts=? WHERE user_id=2', (cap + 1,))
         if reason == 'disabled':
             conn.execute("UPDATE foundation_settings SET value_json='false' WHERE key='progression_v2_enabled'")
     before = dump(db)

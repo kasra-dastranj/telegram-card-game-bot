@@ -291,7 +291,7 @@ def test_favorite_refresh_does_not_resend_sticker(scene):
 def test_capped_level_hearts_report_only_real_capacity_increase(scene):
     bot,_,_=scene
     with sqlite3.connect(bot.db.db_path) as conn:
-        conn.execute('UPDATE progression_capacities SET purchased_hearts=12 WHERE user_id=1')
+        conn.execute('UPDATE progression_capacities SET purchased_hearts=92 WHERE user_id=1')
     award(bot,xp=3000)
     assert all(not notice['rewards'].get('hearts') for _,notice in pending(bot.db))
 

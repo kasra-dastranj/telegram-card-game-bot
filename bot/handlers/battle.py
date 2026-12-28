@@ -375,17 +375,35 @@ class BattleHandlersMixin:
         opponent_card = self.db.get_card_by_id_for_player(fight.opponent_card_id, fight.opponent_id) \
                         or self.db.get_card_by_id(fight.opponent_card_id)
 
+        arena_mode = self._fight_arena_mode(fight_id)
         if not challenger_card or not opponent_card:
             logger.error(f"Cards not found for fight {fight_id}")
+            if arena_mode == 'deck':
+                await self._fail_deck_start(context, fight, 'cards_unavailable', 'کارت‌های دک در دسترس نیستند.')
             return
 
         # Deck همیشه یک زمین تصادفی و ثابت برای هر سه راوند دارد.
-        arena_mode = self._fight_arena_mode(fight_id)
         arena_id = self._random_arena_id(arena_mode)
         if not arena_id:
             logger.error("battle_start_blocked_empty_arena_pool fight_id=%s mode=%s", fight_id, arena_mode)
+            if arena_mode == 'deck':
+                await self._fail_deck_start(context, fight, 'arena_pool_empty', 'فعلاً زمین فعالی برای دک مود وجود نداره.')
             return
         await self._start_battle_with_arena(context, fight_id, fight, challenger_card, opponent_card, arena_id, query)
+
+    async def _fail_deck_start(self, context, fight, reason, message):
+        from systems.deck_runtime import cancel_start
+        cancel_start(self.db, fight.fight_id, reason)
+        text = f'⚠️ {message} بازی لغو شد.'
+        if fight.chat_id < 0 or context.bot_data.get(f'deck_{fight.fight_id}_inline_message_id'):
+            await self._upsert_deck_status_message(context, fight.fight_id, fight.chat_id, text)
+        else:
+            for uid in (fight.challenger_id, fight.opponent_id):
+                try:
+                    await context.bot.send_message(chat_id=uid, text=text)
+                except Exception:
+                    logger.warning('Could not deliver Deck cancellation')
+        return False
 
     async def _send_arena_selection(self, context, fight_id: str, selector_id: int, chat_id: int):
         """ارسال UI انتخاب زمین به بازیکن ضعیف‌تر"""
@@ -1872,9 +1890,19 @@ class BattleHandlersMixin:
             (fight_id,),
         )
         row = cursor.fetchone()
-        if not row or row[2] != data["round"] or row[6] == "completed":
+        if not row or row[2] != data["round"] or row[6] != f'round_{row[2]}':
             conn.close()
             return
+        # A recorded choice can precede the Telegram panel update. Never forfeit
+        # that player while the callback is still delivering the next panel.
+        if expected_role != 'both':
+            expected_user = row[0] if expected_role == 'challenger' else row[1]
+            if cursor.execute(
+                'SELECT 1 FROM deck_round_choices WHERE fight_id=? AND round_number=? AND user_id=?',
+                (fight_id, row[2], expected_user),
+            ).fetchone():
+                conn.close()
+                return
         if expected_role=='both':
             from systems.deck_runtime import choices
             picked=choices(self.db,fight_id,row[2])
@@ -1883,6 +1911,8 @@ class BattleHandlersMixin:
                 conn.close()
                 return
             if len(missing)==2:
+                from systems.deck_runtime import finish_request_in
+                finish_request_in(conn, fight_id, 'both_missed_final_turn')
                 cursor.execute("UPDATE battle_states SET status='completed' WHERE fight_id=? AND status!='completed'",(fight_id,))
                 changed=cursor.rowcount
                 conn.commit();conn.close()

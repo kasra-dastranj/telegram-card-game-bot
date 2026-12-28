@@ -137,6 +137,8 @@ def finish(db_path, fight_id, players, names, awards, totals=None):
                 report['awards'][str(uid)].update(xp=xp, score=score, hearts_lost=hearts)
         report['completed'] = True
         conn.execute("UPDATE battle_states SET status='completed' WHERE fight_id=?", (fight_id,))
+        from systems.deck_runtime import finish_request_in
+        finish_request_in(conn, fight_id, 'played' if totals else 'turn_timeout', completed=True)
         save_in(conn, fight_id, report)
         return report
 

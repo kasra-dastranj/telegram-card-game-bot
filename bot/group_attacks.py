@@ -14,6 +14,8 @@ from core.display_text import isolate,ratio,signed
 from core.models import Card,CardRarity
 from systems.attack_catalog import read,write,remove,records
 from systems.group_attacks import GroupAttacks,now_utc,date,effective,STATS
+from systems.learning import BLOCKED as TUTORIAL_BLOCKED
+from systems.player_hearts import EMPTY_MESSAGE as NO_HEARTS
 
 logger=logging.getLogger(__name__)
 LABELS={'power':'💪 قدرت','speed':'⚡ سرعت','iq':'🧠 هوش','popularity':'❤️ محبوبیت'}
@@ -23,6 +25,10 @@ ERRORS={'attack_closed':'این حمله تموم شده؛ منتظر حملهٔ
         'attack_daily_limit':'سهم حمله‌های امروزت تموم شده؛ فردا دوباره بیا.',
         'attack_stake_shortage':'سکه یا قلبت برای جریمهٔ احتمالی کافی نیست؛ چیزی کم نشد.',
         'attack_no_cards':'اول کارت‌های اولیه‌ت رو از /start بگیر.',
+        NO_HEARTS: NO_HEARTS,
+        TUTORIAL_BLOCKED: TUTORIAL_BLOCKED,
+        'arena_pool_empty':'زمین بازی در دسترس نیست؛ بعداً دوباره امتحان کن.',
+        'progression_v2_disabled':'حمله فعلاً غیرفعاله.',
         'attack_choice_locked':'این انتخاب قبلاً ثبت شده؛ از آخرین دکمه‌ها ادامه بده.',
         'attack_choice_expired':'وقت این انتخاب تموم شده؛ نتیجه از پنل گروه مشخص می‌شه.',
         'no_alternative_arena':'زمین جایگزین آماده نیست؛ ابیلیتی مصرف نشد.',
@@ -121,6 +127,19 @@ async def send_snapshot(bot,context,chat,snapshot):
     return await send_card_sticker(bot,context,card,send,show_details=False)
 
 
+async def send_attack_arena(context, user, event_id, arena):
+    from bot.battle_visual_delivery import send_arena
+    from bot.battle_visuals import rule_lines
+    try:
+        if await send_arena(context, user, event_id, arena, 'quick'):
+            return
+        name = arena.get('name_fa') or arena.get('name') or arena.get('id')
+        text = '🏟 زمین: ' + isolate(name) + '\n' + '\n'.join(rule_lines(arena, 'quick'))
+        await context.bot.send_message(chat_id=user, text=text, parse_mode=None)
+    except Exception:
+        logger.warning('Attack arena media unavailable')
+
+
 async def panel(bot,update,context,event,index,page=0):
     slot=event['slots'][index];query=update.callback_query;user=query.from_user.id
     if slot.get('user')!=user:raise ValueError('attack_choice_locked')
@@ -151,6 +170,9 @@ async def panel(bot,update,context,event,index,page=0):
             if stat not in slot['arena'].get('disabled_stats',[]):
                 rows.append([Button(LABELS[stat]+' · '+str(values[stat]),callback_data=f'ga_stat:{event["id"]}:{index}:{stat}')])
         text='🎯 ویژگی‌ات رو انتخاب کن.'
+        if slot.get('ability') == 'reroll_arena':
+            arena = slot['arena']
+            text = '🏟 زمین جدید: ' + isolate(arena.get('name_fa') or arena.get('name') or arena['id']) + '\n' + text
     if slot['status']=='playing' and event['status']=='open':
         remaining=max(0,int((date(slot['deadline'])-now_utc()).total_seconds()))
         text+='\n⏳ '+isolate(remaining)+' ثانیه'
@@ -218,15 +240,14 @@ async def handle(bot,update,context):
         elif action=='ga_card':
             event=engine(bot).choose_card(event_id,index,user,int(parts[3]))
             await send_snapshot(bot,context,user,event['slots'][index]['card'])
-            try:
-                from bot.battle_visual_delivery import send_arena
-                await send_arena(context,user,event_id,event['slots'][index]['arena'],'quick')
-            except Exception:logger.warning('Attack arena media unavailable')
+            await send_attack_arena(context, user, event_id, event['slots'][index]['arena'])
         elif action=='ga_ability':
             event=engine(bot).choose_ability(event_id,index,user,parts[3])
             if parts[3]!='skip':
                 from bot.item_stickers import send_item_sticker
                 await send_item_sticker(bot,context,'ability:'+parts[3],user_id=user)
+            if parts[3]=='reroll_arena':
+                await send_attack_arena(context, user, event_id, event['slots'][index]['arena'])
             if parts[3]=='reveal_opponent':
                 enemy=event['attack']['enemies'][index]
                 await send_snapshot(bot,context,user,enemy)
@@ -239,7 +260,11 @@ async def handle(bot,update,context):
             if 'message is not modified' not in str(exc).lower():raise
     except (ValueError,IndexError) as exc:
         from systems.match_activity import ActiveMatchError,BUSY_MESSAGE
-        await query.answer(BUSY_MESSAGE if isinstance(exc,ActiveMatchError) else ERRORS.get(str(exc),'این انتخاب قابل انجام نیست؛ از آخرین پنل ادامه بده.'),show_alert=True)
+        message = BUSY_MESSAGE if isinstance(exc, ActiveMatchError) else ERRORS.get(str(exc))
+        if not message and query.data.startswith('ga_join:'):
+            logger.exception('Unexpected group attack admission error')
+            message = 'ورود به حمله انجام نشد؛ دوباره امتحان کن.'
+        await query.answer(message or 'این انتخاب قابل انجام نیست؛ از آخرین پنل ادامه بده.', show_alert=True)
     except Exception:
         if query.data.startswith(('ga_join:','ga_card:','ga_ability:','ga_stat:')):
             engine(bot).cancel(event_id)  # Never turn a failed private delivery into a paid loss.

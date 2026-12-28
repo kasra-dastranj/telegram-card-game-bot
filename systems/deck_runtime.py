@@ -35,6 +35,48 @@ def prepare_storage_in(conn):
     ensure_in(conn)
 
 
+def finish_request_in(conn, fight_id, reason, *, request_id=None, completed=False):
+    """Keep the original invitation and its outcome even after fight cleanup."""
+    if request_id is None:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='game_match_states'").fetchone():
+            return
+        row = conn.execute(
+            """SELECT request_id FROM game_match_states
+               WHERE json_valid(state_json) AND json_extract(state_json,'$.fight_id')=?
+                 AND json_extract(state_json,'$.mode')='deck'""",
+            (fight_id,),
+        ).fetchone()
+        if not row:
+            return
+        request_id = row[0]
+    status = 'completed' if completed else 'cancelled'
+    now = datetime.now(timezone.utc).isoformat()
+    changed = conn.execute(
+        """UPDATE game_requests SET status=?,updated_at=?
+           WHERE request_id=? AND mode='deck' AND status='accepted'""",
+        (status, now, request_id),
+    ).rowcount
+    if changed:
+        state = {'mode': 'deck', 'phase': status, 'fight_id': fight_id, 'end_reason': reason}
+        conn.execute('INSERT OR REPLACE INTO game_match_states VALUES (?,?,?)',
+                     (request_id, json.dumps(state), now))
+
+
+def cancel_start(db, fight_id, reason, *, request_id=None):
+    with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        if fight_id:
+            changed = conn.execute(
+                """UPDATE active_fights SET status='cancelled'
+                   WHERE fight_id=? AND status NOT IN ('completed','cancelled','expired')""",
+                (fight_id,),
+            ).rowcount
+            if not changed:
+                return
+            conn.execute("UPDATE battle_states SET status='completed' WHERE fight_id=?", (fight_id,))
+        finish_request_in(conn, fight_id, reason, request_id=request_id)
+
+
 def snapshot(db, fight_id):
     with closing(sqlite3.connect(db.db_path)) as conn:
         row=conn.execute('SELECT payload_json FROM deck_match_snapshots WHERE fight_id=?',(fight_id,)).fetchone()

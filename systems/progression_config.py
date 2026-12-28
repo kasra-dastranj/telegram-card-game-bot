@@ -22,6 +22,9 @@ def effective_config(value):
     value = copy.deepcopy(value)
     if isinstance(value, dict):
         value.setdefault('ability_shop', ability_defaults())
+        if isinstance(value.get('hearts'), dict):
+            # Older economy versions reserved space for future level rewards.
+            value['hearts'].pop('reserve_future_level_bonus', None)
         if isinstance(value.get('mode_levels'), dict):
             value['mode_levels'].update(easy=1, deck=1)
     return value
@@ -45,7 +48,7 @@ def seed_config():
                  "risk":{"win":25,"tie":0,"loss":5,"score":0}},
         "easy":{"min_players":3,"rounds":{"3":{"xp":[10,5,3],"score":1},
                     "5":{"xp":[15,10,8],"score":2},"10":{"xp":[20,15,13],"score":3}}},
-        "hearts":{"base":8,"cap":20,"reserve_future_level_bonus":True},
+        "hearts":{"base":8,"cap":100},
         "slots":{"base":3},
         "claim":{"daily_ticket_percent":20,"silver_tickets":3,"duplicate_threshold":3,
                  "duplicate_factor":0.5,"base_weight":1,"weights":{},"daily_pool":[],"silver_pool":[]},
@@ -128,7 +131,6 @@ def validate_config(value):
     for rule in value["shop"].values():
         if rule["factor"]<1 or rule["window"] not in ("none","daily","weekly") or (rule["stock"] is not None and (type(rule["stock"]) is not int or rule["stock"]<0)):
             raise ValueError("invalid_shop_rule")
-    if value["hearts"]["reserve_future_level_bonus"] not in (None,True,False): raise ValueError("invalid_heart_migration")
     if value["migration"]["legacy_user_policy"] not in (None,"preserve_freeze_rewards"): raise ValueError("unsupported_user_migration")
     if value["wheel"]["enabled"]: raise ValueError("wheel_requires_product_approval")
     return copy.deepcopy(value)
@@ -173,6 +175,12 @@ def ensure_progression_schema(conn):
         if current['easy']['min_players'] == 5:
             current['easy']['min_players'] = 3
             save_config_in(conn, current, 'easy_min_players_3')
+    marker = 'permanent_heart_cap_100_applied'
+    if conn.execute("INSERT OR IGNORE INTO economy_state VALUES(?, '1')", (marker,)).rowcount:
+        _, current = config_in(conn)
+        if current['hearts']['cap'] != 100:
+            current['hearts']['cap'] = max(100, current['hearts']['base'])
+            save_config_in(conn, current, 'permanent_heart_cap_100')
 
 
 def enabled_in(conn):
@@ -209,14 +217,15 @@ def save_config_in(conn,value,actor):
     return cursor.lastrowid
 
 
-def period_bounds(config,period,now=None):
+def period_bounds(config,period,now=None,*,week_start=None):
     now=now or datetime.now(timezone.utc)
     if now.tzinfo is None: now=now.replace(tzinfo=timezone.utc)
     local=now.astimezone(ZoneInfo(config["timezone"]))
     start=local.replace(hour=0,minute=0,second=0,microsecond=0)
     if period=="daily": end=start+timedelta(days=1)
     elif period=="weekly":
-        start-=timedelta(days=(local.weekday()-config["week_start"])%7); end=start+timedelta(days=7)
+        first_day = config["week_start"] if week_start is None else week_start
+        start-=timedelta(days=(local.weekday()-first_day)%7); end=start+timedelta(days=7)
     elif period=="monthly":
         start=start.replace(day=1)
         end=(start.replace(day=28)+timedelta(days=4)).replace(day=1)
