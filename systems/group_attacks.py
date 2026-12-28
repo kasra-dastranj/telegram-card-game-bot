@@ -282,7 +282,7 @@ class GroupAttacks:
             if groups:write(conn,'scheduler_cursor',groups[-1][0])
         self.run(action)
 
-    def join(self,event_id,index,user,chat):
+    def join(self,event_id,index,user,chat,*,offer_id=None):
         # Initialize the arena provider before taking SQLite's write lock.
         arena=self._arena()
         def action(conn):
@@ -306,6 +306,8 @@ class GroupAttacks:
             deadline=min(date(event['deadline']),now_utc()+timedelta(seconds=event['settings']['choice_seconds'])).isoformat()
             slot={'status':'playing','phase':'card','user':user,'cards':cards,'deadline':deadline,'arena':arena}
             event['slots'][index]=slot;event['participants'][str(user)]=index
+            if offer_id is not None:
+                remove(conn, f'offer:{event_id}:{user}:{offer_id}')
             write(conn,'player:'+str(user),{'event':event_id,'deadline':deadline})
             self._save(conn,event)
             return event
