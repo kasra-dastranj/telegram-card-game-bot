@@ -210,6 +210,14 @@ def _iso(value: datetime) -> str:
     return value.replace(microsecond=0).isoformat()
 
 
+def request_seconds_left(request):
+    # Stored game timestamps are UTC without a timezone suffix.
+    expires = datetime.fromisoformat(request['expires_at'])
+    if expires.tzinfo is not None:
+        expires = expires.astimezone(timezone.utc).replace(tzinfo=None)
+    return max(0, (expires - _now()).total_seconds())
+
+
 def _loads(value: Any, default: Any) -> Any:
     if value in (None, ""):
         return default
@@ -635,21 +643,28 @@ class GameModeSystem:
             conn.commit()
             conn.close()
             return False, "expired", dict(row)
-        allowed, reason = self.mode_access.check_in(conn, opponent_id, row["mode"])
-        if not allowed:
-            conn.rollback()
-            conn.close()
-            return False, reason, dict(row)
-        from systems.match_activity import require_free_in, ActiveMatchError
-        from systems.player_hearts import NoHeartsError
-        try:
-            require_free_in(conn, row['creator_id'], opponent_id, exclude_request=request_id)
-            from systems.player_hearts import require_in as require_hearts
-            require_hearts(conn,row['creator_id'],opponent_id)
-        except (ActiveMatchError,NoHeartsError) as exc:
-            conn.rollback()
-            conn.close()
-            return False, str(exc), dict(row)
+        from systems.match_activity import require_free_in
+        from systems.account_safety import RestrictedError
+        for uid in (opponent_id, row['creator_id']):
+            try:
+                require_free_in(conn, uid, exclude_request=request_id)
+                allowed, reason = self.mode_access.check_in(conn, uid, row["mode"])
+            except ValueError as exc:
+                allowed, reason = False, str(exc)
+                if isinstance(exc, RestrictedError) and uid != opponent_id:
+                    reason = 'حریفت فعلاً نمی‌تونه وارد بازی بشه.'
+            if not allowed:
+                conn.rollback()
+                conn.close()
+                return False, reason, {**dict(row), 'blocked_user_id': uid}
+        if row['mode'] == 'quick' and row['variant'] in ('random', 'friendly_random'):
+            match_context = context_in(conn, request_id, 'quick')
+            for uid in (opponent_id, row['creator_id']):
+                cards = eligible_cards(self.db, self.db.get_player_cards(uid), 'quick', context_override=match_context)
+                if not cards:
+                    conn.rollback()
+                    conn.close()
+                    return False, 'برای این حالت کارت مجاز نداری.', {**dict(row), 'blocked_user_id': uid}
         if row['mode'] == 'deck':
             for uid in (opponent_id, row['creator_id']):
                 issue = admission_error_in(conn, uid, row['variant'])
@@ -709,12 +724,13 @@ class GameModeSystem:
 
     def expire_request(self, request_id: str) -> bool:
         conn = self._connect()
+        now = _iso(_now())
         result = conn.execute(
             """
             UPDATE game_requests SET status='expired', updated_at=?
-            WHERE request_id=? AND status='waiting'
+            WHERE request_id=? AND status='waiting' AND expires_at <= ?
             """,
-            (_iso(_now()), request_id),
+            (now, request_id, now),
         )
         conn.commit()
         conn.close()
