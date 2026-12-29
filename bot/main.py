@@ -576,6 +576,9 @@ class TelegramCardBot(
             from bot.group_attacks import handle
             return await handle(self,update,context)
         app.add_handler(CallbackQueryHandler(attack_callback,pattern='^ga_'))
+        from bot.battle_visual_delivery import arena_info
+        app.bot_data['_arena_db_path'] = self.db.db_path
+        app.add_handler(CallbackQueryHandler(arena_info, pattern=r'^arena_info:[a-f0-9]{32}$'))
         app.add_handler(CallbackQueryHandler(self.daily_claim_handler, pattern="^daily_claim$"))
         app.add_handler(CallbackQueryHandler(self.my_cards_handler, pattern="^my_cards$"))
         app.add_handler(CallbackQueryHandler(self.my_cards_navigation_handler, pattern="^my_cards_nav_"))

@@ -389,6 +389,8 @@ class GroupAttacks:
             score=sum(yours[s] for s in chosen);opponent_score=sum(theirs[s] for s in chosen)
             slot.update(status='win' if score>opponent_score else 'loss' if score<opponent_score else 'tie',
                         report={'stats':chosen,'player_values':yours,'npc_values':theirs,'score':score,'npc_score':opponent_score})
+            from systems.arena_collection import record_in as record_arena
+            record_arena(conn, user, 'attack:'+event_id, slot['arena'], slot['status']=='win')
             remove(conn,'player:'+str(user))
             self._save(conn,event);self._advance(conn,event,now_utc())
             return event

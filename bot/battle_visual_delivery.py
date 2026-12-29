@@ -1,15 +1,21 @@
 """Bounded, optional presentation work after the game engine has made its decision."""
 from core.display_text import card_label
 import asyncio
+import hashlib
+import json
 from collections import OrderedDict
+from contextlib import closing
 from functools import lru_cache
 from io import BytesIO
 import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
+import sqlite3
 
 from PIL import Image
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.error import BadRequest
 
 from bot import battle_visuals as visual
 
@@ -34,7 +40,7 @@ def local_bitmap(path, modified, size, preserve_alpha=False):
     if size > 8 * 1024 * 1024:
         raise ValueError('media_size_limit')
     image = visual.safe_bitmap(Path(path).read_bytes(), preserve_alpha=preserve_alpha)
-    image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+    image.thumbnail((1200, 1280), Image.Resampling.LANCZOS)
     return visual.encode(image, preserve_alpha=preserve_alpha)
 
 
@@ -100,6 +106,43 @@ async def match_background(context, key, arena, mode):
     return cache[identity]
 
 
+def arena_intro(arena, mode, raw):
+    from bot.card_reward_presentation import text_chunks
+    _, extra = visual.arena_layout(arena, mode)
+    return {'raw': visual.render_arena(arena, mode, raw),
+            'captions': text_chunks('\n'.join(extra), limit=1000)}
+
+
+def cached_intro(path, key):
+    with closing(sqlite3.connect(path, timeout=1)) as conn:
+        row = conn.execute('SELECT file_id,captions,title,description FROM arena_intro_cache WHERE fingerprint=?',
+                           (key,)).fetchone()
+    if row:
+        return {'file_id':row[0], 'captions':json.loads(row[1]), 'name_fa':row[2], 'description_fa':row[3]}
+
+
+def save_intro(path, key, entry, arena):
+    with closing(sqlite3.connect(path, timeout=1)) as conn, conn:
+        conn.execute('INSERT OR REPLACE INTO arena_intro_cache VALUES(?,?,?,?,?)',
+                     (key, entry['file_id'], json.dumps(entry['captions'],ensure_ascii=False),
+                      arena.get('name_fa') or arena.get('name') or 'زمین بازی', arena.get('description_fa') or ''))
+        conn.execute('DELETE FROM arena_intro_cache WHERE rowid IN (SELECT rowid FROM arena_intro_cache ORDER BY rowid DESC LIMIT -1 OFFSET 512)')
+
+
+async def arena_info(update, context):
+    query = update.callback_query
+    key = query.data.partition(':')[2]
+    arena = data(context).get('_arena_info', {}).get(key)
+    if not arena and data(context).get('_arena_db_path'):
+        arena = await asyncio.to_thread(cached_intro, data(context)['_arena_db_path'], key)
+    if not arena or query.message.chat_id != query.from_user.id:
+        return await query.answer('اطلاعات این زمین رو از بخش «زمین‌های من» ببین.', show_alert=True)
+    await query.answer()
+    title = arena.get('name_fa') or arena.get('name') or 'زمین بازی'
+    description = arena.get('description_fa') or 'برای این زمین هنوز توضیحی ثبت نشده.'
+    await context.bot.send_message(chat_id=query.from_user.id, text=f'🏟 {title}\n\n{description}', parse_mode=None)
+
+
 async def send_arena(context, user_id, key, arena, mode):
     if not callable(getattr(context.bot, 'send_photo', None)):
         return False
@@ -109,8 +152,51 @@ async def send_arena(context, user_id, key, arena, mode):
         return True
     try:
         raw = await match_background(context, key, arena, mode)
-        rendered = await work(context, visual.render_arena, arena, mode, raw)
-        await context.bot.send_photo(chat_id=user_id, photo=BytesIO(rendered))
+        fingerprint = hashlib.sha256(raw)
+        fingerprint.update(json.dumps([1, mode, arena], sort_keys=True, ensure_ascii=False).encode())
+        cache_key = fingerprint.hexdigest()[:32]
+        path = data(context).get('_arena_db_path')
+        info = limited_cache(context, '_arena_info', 256)
+        info[cache_key] = arena
+        markup = InlineKeyboardMarkup([[InlineKeyboardButton(
+            '🏟 دربارهٔ این زمین', callback_data='arena_info:'+cache_key)]])
+        # A concurrent pair of players shares the first upload and Telegram file ID.
+        from weakref import WeakValueDictionary
+        locks = data(context).setdefault('_arena_intro_locks', WeakValueDictionary())
+        lock = locks.setdefault(cache_key, asyncio.Lock())
+        async with lock:
+            cache = limited_cache(context, '_arena_intros', 48)
+            if cache_key not in cache:
+                try:
+                    saved = await asyncio.to_thread(cached_intro, path, cache_key) if path else None
+                except sqlite3.Error:
+                    saved = None
+                cache[cache_key] = saved or await work(context, arena_intro, arena, mode, raw)
+            entry = cache[cache_key]
+            cache.move_to_end(cache_key)
+            captions = entry['captions']
+            options = {'chat_id': user_id, 'reply_markup': markup, 'parse_mode': None}
+            if captions:
+                options['caption'] = captions[0]
+            if entry.get('file_id'):
+                try:
+                    await context.bot.send_photo(photo=entry['file_id'], **options)
+                except BadRequest:
+                    entry.pop('file_id')
+                    if 'raw' not in entry:
+                        entry.update(await work(context, arena_intro, arena, mode, raw))
+            if not entry.get('file_id'):
+                message = await context.bot.send_photo(photo=BytesIO(entry['raw']), **options)
+                photos = getattr(message, 'photo', None)
+                if isinstance(photos, (tuple, list)) and photos:
+                    entry['file_id'] = photos[-1].file_id
+                    if path:
+                        try:
+                            await asyncio.to_thread(save_intro, path, cache_key, entry, arena)
+                        except sqlite3.Error:
+                            logger.warning('Could not persist arena photo ID')
+        for caption in captions[1:]:
+            await context.bot.send_message(chat_id=user_id, text=caption, parse_mode=None)
         sent[identity] = True
         return True
     except Exception:

@@ -75,6 +75,13 @@ def test_single_card_result_is_larger_and_keeps_serial_score_and_reward_separate
 
 def test_quick_result_local_media_keeps_alpha_and_exact_recorded_form(ui,tmp_path):
     handler,context,_=ui;key,_=quick(ui);report=complete(ui,key)
+    from systems.arena_collection import restore_history_in
+    with sqlite3.connect(handler.db.db_path) as conn:
+        visits = conn.execute('SELECT user_id,arena_id,won FROM player_arena_visits ORDER BY user_id').fetchall()
+        assert visits == [(user, report['arena_data']['arena_id'], int(user == report['winner_id'])) for user in (1, 2)]
+        conn.execute('DELETE FROM player_arena_visits WHERE user_id=1')
+        restore_history_in(conn, 1)
+        assert conn.execute('SELECT user_id,arena_id,won FROM player_arena_visits ORDER BY user_id').fetchall() == visits
     path=tmp_path/'epic-crown.png';path.write_bytes(crowned_art())
     form=handler.db.get_card_variant('alpha','epic')
     handler.db.save_card_variant('alpha','epic',dict(form,image_path=str(path)))
@@ -205,9 +212,37 @@ def test_intro_is_private_before_buttons_deduplicated_and_uses_frozen_rules(ui, 
     assert all(item.get('caption') is None for kind, item in events if kind == 'photo')
     for kind, item in events:
         if kind == 'photo':
-            assert Image.open(BytesIO(item['raw'])).size == (1200, 800)
+            assert Image.open(BytesIO(item['raw'])).size == (720, 1280)
+            assert item['reply_markup'].inline_keyboard[0][0].text == '🏟 دربارهٔ این زمین'
+    assert renderer.call_count == 1
     asyncio.run(handler._send_quick_arena_message(context, 1, state, key))
     assert context.bot.send_photo.await_count == 2
+
+
+def test_arena_intro_reuses_upload_and_keeps_overflow_rules(ui, monkeypatch):
+    handler, context, _ = ui
+    context.bot_data['_arena_db_path'] = handler.db.db_path
+    arena = {'arena_id':'stage', 'name_fa':'جنگل', 'description_fa':'داستان زمین',
+             'effects':[{'card_type':'speed','stat':'speed','delta':i} for i in range(1,10)]}
+    context.bot.send_photo = AsyncMock(return_value=SimpleNamespace(photo=[SimpleNamespace(file_id='photo-id')]))
+    renderer = Mock(wraps=visual.render_arena)
+    monkeypatch.setattr(visual,'render_arena',renderer)
+    assert asyncio.run(send_arena(context,1,'first',arena,'quick'))
+    context.bot_data.clear()
+    context.bot_data['_arena_db_path'] = handler.db.db_path
+    assert asyncio.run(send_arena(context,2,'second',arena,'quick'))
+    assert renderer.call_count == 1
+    assert context.bot.send_photo.await_args.kwargs['photo'] == 'photo-id'
+    assert '+9' in context.bot.send_photo.await_args.kwargs['caption']
+    assert asyncio.run(send_arena(context,2,'third',dict(arena,version=2),'quick'))
+    assert renderer.call_count == 2
+    from bot.battle_visual_delivery import arena_info
+    button = context.bot.send_photo.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
+    query = SimpleNamespace(data=button.callback_data,from_user=SimpleNamespace(id=2),
+                            message=SimpleNamespace(chat_id=2),answer=AsyncMock())
+    context.bot_data.pop('_arena_info')
+    asyncio.run(arena_info(SimpleNamespace(callback_query=query),context))
+    assert 'داستان زمین' in context.bot.send_message.await_args.kwargs['text']
 
 
 def test_reroll_gets_new_picture_and_result_uses_the_final_ground(ui, monkeypatch):

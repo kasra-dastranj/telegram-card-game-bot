@@ -233,6 +233,36 @@ def test_admin_validation(scene,bad):
         else:item(db,revision=0)
 
 
+def test_completed_arena_is_owned_once_and_can_be_selected_for_profile(scene,monkeypatch):
+    from systems.arena_collection import record_report_in
+    from systems.arena_registry import ArenaRegistry
+    db=scene
+    arena = ArenaRegistry(db).snapshot_for_match('city','quick')
+    report={'mode':'quick','arena_data':arena,'winner_id':1}
+    with sqlite3.connect(db.db_path) as conn:
+        record_report_in(conn,1,'match-one',report)
+        record_report_in(conn,1,'match-one',report)
+        record_report_in(conn,1,'match-two',dict(report, winner_id=2))
+        record_report_in(conn,2,'match-three',dict(report, forfeit=True))
+    import web.miniapp_api as mini
+    monkeypatch.setattr(mini,'db',db)
+    monkeypatch.setattr(mini.app,'debug',True)
+    client=mini.app.test_client()
+    item, = client.get('/api/v1/avatar/arenas').json['arenas']
+    assert (item['games'],item['wins']) == (2,1)
+    assert item['rules']['quick']
+    assert client.get(item['full_url']).status_code==200
+    other={'X-Debug-User-Id':'2'}
+    assert client.get(item['full_url'],headers=other).status_code==404
+    assert client.get(item['image_url'],headers=other).status_code==404
+    data={'slot':'profile','inherit_profile':False,'card_id':None,'rarity':None,
+          'frame_id':'silver','background_id':item['item_id']}
+    assert client.put('/api/v1/avatar',json=data,headers=other).status_code==409
+    response=client.put('/api/v1/avatar',json=data)
+    assert response.json['selections']['profile']['background']['item_id']==item['item_id']
+    assert client.get('/api/v1/avatar/render').status_code==200
+
+
 def test_admin_and_player_api_authority_and_atomic_save(scene,monkeypatch):
     db=scene;monkeypatch.setenv('ADMIN_API_TOKEN','synthetic-avatar-admin')
     admin=WebAPI(db).app.test_client();headers={'X-Admin-Token':'synthetic-avatar-admin'}

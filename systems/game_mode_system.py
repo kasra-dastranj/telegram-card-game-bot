@@ -1369,6 +1369,9 @@ class GameModeSystem:
                     conn, request_id, "quick",
                     MatchRewardsSystem.normal_pvp_awards(conn, players, winner_id, state["cards"]),
                 )
+                from systems.arena_collection import record_report_in
+                for user in players:
+                    record_report_in(conn, user, request_id, report)
                 state["phase"] = "completed"
                 state["report"] = report
                 self._save_state(conn, request_id, state)

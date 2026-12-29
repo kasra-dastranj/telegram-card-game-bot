@@ -84,6 +84,15 @@ export interface AvatarAppearance {
   slot: 'profile' | 'easy' | 'deck'; inherit_profile: boolean;
   face: AvatarFace; frame: AvatarItem; background: AvatarItem;
 }
+export interface ArenaBackground extends AvatarItem {
+  kind: 'background';
+  games: number;
+  wins: number;
+  description: string;
+  rules: Record<string, string[]>;
+  full_url: string;
+  fullImage?: string;
+}
 export interface MedalData { id:string; title:string; emoji:string; image_url?:string|null; }
 export interface AchievementData extends MedalData { description:string; owned:boolean; completed:boolean; can_claim:boolean; reward_text:string; goals:{current:number;target:number;label:string}[]; }
 export interface AchievementBoard { achievements:AchievementData[]; selected:MedalData|null; message?:string; }
@@ -498,6 +507,14 @@ export const api = {
   async claimAchievement(id:string):Promise<AchievementBoard> {return request('POST','/achievements/'+encodeURIComponent(id)+'/claim');},
   async selectMedal(id:string|null):Promise<AchievementBoard> {return request('PUT','/achievements/selection',{id});},
   async avatars(imagesChanged?: () => void): Promise<AvatarCatalog> { return request('GET', '/avatar', undefined, imagesChanged); },
+  async arenaGallery(imagesChanged: () => void): Promise<{arenas: ArenaBackground[]}> {
+    return request('GET', '/avatar/arenas', undefined, imagesChanged);
+  },
+  async arenaImage(url: string): Promise<string> {
+    const image = {image_url:url};
+    await resolvePrivateImages(image);
+    return image.image_url;
+  },
   async saveAvatar(value: AvatarAppearance): Promise<AvatarCatalog> {
     return request('PUT', '/avatar', {slot:value.slot,inherit_profile:value.inherit_profile,
       card_id:value.face.card_id,rarity:value.face.rarity,free_face_id:value.face.uses_default ? null : value.face.free_face_id || null,frame_id:value.frame.item_id,
