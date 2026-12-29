@@ -64,7 +64,61 @@ def current(bot, key, notice):
     return card
 
 
+async def send_attack_reward(bot, context, key, notice):
+    from bot.battle_visual_delivery import card_art
+    from bot.card_reward_presentation import black_background_photo, send_card_sticker
+    from bot.group_attacks import reward_text
+
+    user = notice['user_id']
+    title = '🏆 جایزهٔ آخر حمله' if notice['killed'] else '🏆 جایزهٔ حمله'
+    summary = f"{title} · {isolate(notice['title'])}\n"
+    rewards = {}
+    for item in notice['cards']:
+        form = (item['card_id'], item['rarity'])
+        if form not in rewards:
+            rewards[form] = dict(item)
+        else:
+            rewards[form]['quantity'] += item['quantity']
+    summary += reward_text({**notice, 'cards': rewards.values()}) + '\nبه موجودیت اضافه شد!'
+    parts = text_chunks(summary)
+    # Rare editions already have their own serial-specific delivery and button.
+    cards = [form for form in rewards if form[1] != 'rare']
+    for index, (card_id, rarity) in enumerate(cards):
+        if index < notice['photo_next']:
+            continue
+        if not checkpoint(bot.db, key, notice):
+            return
+        card = bot.db.get_card_by_id_for_rarity(card_id, rarity)
+        raw = await card_art(bot, context, card, preserve_alpha=True)
+        sent = False
+        if raw and callable(getattr(context.bot, 'send_photo', None)):
+            try:
+                with await work(context, black_background_photo, raw, 'attack-card.jpg') as photo:
+                    caption = parts[0] if not notice['text_next'] else None
+                    await asyncio.wait_for(context.bot.send_photo(
+                        chat_id=user, photo=photo, caption=caption, parse_mode=None), timeout=30)
+                sent = True
+            except asyncio.TimeoutError:
+                raise
+            except (BadRequest, OSError, ValueError):
+                logger.warning('Attack card photo unavailable')
+        if not sent and card and callable(getattr(context.bot, 'send_sticker', None)):
+            async def send(sticker, **kwargs):
+                return await asyncio.wait_for(context.bot.send_sticker(chat_id=user, sticker=sticker, **kwargs), timeout=30)
+            await send_card_sticker(bot, context, card, send, strict=True)
+        if not checkpoint(bot.db, key, notice, photo_next=index+1, text_next=1 if sent else notice['text_next']):
+            return
+    while notice['text_next'] < len(parts):
+        index = notice['text_next']
+        await asyncio.wait_for(context.bot.send_message(chat_id=user, text=parts[index], parse_mode=None), timeout=30)
+        if not checkpoint(bot.db, key, notice, text_next=index+1):
+            return
+    checkpoint(bot.db, key, notice, state='sent')
+
+
 async def send_one(bot, context, key, notice):
+    if notice.get('kind') == 'attack_reward':
+        return await send_attack_reward(bot, context, key, notice)
     if notice.get('kind')=='account_safety':
         if not checkpoint(bot.db,key,notice):return
         if notice.get('state_user'):

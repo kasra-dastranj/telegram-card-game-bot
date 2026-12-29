@@ -147,6 +147,9 @@ class GroupAttacks:
                 event['receipts'][user]=event['moderation_receipts'][user]
                 continue
             event['receipts'][user]=settle_user_in(conn,event,int(user),outcome,killed)
+            if outcome == 'win':
+                from systems.custom_card_notices import queue_attack_in
+                queue_attack_in(conn, int(user), event, event['receipts'][user])
             from systems.objectives import emit_in
             emit_in(conn,event['id'],int(user),'attack',{'result':outcome,'chat_id':event['chat_id'],'location':'group','attack_id':event['attack']['id'],'eligible':outcome!='void'},now)
             lock=read(conn,'player:'+user)
