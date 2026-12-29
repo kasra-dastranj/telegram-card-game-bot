@@ -151,6 +151,91 @@ def test_rewards_apply_only_to_new_snapshots_and_replay_is_safe(game):
             assert conn.execute('SELECT xp,score FROM reward_ledger WHERE operation_id=? AND user_id=?',('match:'+key,user)).fetchone()==(xp,score)
 
 
+def test_global_leaderboard_bands_are_independent_and_protected(game):
+    db,_,client = game
+    body = settings.read(db)
+    assert [row['end'] for row in body['leaderboard']['weekly']] == [1,2,3,10,20,50,100]
+    assert client.put('/api/mode-settings',json=body).status_code==403
+    body['leaderboard']['weekly'] = [
+        {'end':end,'coins':amount,'xp':amount*2} for end,amount in zip([3,10,20,50,100],[50,40,30,20,10])]
+    body['leaderboard']['monthly'][-1].update(coins=17,xp=0)
+    assert put(game,body).status_code==200
+    assert settings.read(db)['leaderboard']==body['leaderboard']
+    with sqlite3.connect(db.db_path) as conn:
+        board = config_in(conn)[1]['leaderboard']
+        assert [board['weekly']['coins'][rank-1] for rank in [1,3,4,10,11,20,21,50,51,100]]==[50,50,40,40,30,30,20,20,10,10]
+        assert board['monthly']['coins'][50:]==[17]*50
+    assert put(game,body).status_code==400
+    current = settings.read(db)
+    for field,amount in [('end',3),('end',101),('xp',-1),('coins',1.5)]:
+        invalid=copy.deepcopy(current)
+        invalid['leaderboard']['weekly'][3][field]=amount
+        assert put(game,invalid).status_code==400
+    assert settings.read(db)==current
+
+
+def test_leaderboard_payments_and_private_receipts_at_tehran_midnight(game):
+    from bot.custom_card_notifications import deliver
+    from systems.progression_leaderboard import ProgressionLeaderboard
+    from systems.leaderboard_calendar import bounds
+    from datetime import timedelta
+    db,_,_=game
+    body=settings.read(db)
+    body['leaderboard']['weekly']=[{'end':100,'coins':7,'xp':3}]
+    body['leaderboard']['monthly']=[{'end':1,'coins':11,'xp':9}]
+    assert put(game,body).status_code==200
+    midnight=datetime(2026,3,20,20,30,tzinfo=timezone.utc)
+    assert bounds('weekly',midnight)[0]==bounds('monthly',midnight)[0]==midnight
+    assert bounds('monthly',datetime(2025,3,20,20,30,tzinfo=timezone.utc))[2]=='2025-03-21'
+    assert bounds('monthly',datetime(2025,3,20,20,29,tzinfo=timezone.utc))[2]=='2025-02-19'
+    with sqlite3.connect(db.db_path) as conn:
+        conn.executemany("INSERT INTO fight_history(user_id,result,score_gained,fought_at) VALUES(?,'win',?,?)",[
+            (1, 21, (midnight-timedelta(seconds=1)).isoformat()), (2, 100, midnight.isoformat())])
+    service=ProgressionLeaderboard(db)
+    assert service.settle('weekly',midnight-timedelta(seconds=1))==[]
+    assert service.settle('weekly',midnight)==[(1,1,7)]
+    assert service.settle('monthly',midnight)==[(1,1,11)]
+    assert service.settle('monthly',midnight)==service.settle('weekly',midnight)==[]
+    assert settings.read(db)['leaderboard_last']['monthly']['winners'][0]['user_id']==1
+    context=SimpleNamespace(bot_data={},bot=SimpleNamespace(send_message=AsyncMock()))
+    asyncio.run(deliver(SimpleNamespace(db=db),context))
+    asyncio.run(deliver(SimpleNamespace(db=db),context))
+    messages = [call.kwargs for call in context.bot.send_message.await_args_list]
+    assert len(messages)==2 and all(msg['chat_id']==1 for msg in messages)
+    assert all(v in messages[0]['text'] for v in ('هفتگی','رتبهٔ 1','+7 سکه','+3 XP'))
+    assert all(v in messages[1]['text'] for v in ('ماهانه','اسفند 1404','+11 سکه','+9 XP'))
+
+
+def test_global_board_rank_100_and_overlapping_old_period(game):
+    from systems.progression_leaderboard import ProgressionLeaderboard
+    db,_,_=game
+    body=settings.read(db)
+    body['leaderboard']['weekly']=[{'end':99,'coins':0,'xp':0},{'end':100,'coins':9,'xp':2}]
+    assert put(game,body).status_code==200
+    with sqlite3.connect(db.db_path) as conn:
+        conn.executemany("INSERT INTO players(user_id,first_name,created_at) VALUES(?, 'Player', '2026-01-01')",[(uid,) for uid in range(7,102)])
+        conn.execute("INSERT INTO leaderboard_settlements VALUES('weekly','2026-11-09','[]',1)")
+        conn.execute("INSERT INTO fight_history(user_id,result,score_gained,fought_at) VALUES(101,'win',500,'2026-11-14T12:00:00+00:00')")
+        conn.executemany("INSERT INTO fight_history(user_id,result,score_gained,fought_at) VALUES(?,'win',?,'2026-11-17T12:00:00+00:00')",[(uid,102-uid) for uid in range(1,102)])
+    service=ProgressionLeaderboard(db)
+    assert service.settle('weekly',datetime(2026,11,21,12,tzinfo=timezone.utc))==[(100,100,9)]
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute("SELECT user_id,coins,xp FROM reward_ledger WHERE source='leaderboard'").fetchall()==[(100,9,2)]
+        conn.execute('UPDATE players SET total_score=102-user_id')
+    from bot.handlers.basic import BasicHandlersMixin
+    bot = BasicHandlersMixin()
+    bot.db = db
+    query = SimpleNamespace(data='lb_global_all_100',from_user=SimpleNamespace(id=1),
+                            message=SimpleNamespace(chat=SimpleNamespace(type='private')),answer=AsyncMock(),edit_message_text=AsyncMock())
+    for page in range(4):
+        asyncio.run(bot.leaderboard_display_handler(SimpleNamespace(callback_query=query),None))
+        message = query.edit_message_text.await_args.kwargs
+        assert f'{page*30+1}.' in message['text'] if page else '🥇' in message['text']
+        if page < 3:
+            query.data = message['reply_markup'].inline_keyboard[0][-1].callback_data
+    assert '100.' in message['text'] and '101.' not in message['text']
+
+
 def test_legacy_rewards_cannot_be_changed_but_timers_can(game):
     db,_,_=game
     with sqlite3.connect(db.db_path) as conn:conn.execute("UPDATE foundation_settings SET value_json='false' WHERE key='progression_v2_enabled'")

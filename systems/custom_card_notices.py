@@ -11,10 +11,11 @@ RARE_PREFIX = 'rare-card-notice:'
 REFERRAL_PREFIX = 'referral-reward-notice:'
 MODE_LEARNING_PREFIX = 'mode-learning-reward:'
 ATTACK_PREFIX = 'attack-reward-notice:'
+LEADERBOARD_PREFIX = 'leaderboard-reward-notice:'
 from systems.account_safety import NOTICE as SAFETY_PREFIX
 LEASE_SECONDS = 180
 NOTICE_PREFIXES = (PREFIX, RARE_PREFIX, COIN_PREFIX, REFERRAL_PREFIX, SAFETY_PREFIX,
-                   MODE_LEARNING_PREFIX, ATTACK_PREFIX)
+                   MODE_LEARNING_PREFIX, ATTACK_PREFIX, LEADERBOARD_PREFIX)
 NOTICE_FILTER = '(' + ' OR '.join('key LIKE ?' for _ in NOTICE_PREFIXES) + ')'
 
 
@@ -126,6 +127,16 @@ def queue_attack_in(conn, user, event, receipt):
         'attempts': 0, 'next_attempt': 0, 'lease_until': 0, 'lease': None,
     }
     conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)', (key, json.dumps(notice)))
+
+
+def queue_leaderboard_in(conn, user, period, key, rank, coins, xp, label):
+    notice = {
+        'user_id': user, 'kind': 'leaderboard_reward', 'generation': uuid.uuid4().hex,
+        'period': period, 'label': label, 'rank': rank, 'coins': coins, 'xp': xp,
+        'state': 'pending', 'attempts': 0, 'next_attempt': 0, 'lease_until': 0, 'lease': None,
+    }
+    conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)',
+                 (f'{LEADERBOARD_PREFIX}{user}:{period}:{key}', json.dumps(notice)))
 
 
 def queue_referral_in(conn,user,invitee):

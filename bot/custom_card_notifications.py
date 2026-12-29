@@ -117,6 +117,19 @@ async def send_attack_reward(bot, context, key, notice):
 
 
 async def send_one(bot, context, key, notice):
+    if notice.get('kind') == 'leaderboard_reward':
+        if not checkpoint(bot.db, key, notice):
+            return
+        from core.display_text import signed
+        period = 'هفتگی' if notice['period'] == 'weekly' else 'ماهانه'
+        rank = notice['rank']
+        medal = {1: '🥇', 2: '🥈', 3: '🥉'}.get(rank, '🏆')
+        prizes = [signed(notice[unit], label) for unit, label in (('coins', 'سکه'), ('xp', 'XP')) if notice[unit]]
+        message = (f"{medal} توی لیدربرد جهانی {period} رتبهٔ {rank} رو آوردی!\n"
+                   f"{notice['label']}\n" + ' · '.join(prizes) + ' به حسابت اضافه شد.')
+        await asyncio.wait_for(context.bot.send_message(chat_id=notice['user_id'], text=message, parse_mode=None), timeout=30)
+        checkpoint(bot.db, key, notice, state='sent')
+        return
     if notice.get('kind') == 'attack_reward':
         return await send_attack_reward(bot, context, key, notice)
     if notice.get('kind')=='account_safety':

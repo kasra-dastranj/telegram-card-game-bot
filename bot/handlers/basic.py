@@ -687,7 +687,7 @@ class BasicHandlersMixin:
         query = update.callback_query
         # Derive the scope from the real chat, including old forwarded buttons.
         parts = query.data.split('_')
-        if len(parts) != 4 or parts[2] not in ('weekly', 'monthly', 'all') or parts[3] not in ('10', '50', '100'):
+        if len(parts) not in (4, 5) or parts[2] not in ('weekly', 'monthly', 'all') or parts[3] not in ('10', '50', '100'):
             await query.answer()
             return
         chat = getattr(query.message, 'chat', None)
@@ -700,6 +700,12 @@ class BasicHandlersMixin:
             await query.answer()
             return
         timeframe, limit = parts[2], int(parts[3])
+        page = 0
+        if len(parts) == 5:
+            if is_group or parts[4] not in ('1', '2', '3') or int(parts[4])*30 >= limit:
+                await query.answer()
+                return
+            page = int(parts[4])
         await query.answer()
         if is_group:
             from systems.group_ranking import standings
@@ -742,7 +748,8 @@ class BasicHandlersMixin:
             # محدود کردن تعداد نمایش برای جلوگیری از متن طولانی
             display_limit = min(limit, 30)  # حداکثر 30 نفر نشون بده
             
-            for i, player_info in enumerate(leaderboard[:display_limit]):
+            offset = page * 30
+            for i, player_info in enumerate(leaderboard[offset:offset+display_limit], offset):
                 display_rank = player_info.get('rank', i + 1)
                 if display_rank <= 3:
                     medal = medals[display_rank - 1]
@@ -750,8 +757,8 @@ class BasicHandlersMixin:
                     medal = f"{display_rank}."
                 
                 # نام بازیکن - escape کردن کاراکترهای HTML
-                first_name = player_info.get('first_name', '').strip()
-                username = player_info.get('username', '').strip()
+                first_name = (player_info.get('first_name') or '').strip()
+                username = (player_info.get('username') or '').strip()
                 
                 if username:
                     # حذف @ از username اگر وجود داشت
@@ -795,6 +802,16 @@ class BasicHandlersMixin:
         keyboard = []
         
         if not is_group:
+            pages = []
+            if page:
+                previous = f'lb_global_{timeframe}_{limit}'
+                if page > 1:
+                    previous += f'_{page-1}'
+                pages.append(InlineKeyboardButton('قبلی', callback_data=previous))
+            if (page+1)*30 < min(limit, len(leaderboard)):
+                pages.append(InlineKeyboardButton('بعدی', callback_data=f'lb_global_{timeframe}_{limit}_{page+1}'))
+            if pages:
+                keyboard.append(pages)
             # برای جهانی: دکمه‌های تعداد نمایش
             if limit == 10:
                 keyboard.append([

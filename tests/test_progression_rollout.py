@@ -122,8 +122,8 @@ def test_no_retroactive_mission_reward_and_new_level_prizes_only_for_new_account
 
 
 @pytest.mark.parametrize('period,closed,current', [
-    ('weekly', NOW, datetime(2026, 10, 12, 12, tzinfo=timezone.utc)),
-    ('monthly', NOW, datetime(2026, 11, 1, 12, tzinfo=timezone.utc)),
+    ('weekly', NOW, datetime(2026, 10, 17, 12, tzinfo=timezone.utc)),
+    ('monthly', NOW, datetime(2026, 10, 23, 12, tzinfo=timezone.utc)),
 ])
 def test_leaderboard_cutover_skips_closed_period_but_pays_first_overlapping_period(legacy_game, period, closed, current):
     with sqlite3.connect(legacy_game.db_path) as conn:
