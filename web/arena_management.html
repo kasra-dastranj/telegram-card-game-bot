@@ -117,8 +117,38 @@ if(String.fromCharCode(...bytes.slice(0,4))!=='RIFF'||String.fromCharCode(...byt
 let bitmap;try{bitmap=await createImageBitmap(file);if(bitmap.width<720||bitmap.height<1280||Math.abs(bitmap.width/bitmap.height-9/16)>.04)throw new Error('عکس باید عمودی ۹:۱۶ باشد؛ عرض حداقل ۷۲۰، ارتفاع حداقل ۱۲۸۰.');}finally{bitmap?.close();}
 }
 function showMedia(media){$('arenaImage').value='';$('mediaPreview').replaceChildren();const item=media.find(m=>m.media_kind==='background'&&m.storage_path);if(item){const image=new Image();image.src=item.storage_path;image.alt='پس‌زمینهٔ ذخیره‌شدهٔ همین نسخه';$('mediaPreview').append(image,node('p','hint','عکس ذخیره‌شده؛ برای تعویض، فایل تازه انتخاب کن.'));}else $('mediaPreview').textContent='این نسخه پس‌زمینهٔ آپلودشده ندارد.';}
+function validateFields(){
+  clearErrors();
+  const field = [...$('form').querySelectorAll('input,textarea,select')].find(input =>
+    input.willValidate && (!input.validity.valid || (input.required && !input.value.trim())));
+  if(!field)return true;
+  const label = field.labels?.[0]?.textContent.trim() || field.closest('.field')?.querySelector('label')?.textContent.trim() || 'این فیلد';
+  let message = field.validationMessage;
+  if(field.required && !field.value.trim())message = `${label} را وارد کن.`;
+  else if(field.id === 'arenaId')message = 'شناسه باید ۳ تا ۲۴ نویسه باشد و با حرف کوچک انگلیسی شروع شود. فقط حروف کوچک انگلیسی، عدد و _ مجازند.';
+  else if(field.type === 'number')message = `${label} باید عدد صحیح بین ${field.min} و ${field.max} باشد.`;
+  const section = field.closest('[data-section]');
+  if(section)tab(section.dataset.section);
+  const container = field.closest('.field') || field.parentElement;
+  let error = container.querySelector('.field-error');
+  if(!error){
+    error = node('div','field-error');
+    container.append(error);
+  }
+  error.setAttribute('role','alert');
+  error.textContent = message;
+  field.classList.add('invalid');
+  field.focus();
+  field.scrollIntoView({block:'center'});
+  const clear = ()=>{
+    error.textContent = '';
+    field.classList.remove('invalid');
+  };
+  field.addEventListener('input',clear,{once:true});
+  return false;
+}
 async function saveDraft(){
-clearErrors();if(!$('form').reportValidity())return false;
+if(!validateFields())return false;
 const id=$('arenaId').value.trim(),data=payload(),file=$('arenaImage').files[0],activeTab=document.querySelector('.tab[aria-selected=true]')?.dataset.tab||'base';
 let saved=false;busy(true);
 try{
@@ -140,6 +170,7 @@ async function publish(){
 if(state.busy)return;
 if(!state.dirty&&!state.creating&&!state.selected?.draft)return toast('تغییری برای انتشار نیست؛ اول زمین را ویرایش کن.',true);
 const paused=!['quick','three','deck'].some(prefix=>$(prefix+'Enabled').checked);
+if(!validateFields())return;
 if(!confirm(paused?'این زمین در همهٔ مودها متوقف شود؟ بازی‌های شروع‌شده ادامه پیدا می‌کنند.':'تغییرها ذخیره و برای بازی‌های جدید منتشر شوند؟'))return;
 if(state.dirty||state.creating||$('arenaImage').files.length){if(!await saveDraft())return;}
 busy(true);try{await api(`/api/arenas/${encodeURIComponent(state.selected.arena_id)}/publish`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({draft_revision:state.selected.draft.draft_revision})});await load(state.selected.arena_id);toast(paused?'✅ زمین در همهٔ مودها متوقف شد.':'✅ تغییرها منتشر شدند؛ بازی‌های جدید نسخهٔ تازه را می‌گیرند.');}catch(error){if(error.data?.issues)showIssues(error.data.issues);tab('review');toast(error.message,true);}finally{busy(false)}}
