@@ -8,6 +8,30 @@ from systems.reward_ledger import receipt_in, apply_in
 TYPES={'quick_games','deck_games','competitive_wins','character_games','trait_games','daily_claims','silver_claims','official_upgrades','official_sales','easy_games','period_score'}
 
 
+def admin_missions_in(conn):
+    return [{'definition': json.loads(raw), 'version': version}
+            for raw, version in conn.execute(
+                'SELECT definition_json,version FROM economy_missions ORDER BY mission_id')]
+
+
+def edit_mission_in(conn, item, actor):
+    if not isinstance(item, dict) or set(item) != {'definition', 'version'}:
+        raise ValueError('اطلاعات مأموریت کامل نیست.')
+    definition = item['definition']
+    if not isinstance(definition, dict) or not isinstance(definition.get('mission_id'), str):
+        raise ValueError('شناسهٔ مأموریت معتبر نیست.')
+    row = conn.execute('SELECT definition_json,version FROM economy_missions WHERE mission_id=?',
+                       (definition['mission_id'],)).fetchone()
+    if not row or type(item['version']) is not int or item['version'] != row[1]:
+        raise ValueError('مأموریت تغییر کرده؛ دوباره بارگذاری کن.')
+    original = json.loads(row[0])
+    # The repeat policy determines the claim key. Keep it stable for existing claims.
+    if definition.get('repeat_policy') != original['repeat_policy']:
+        raise ValueError('دورهٔ دریافت جایزهٔ این مأموریت ثابت است.')
+    if definition != original:
+        save_mission_in(conn, definition, actor)
+
+
 def save_mission_in(conn,definition,actor):
     fields={'mission_id','title','description','start','end','status','type','target','filters','eligibility','xp_reward','coin_reward','repeat_policy'}
     if not isinstance(definition,dict) or set(definition)!=fields:raise ValueError('invalid_mission_fields')
