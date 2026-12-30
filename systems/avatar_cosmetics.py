@@ -584,4 +584,8 @@ def save_style(db,user,data):
         conn.execute('''INSERT INTO player_avatar_styles VALUES(?,?,?,?,?) ON CONFLICT(user_id,slot)
             DO UPDATE SET frame_id=excluded.frame_id,background_id=excluded.background_id,
             inherit_profile=excluded.inherit_profile''',(user,slot,data['frame_id'],data['background_id'],int(slot!='profile' and data['inherit_profile'])))
+        if slot == 'profile' and data['background_id'].startswith('arena:'):
+            from systems.achievement_challenges import record
+            from uuid import uuid4
+            record(conn, 'profile:'+uuid4().hex, user, {'arena_profile': data['background_id'][6:]})
     return catalog(db,user)

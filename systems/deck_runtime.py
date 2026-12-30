@@ -95,7 +95,10 @@ def freeze(db, modes, fight_id):
     for user,role in ((fight.challenger_id,'challenger'),(fight.opponent_id,'opponent')):
         cards=[db.get_card_by_id_for_player(cid,user) or db.get_card_by_id(cid) for cid in state[role+'_deck_cards']]
         if any(card is None for card in cards):raise ValueError('یکی از کارت‌های دک در دسترس نیست؛ بازی تازه بساز.')
+        from systems.card_collections import collection_names
+        collections = [{name.casefold() for name in collection_names(modes.metadata_for_card(card))} for card in cards]
         players[str(user)]={'synergy':modes.calculate_deck_synergy(cards,rules=rules),
+            'common_collection': len(cards)==4 and bool(set.intersection(*collections)),
             'cards':[dict(card.to_dict(),display_name=card_label(card),
                           serial=(getattr(card,'rare_instance',None) or {}).get('serial')) for card in cards]}
     value={'players':players,'rules':rules}

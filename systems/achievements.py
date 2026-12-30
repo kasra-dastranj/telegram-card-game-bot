@@ -28,10 +28,10 @@ def selected(db,user):
     with closing(sqlite3.connect(db.db_path)) as conn:return selected_in(conn,user)
 
 
-def status_in(conn,user,item):
+def status_in(conn,user,item,events=None):
     row=conn.execute('SELECT value_json FROM foundation_settings WHERE key=?',('achievement-stop:'+item['id'],)).fetchone()
     cutoff=json.loads(row[0]) if row and item['status']!='active' else None
-    return engine.status_in(conn,user,item['id'],item['version'],engine.moment(cutoff) if cutoff else None)
+    return engine.status_in(conn,user,item['id'],item['version'],engine.moment(cutoff) if cutoff else None,events=events)
 
 
 class Achievements(engine.ObjectiveService):
@@ -72,6 +72,8 @@ class Achievements(engine.ObjectiveService):
             board.validate_assets(conn,item['definition']['rewards'])
             definition=copy.deepcopy(item['definition']);definition['rewards'].append({'kind':'medal','item':key,'amount':1})
             item['version']=engine.publish_in(conn,definition,actor);item['status']='active';data['revision']+=1
+            if any(g['event'] in ('collection_size','collection_trio') for g in definition['goals']):
+                conn.execute("INSERT OR IGNORE INTO foundation_settings VALUES('achievement-inventory','true')")
             conn.execute('UPDATE foundation_settings SET value_json=? WHERE key=?',(json.dumps(data),KEY));return data
         return self.run(action)
 
@@ -79,10 +81,14 @@ class Achievements(engine.ObjectiveService):
         def action(conn):
             from systems.progression_config import enabled_in
             data=board.catalog_in(conn,KEY);result=[]
+            if not any(item['version'] for item in data['missions']):
+                return {'achievements':result,'selected':None}
+            events = [(stamp, kind, json.loads(raw)) for stamp, kind, raw in conn.execute(
+                'SELECT created_at,kind,payload_json FROM objective_events WHERE user_id=? ORDER BY seq',(user,))]
             for item in data['missions']:
                 if not item['version']:continue
                 owned=bool(conn.execute("SELECT 1 FROM objective_owned WHERE user_id=? AND kind='medal' AND item_id=?",(user,item['id'])).fetchone())
-                s=status_in(conn,user,item);d=s['definition']
+                s=status_in(conn,user,item,events);d=s['definition']
                 if item['status']!='active' and not owned and not s['completed']:continue
                 result.append({**badge_value(item,data.get('badges',{}).get(item['id'],{})),
                                'description':item['description'],'owned':owned,'completed':s['completed'],'can_claim':bool(enabled_in(conn) and s['active'] and s['completed'] and not s['claimed']),

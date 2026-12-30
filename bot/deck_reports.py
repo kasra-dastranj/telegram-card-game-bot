@@ -130,6 +130,8 @@ def finish(db_path, fight_id, players, names, awards, totals=None):
         report['awards'] = {str(uid): dict(awards[str(uid)]) for uid in players}
         if totals:
             report['totals'] = totals
+            from systems.achievement_challenges import deck_in
+            deck_in(conn, fight_id, report, frozen if row else None)
         # This is the recorded charge, including configurable v2 heart costs.
         for uid, xp, score, hearts in conn.execute(
                 'SELECT user_id,xp,score,hearts_lost FROM match_reward_events WHERE request_id=?', ('fight:' + fight_id,)):

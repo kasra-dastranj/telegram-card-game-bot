@@ -48,6 +48,11 @@ def register_mission_admin(api):
             actor=api._arena_admin_actor('read' if request.method=='GET' else 'write');api._arena_rate_limit('mission_admin',60)
             from systems.achievements import Achievements
             board=Achievements(api.db) if request.path=='/api/achievement-admin' else MissionBoard(api.db);body=request.get_json(silent=True)
+            pending = []
+            if isinstance(board, Achievements) and request.method=='GET':
+                from systems.achievement_pack import seed_in
+                from systems.achievements import KEY
+                pending = board.run(lambda conn: seed_in(conn, KEY))
             if request.path=='/api/level-program':
                 from systems.level_program import read_in,save_in
                 data=board.run(read_in) if request.method=='GET' else board.run(lambda conn:save_in(conn,body,actor))
@@ -65,6 +70,10 @@ def register_mission_admin(api):
                         'faces':[{'id':r[0],'name':r[1]} for r in conn.execute("SELECT face_id,title FROM avatar_free_faces WHERE enabled=1 AND face_id!='generic' ORDER BY title") if rewardable_in(conn,'face:'+r[0])],
                         'abilities':[{'id':k,'name':v.get('name',k)} for k,v in ABILITY_DEFINITIONS.items()],'rewards':NAMES}
             result={'program' if request.path=='/api/level-program' else 'catalog':data,'assets':board.run(assets)}
+            if isinstance(board, Achievements):
+                from systems.achievement_challenges import controls
+                result['assets']['challenges'] = controls()
+                result['assets']['pending'] = pending
             if request.path=='/api/mission-admin':
                 from systems.progression_missions import admin_missions_in
                 result['economy_missions']=board.run(admin_missions_in)

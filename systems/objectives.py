@@ -7,9 +7,10 @@ import copy
 import json
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from systems import achievement_challenges as challenges
 
 
-EVENTS={'match','round','attack','daily_claim','silver_claim','official_upgrade','official_sell','referral'}
+EVENTS={'match','round','attack','daily_claim','silver_claim','official_upgrade','official_sell','referral','achievement_detail'}
 FILTERS={'mode','source','variant','selection_variant','result','card_id','rarity','card_type','opponent_card_id','chat_id','location','ability_used','trait','collection'}
 
 
@@ -119,10 +120,14 @@ def validate(definition):
     if not isinstance(value['goals'],list) or not 1<=len(value['goals'])<=30:raise ValueError('invalid_objective_goals')
     for goal in value['goals']:
         if isinstance(goal,dict) and goal.get('event')=='referral' and (goal.get('count')!='total' or goal.get('filters')):raise ValueError('دعوت معتبر فقط با تعداد کل و بدون فیلتر بازی تعریف می‌شود.')
-        if not isinstance(goal,dict) or set(goal)-{'allow_custom'}!={'event','target','filters','count','allow_friendly'}:raise ValueError('invalid_objective_goal')
-        if goal['event'] not in EVENTS or type(goal['target']) is not int or not 1<=goal['target']<=1000000:raise ValueError('invalid_objective_target')
+        if not isinstance(goal,dict) or set(goal)-{'allow_custom','parameter'}!={'event','target','filters','count','allow_friendly'}:raise ValueError('invalid_objective_goal')
+        if goal['event'] not in (EVENTS | challenges.RULES.keys()) or goal['event']=='achievement_detail' or type(goal['target']) is not int or not 1<=goal['target']<=1000000:raise ValueError('invalid_objective_target')
         if goal['count'] not in ('total','streak','opponents','characters') or type(goal['allow_friendly']) is not bool or type(goal.get('allow_custom',False)) is not bool:raise ValueError('invalid_objective_count')
         if not isinstance(goal['filters'],dict) or set(goal['filters'])-FILTERS:raise ValueError('invalid_objective_filters')
+        if goal['event'] in challenges.RULES:
+            challenges.validate_goal(goal, value['kind'])
+        elif 'parameter' in goal:
+            raise ValueError('invalid_objective_goal')
         for key,items in goal['filters'].items():
             if not isinstance(items,list) or not items or len(items)>100:raise ValueError('invalid_objective_filter_values')
             if key=='ability_used':
@@ -144,7 +149,7 @@ def publish_in(conn,definition,actor,now=None):
     return version
 
 
-def status_in(conn,user,key,version,now=None):
+def status_in(conn,user,key,version,now=None,*,events=None):
     from systems.reward_ledger import receipt_in
     now=moment(now or datetime.now(timezone.utc))
     row=conn.execute('SELECT definition_json,created_at FROM objective_definitions WHERE id=? AND version=?',(key,version)).fetchone()
@@ -152,7 +157,17 @@ def status_in(conn,user,key,version,now=None):
     definition=json.loads(row[0]);start,end,cycle=window(definition,now)
     # Never infer pre-feature history. A new publication counts new events only.
     start=max(start,moment(row[1]));counts=[]
-    rows=conn.execute('SELECT kind,payload_json FROM objective_events WHERE user_id=? AND created_at>=? AND created_at<=? ORDER BY seq',(user,start.isoformat(),min(now,end).isoformat() if end else now.isoformat())).fetchall()
+    until = min(now,end).isoformat() if end else now.isoformat()
+    if events is None:
+        first = '' if any(g['event']=='referral' for g in definition['goals']) else start.isoformat()
+        events = [(stamp, kind, json.loads(raw)) for stamp, kind, raw in conn.execute(
+            'SELECT created_at,kind,payload_json FROM objective_events WHERE user_id=? AND created_at BETWEEN ? AND ? ORDER BY seq',
+            (user, first, until))]
+    since = start.isoformat()
+    rows = [(kind, data) for stamp, kind, data in events if since <= stamp <= until]
+    if start <= now and any(g['event'] in ('collection_size','collection_trio') for g in definition['goals']):
+        if not conn.execute('SELECT 1 FROM foundation_settings WHERE key=?',('achievement-stop:'+key,)).fetchone():
+            rows.append(('achievement_detail', challenges.inventory_in(conn,user)))
     aliases = {}
     if any('trait' in goal['filters'] for goal in definition['goals']):
         if conn.execute("SELECT 1 FROM sqlite_master WHERE name='card_trait_aliases'").fetchone():
@@ -161,14 +176,20 @@ def status_in(conn,user,key,version,now=None):
         key = value.strip().casefold()
         return aliases.get(key, key).casefold()
     for goal in definition['goals']:
+        if goal['event'] in challenges.RULES:
+            counts.append(min(challenges.progress(goal, rows), goal['target']))
+            continue
         count=best=0;seen=set()
         goal_rows=rows
         if definition['kind']=='achievement' and goal['event']=='referral':
             # True observed lifetime referrals, including those before this badge was published.
-            goal_rows=conn.execute("SELECT kind,payload_json FROM objective_events WHERE user_id=? AND kind='referral' AND created_at<=? ORDER BY seq",(user,min(now,end).isoformat() if end else now.isoformat())).fetchall()
-        for kind,encoded in goal_rows:
-            data=json.loads(encoded)
+            goal_rows=[(kind, data) for stamp, kind, data in events if kind=='referral' and stamp<=until]
+        for kind,data in goal_rows:
             if kind!=goal['event'] or not data.get('eligible',True):continue
+            if (definition['kind']=='achievement' and goal['count']=='streak'
+                    and 'mode' in goal['filters'] and data.get('mode') not in goal['filters']['mode']):
+                continue
+            if definition['kind']=='achievement' and data.get('variant')=='friendly' and not goal.get('allow_custom',False) and not goal['allow_friendly']:continue
             if data.get('origin') == 'custom' and not goal.get('allow_custom', False):continue
             if 'origin' not in data and data.get('variant')=='friendly' and not goal['allow_friendly']:continue
             filters=goal['filters']
@@ -292,6 +313,7 @@ def daily_claim_in(conn,user,campaign,length,default,overrides,now=None):
     if prior:return prior
     position=(row[1]%length)+1 if row and row[0]==(day-timedelta(days=1)).isoformat() else 1
     result=grant_in(conn,user,operation,overrides.get(str(position),default),{'campaign':campaign,'day':position},now)
+    challenges.record(conn,operation,user,{'login_chain':day.isoformat()},now)
     conn.execute('INSERT INTO objective_daily VALUES(?,?,?,?) ON CONFLICT(user_id,campaign) DO UPDATE SET last_day=excluded.last_day,position=excluded.position',(user,campaign,day.isoformat(),position))
     return result
 

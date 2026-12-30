@@ -151,6 +151,8 @@ class GroupAttacks:
                 from systems.custom_card_notices import queue_attack_in
                 queue_attack_in(conn, int(user), event, event['receipts'][user])
             from systems.objectives import emit_in
+            from systems.achievement_challenges import attack_in
+            attack_in(conn, event, user, now)
             emit_in(conn,event['id'],int(user),'attack',{'result':outcome,'chat_id':event['chat_id'],'location':'group','attack_id':event['attack']['id'],'eligible':outcome!='void'},now)
             lock=read(conn,'player:'+user)
             if lock and lock['event']==event['id']:remove(conn,'player:'+user)

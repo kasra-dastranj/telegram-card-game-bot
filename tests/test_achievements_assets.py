@@ -28,6 +28,81 @@ def game(tmp_path,monkeypatch):
     return db,WebAPI(db).app.test_client()
 
 
+def test_achievement_pack_seeds_once_and_publishes_all(game):
+    from core.models import Card, CardRarity
+    from systems.achievement_pack import CHARACTERS
+    db, client = game
+    service = Achievements(db)
+    for number, (name, _) in CHARACTERS.items():
+        assert db.add_card(Card(str(number), name, CardRarity('normal'), 5, 5, 5, 5, [], [], []))
+    path = '/api/achievement-admin'
+    assert client.get(path).status_code == 403
+    response = client.get(path, headers=HEAD)
+    assert response.status_code == 200, response.json
+    data = response.json['catalog']
+    assert len(data['missions']) == len(data['badges']) == 50
+    assert not response.json['assets']['pending']
+    assert service.list(1)['achievements'] == []
+    assert data['missions'][0]['definition']['goals'][0]['target'] == 100
+    assert data['missions'][3]['definition']['goals'][0]['target'] == 5
+    data['missions'][25]['definition']['goals'][0]['parameter'] = 2
+    data['missions'][25]['definition']['goals'][0]['target'] = 1
+    saved = client.put(path, headers=HEAD, json=data)
+    assert saved.status_code == 200, saved.json
+    data = client.get(path, headers=HEAD).json['catalog']
+    assert data == saved.json['catalog']
+    for item in data['missions']:
+        data = service.publish(item['id'], data['revision'], 'admin')
+    assert len(service.list(1)['achievements']) == 50
+    with sqlite3.connect(db.db_path) as conn:
+        for i in range(100):
+            emit_in(conn, str(i), 1, 'match', {'mode':'quick', 'result':'win', 'variant':'competitive'})
+        emit_in(conn, 'a', 1, 'achievement_detail', {'quick_margin':1})
+        emit_in(conn, 'b', 1, 'achievement_detail', {'quick_margin':2})
+    items = service.list(1)['achievements']
+    assert items[0]['can_claim'] and items[25]['can_claim']
+    key = items[0]['id']
+    assert service.claim(1, key)['ok']
+    assert service.claim(1, key)['replayed']
+    assert service.select(1, key)['emoji'] == '⚔️'
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute('SELECT coins FROM players WHERE user_id=1').fetchone()[0] == 1150
+
+
+def test_achievement_streak_and_collection_peak(game):
+    from core.models import Card, CardRarity
+    from systems.card_inventory_system import CardInventorySystem
+    db, client = game
+    service = Achievements(db)
+    assert db.add_card(Card('peak', 'Peak', CardRarity.NORMAL, 5, 5, 5, 5, [], [], []))
+    data = client.get('/api/achievement-admin', headers=HEAD).json['catalog']
+    drafts = {item['definition']['title']: item for item in data['missions']}
+    for title in ('بی‌خطا', 'سه‌گانه'):
+        drafts[title]['definition']['goals'][0]['target'] = 1 if title == 'سه‌گانه' else 2
+    data = service.save(data, 'admin')
+    for title in ('بی‌خطا', 'سه‌گانه'):
+        data = service.publish(drafts[title]['id'], data['revision'], 'admin')
+    with sqlite3.connect(db.db_path) as conn:
+        for i, mode in enumerate(('quick', 'deck', 'quick')):
+            emit_in(conn, str(i), 1, 'match', {'mode':mode, 'result':'win'})
+        for rarity in ('normal', 'epic', 'legend'):
+            CardInventorySystem.grant_in(conn, 1, 'peak', rarity)
+        assert CardInventorySystem.consume_in(conn, 1, 'peak', 'normal')
+    assert all(item['can_claim'] for item in service.list(1)['achievements'])
+
+
+def test_pack_missing_cards_and_deleted_draft(game):
+    db, client = game
+    path = '/api/achievement-admin'
+    data = client.get(path, headers=HEAD).json
+    assert data['assets']['pending']
+    catalog = data['catalog']
+    key = catalog['missions'].pop(0)['id']
+    del catalog['badges'][key]
+    saved = Achievements(db).save(catalog, 'admin')
+    assert client.get(path, headers=HEAD).json['catalog'] == saved
+
+
 def draft(service):
     data=service.catalog();key=uuid.uuid4().hex;now=datetime.now(timezone.utc)
     data['missions'].append({'id':key,'description':'Win twice','status':'draft','version':0,'definition':{'id':key,'kind':'achievement','title':'Slayer','start':(now-timedelta(hours=1)).isoformat(),'end':None,'repeat':{'kind':'once'},'combine':'all','goals':[{'event':'match','target':2,'count':'total','allow_friendly':False,'filters':{'result':['win']}}],'rewards':[{'kind':'xp','amount':0},{'kind':'coins','amount':10}]}})

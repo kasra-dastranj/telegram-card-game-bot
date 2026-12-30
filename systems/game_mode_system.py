@@ -1386,6 +1386,8 @@ class GameModeSystem:
                     MatchRewardsSystem.normal_pvp_awards(conn, players, winner_id, state["cards"]),
                 )
                 from systems.arena_collection import record_report_in
+                from systems.achievement_challenges import quick_in
+                quick_in(conn, state, report)
                 for user in players:
                     record_report_in(conn, user, request_id, report)
                 state["phase"] = "completed"
@@ -1868,6 +1870,9 @@ class GameModeSystem:
                         easy_awards,
                     )
                     state["report"] = report
+                    from systems.achievement_challenges import easy_in
+                    easy_in(conn, report, conn.execute('SELECT rounds FROM game_requests WHERE request_id=?',
+                                                      (request_id,)).fetchone()[0])
                 from systems.objectives import emit_in,captured_card_in
                 objective_chat=conn.execute('SELECT origin_chat_id FROM game_requests WHERE request_id=?',(request_id,)).fetchone()[0]
                 for entry in round_result['entries']:
