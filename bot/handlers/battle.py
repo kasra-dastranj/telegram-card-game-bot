@@ -1649,16 +1649,19 @@ class BattleHandlersMixin:
         if deck_report and fight and fight.chat_id:
             from bot.deck_reports import victory_caption
             if winner_id is not None:
-                try:
-                    await context.bot.send_message(chat_id=fight.chat_id,
-                                                   text=victory_caption(deck_report, winner_id))
-                except Exception:
-                    logger.warning('Could not deliver Deck victory slogan', exc_info=True)
-                try:
-                    from systems.card_avatars import send_sticker as send_avatar_sticker
-                    await send_avatar_sticker(self, context, fight.chat_id, winner_id, 'deck')
-                except Exception:
-                    logger.warning('Could not deliver Deck victory avatar', exc_info=True)
+                from systems.card_avatars import send_sticker as send_avatar_sticker
+                # Private invitations store the creator's chat as the status message destination.
+                recipients = (fight.chat_id,) if fight.chat_id < 0 else (ch_id, op_id)
+                announcement = victory_caption(deck_report, winner_id)
+                for chat_id in recipients:
+                    try:
+                        await context.bot.send_message(chat_id=chat_id, text=announcement)
+                    except Exception:
+                        logger.warning('Could not deliver Deck victory slogan', exc_info=True)
+                    try:
+                        await send_avatar_sticker(self, context, chat_id, winner_id, 'deck')
+                    except Exception:
+                        logger.warning('Could not deliver Deck victory avatar', exc_info=True)
             from bot.battle_visual_delivery import deck_picture, send_result
             picture = await deck_picture(self, context, fight_id, fight, (ch_card, op_card),
                                          (ch_rounds_won, op_rounds_won), winner_id, deck_report, settlement['awards'])
