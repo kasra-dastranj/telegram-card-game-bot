@@ -160,6 +160,9 @@ class MiniThreeRoundSystem:
             "completed_at": _iso(_now()),
         }
         if not forfeit:
+            from systems.arena_collection import record_report_in
+            for user in state['players']:
+                record_report_in(conn, user, request_id, report)
             report["rewards"] = MatchRewardsSystem.award(
                 conn, request_id, MODE,
                 MatchRewardsSystem.normal_pvp_awards(

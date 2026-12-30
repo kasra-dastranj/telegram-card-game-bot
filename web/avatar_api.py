@@ -38,6 +38,30 @@ def register_player_avatars(app, db_provider, auth):
         except ValueError as error:
             return jsonify(error=str(error)),409
 
+    @app.route('/api/v1/avatar/arenas')
+    @auth
+    def player_arenas():
+        from systems.arena_collection import gallery_in, restore_history_in
+        db = db_provider()
+        with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
+            restore_history_in(conn, g.user_id)
+            arenas = gallery_in(db, conn, g.user_id)
+        for item in arenas:
+            item['image_url'] = cosmetics.asset_url(item)
+            item['full_url'] = '/api/v1/avatar/arena/'+item['item_id'][6:]+'?v='+str(item['revision'])
+        return jsonify(arenas=arenas)
+
+    @app.route('/api/v1/avatar/arena/<arena_id>')
+    @auth
+    def arena_image(arena_id):
+        from systems.arena_collection import background_in
+        from bot.battle_visual_delivery import choose_background
+        with closing(sqlite3.connect(db_provider().db_path)) as conn:
+            item = background_in(conn, g.user_id, 'arena:'+arena_id)
+        if not item:
+            return jsonify(error='image_not_found'),404
+        return send_file(BytesIO(choose_background(item['arena'])), mimetype='image/jpeg', max_age=0)
+
     @app.route('/api/v1/avatar/render')
     @app.route('/api/v1/avatar/generic')
     @app.route('/api/v1/avatar/item/<item_id>/<kind>')
@@ -56,6 +80,12 @@ def register_player_avatars(app, db_provider, auth):
             if item_id:
                 with closing(sqlite3.connect(db.db_path)) as conn:
                     conn.row_factory=sqlite3.Row
+                    if item_id.startswith('arena:'):
+                        from systems.arena_collection import background_in
+                        arena = background_in(conn, g.user_id, item_id)
+                        if kind != 'image' or not arena:
+                            return jsonify(error='image_not_found'),404
+                        return image_response(png(cosmetics.item_art(db,arena)))
                     item=cosmetics.item_in(conn,item_id)
                 if kind not in ('image','mask') or not item or not item['enabled'] or not cosmetics.ready(db,item):
                     return jsonify(error='image_not_found'),404

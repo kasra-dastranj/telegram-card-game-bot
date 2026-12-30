@@ -97,6 +97,7 @@ def test_complete_match_keeps_four_card_bonus_unused_roster_and_two_private_phot
     with sqlite3.connect(bot.db.db_path) as c:
         report=load_in(c,key)
         assert c.execute('SELECT COUNT(*) FROM round_history WHERE fight_id=?',(key,)).fetchone()[0]==3
+        assert c.execute('SELECT user_id,arena_id,won FROM player_arena_visits ORDER BY user_id').fetchall()==[(1,'stage',0),(2,'stage',1)]
     assert report['totals']['1']['bonus']==9 and report['totals']['2']['bonus']==5
     assert report['totals']['2']['total']==20
     assert len(report['rosters']['1'])==len(report['rosters']['2'])==4

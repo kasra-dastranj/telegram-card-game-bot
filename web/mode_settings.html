@@ -1,10 +1,14 @@
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تنظیمات مودهای بازی</title><style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101827;color:#e9effb;font:15px Tahoma,Arial;line-height:1.9}main{max-width:950px;margin:auto;padding:20px}section{background:#1c2940;border:1px solid #354763;border-radius:16px;padding:20px;margin:18px 0}h1,h2,p{margin:0 0 12px}input,button{font:inherit;color:inherit;background:#102037;border:1px solid #526883;border-radius:9px;padding:10px;max-width:100%}input:not([type=checkbox]){display:block;width:100%;margin:5px 0 15px}button{cursor:pointer;margin:4px}button:disabled,input:disabled{opacity:.55}label{display:block}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.primary{background:#17634f}.muted{color:#b3c5df;font-size:13px}a{color:#91e5e0}.active{border-color:#86dcbf;background:#254739}#status{white-space:pre-wrap;overflow-wrap:anywhere}.error{color:#ffb7be}.success{color:#99ebc8}[hidden]{display:none!important}.warning{padding:10px;border:1px solid #a68e50;border-radius:10px}.actions{display:flex;flex-wrap:wrap;gap:8px}details{margin-top:22px;border-top:1px solid #526883;padding-top:12px}input[type=number]{direction:ltr;text-align:left}@media(max-width:600px){main{padding:12px}.grid{grid-template-columns:1fr}section{padding:14px}}
+.prize-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:center;text-align:center}
+.prize-grid input[type=number]{margin:0;text-align:center;padding:8px 4px;min-width:0}
+@media(max-width:600px){.prize-grid{font-size:13px;gap:4px;grid-template-columns:1fr 1fr 1.4fr 1.4fr}}
 </style></head><body><main><a href="./">← مدیریت کارت‌ها</a><h1>🎮 تنظیمات مودهای بازی</h1><p>زمان‌ها و قوانین مود برای بازی‌های جدید تغییر می‌کنند. جون پایه مشترک همهٔ مودهاست و تغییرش روی همهٔ حساب‌ها اعمال می‌شود؛ قلب‌های دائمی قبلی حفظ می‌شوند.</p>
 <section><label>توکن مدیریت<input id="token" type="password" autocomplete="off"></label><button id="connect" class="primary">اتصال</button><button id="logout" hidden>خروج</button></section><p id="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden><nav id="tabs"><button data-mode="quick">⚡ کوییک</button><button data-mode="deck">🃏 دک</button><button data-mode="easy">🎉 ایزی</button><button data-mode="requests">&#128737; &#1605;&#1581;&#1575;&#1601;&#1592; &#1583;&#1585;&#1582;&#1608;&#1575;&#1587;&#1578;</button></nav><section id="editor"></section><div class="actions"><button id="save" class="primary">ذخیرهٔ تنظیمات</button><button id="reload">بارگذاری دوباره</button></div><p class="muted">زمان‌ها بر حسب ثانیه‌اند. تغییر جون پایه روی همهٔ حساب‌ها اعمال می‌شود؛ اسکور و جوایز قبلی تغییر نمی‌کنند.</p></div>
 <script>
 const $=id=>document.getElementById(id);let token='',data=null,mode='quick',busy=false,dirty=false;
+$('tabs').insertAdjacentHTML('beforeend','<button data-mode="leaderboard">🏆 لیدربرد جهانی</button>');
 const titles={quick:'⚡ کوییک',deck:'🃏 دک',easy:'🎉 ایزی'};
 const labels={invite_private_seconds:'مهلت دعوت خصوصی و صف حریف تصادفی',invite_group_seconds:'مهلت قبول دعوت گروه و دعوت در پیوی دوست',card_seconds:'زمان انتخاب کارت',ability_seconds:'زمان انتخاب ابیلیتی کارت',stat_seconds:'زمان انتخاب ویژگی',selection_seconds:'زمان انتخاب دک',turn_seconds:'زمان انتخاب کارت در هر نوبت دک',lobby_seconds:'مهلت ورود به لابی ایزی',choice_seconds:'زمان انتخاب کارت هر راند ایزی',page_size:'تعداد کارت در صفحهٔ فهرست کوییک',visual_page_size:'تعداد نتیجه در صفحهٔ انتخاب تصویری'};
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,9 +24,62 @@ function renderControls(){
  $('editor').innerHTML=html;for(const input of $('editor').querySelectorAll('input[type=number]')){input.step='any';input.max='604800';}
  for(const [key,min,max] of [['burst_count',5,200],['burst_seconds',1,60],['duplicate_seconds',0,5],['membership_cache_seconds',0,300]]){const input=$('editor').querySelector('[data-path="request_controls.'+key+'"]');input.min=min;input.max=max;if(key==='burst_count')input.step='1';}lock(busy);
 }
+function renderLeaderboard(){
+ const number=n=>n.toLocaleString('fa-IR');
+ let html='<h2>جوایز لیدربرد جهانی</h2><p>پرداخت خودکار در ساعت ۰۰:۰۰ تهران. رتبه‌های مساوی جایزهٔ یکسان می‌گیرند. برای حذف جایزه، هر دو مقدار را صفر کن.</p>';
+ if(!data.rewards_active)html+='<p class="warning">برای تغییر جوایز باید اقتصاد جدید فعال باشد.</p>';
+ for(const [period,title] of [['weekly','هفتگی · شنبه'],['monthly','ماهانه · روز اول ماه شمسی']]){
+  const rows=data.leaderboard[period], last=data.leaderboard_last[period];
+  html+='<h3>'+title+'</h3>';
+  html+='<div class="prize-grid"><strong>از رتبه</strong><strong>تا رتبه</strong><strong>سکه</strong><strong>XP</strong>';
+  rows.forEach((row,index)=>{
+   const base='leaderboard.'+period+'.'+index+'.';
+   html+='<span data-start="'+period+'" data-index="'+index+'">'+number(index?rows[index-1].end+1:1)+'</span>';
+   for(const [fieldName,label] of [['end','تا رتبه'],['coins','سکه'],['xp','XP']]){
+    html+='<input type="number" step="1" min="'+(fieldName==='end'?1:0)+'" max="'+(fieldName==='end'?100:1000000)+'" aria-label="'+title+'، '+label+'، بازهٔ '+(index+1)+'" data-path="'+base+fieldName+'" value="'+esc(row[fieldName])+'" '+(data.rewards_active?'':'data-readonly')+'>';
+   }
+  });
+  html+='</div>';
+  if(data.rewards_active)html+='<div class="actions"><button data-board="'+period+'" data-edit="medals">جایزهٔ ۱ تا ۳ مثل نفر اول</button><button data-board="'+period+'" data-edit="split">تقسیم یک بازه</button><button data-board="'+period+'" data-edit="merge">ادغام دو بازه</button></div>';
+  if(last){
+   html+='<details><summary>۱۰ رتبهٔ برتر دورهٔ قبل · '+esc(last.label)+'</summary>';
+   for(const item of last.winners)html+='<p>'+number(item.rank)+' · '+esc(item.username?'@'+item.username:item.first_name||'بازیکن')+' · <bdi>'+item.user_id+'</bdi> · '+number(item.period_score)+' امتیاز · '+number(item.coins)+' سکه · '+number(item.xp)+' XP</p>';
+   html+='</details>';
+  }
+ }
+ $('editor').innerHTML=html;lock(busy);
+}
+document.addEventListener('input',event=>{
+ const path=event.target.dataset.path?.split('.');
+ if(path?.[0]!=='leaderboard'||path[3]!=='end')return;
+ const next=document.querySelector('[data-start="'+path[1]+'"][data-index="'+(Number(path[2])+1)+'"]');
+ if(next)next.textContent=(Number(event.target.value)+1).toLocaleString('fa-IR');
+});
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-board]');
+ if(!button||busy)return;
+ const rows=data.leaderboard[button.dataset.board];
+ if(button.dataset.edit==='medals'){
+  if(rows.slice(0,3).some((row,i)=>row.end!==i+1)||rows.length<3)return say('برای این گزینه سه رتبهٔ اول باید جدا باشند.',true);
+  for(const row of rows.slice(1,3)){row.coins=rows[0].coins;row.xp=rows[0].xp;}
+ }else{
+  const split=button.dataset.edit==='split';
+  const input=prompt(split?'رتبهٔ پایانی بخش اول را وارد کن.':'مرز دو بازه را وارد کن تا جایزهٔ بازهٔ اول برای هر دو اعمال شود.');
+  if(!input)return;
+  const rank=Number(input.replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
+  const index=rows.findIndex(row=>row.end>=rank);
+  if(!Number.isInteger(rank)||rank<1||index<0)return say('رتبهٔ انتخابی برای این تغییر معتبر نیست.',true);
+  const boundary=rows[index].end===rank;
+  if(split?boundary:!boundary||index===rows.length-1)return say('مرز بازه را بررسی کن.',true);
+  if(split)rows.splice(index,0,{...rows[index],end:rank});
+  else{rows[index].end=rows[index+1].end;rows.splice(index+1,1);}
+ }
+ dirty=true;renderLeaderboard();
+});
 function render(){
  if(!data)return;for(const b of document.querySelectorAll('[data-mode]'))b.classList.toggle('active',b.dataset.mode===mode);
  if(mode==='requests'){renderControls();return;}
+ if(mode==='leaderboard'){renderLeaderboard();return;}
  const rules=data.modes[mode],base='modes.'+mode;let html='<h3>❤️ جون پایهٔ مشترک همهٔ مودها</h3>'+field('base_hearts','جون اولیهٔ بازیکن‌ها','number',!data.rewards_active)+'<p class="muted">ظرفیت = جون پایه + قلب‌های دائمی خریداری‌شده و جایزه‌گرفته‌شده. تغییر پایه روی همهٔ حساب‌ها اعمال می‌شود؛ قلب‌های دائمی و تعداد جون‌های مصرف‌شده حفظ می‌شوند. مثلاً پایهٔ ۲۰ با ۵ قلب دائمی، ظرفیت ۲۵ می‌دهد.</p><h2>'+titles[mode]+'</h2>'+field(base+'.enabled','ساخت بازی جدید فعال باشد','checkbox')+'<h3>زمان‌ها</h3><div class="grid">';
  for(const key of Object.keys(rules))if(key.endsWith('_seconds'))html+=field(base+'.'+key,labels[key]+' (ثانیه)');
  html+='</div>';
@@ -53,7 +110,7 @@ $('connect').onclick=async()=>{if(busy)return;token=$('token').value.trim();if(!
 $('logout').onclick=()=>{if(busy||dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;token='';data=null;dirty=false;$('workspace').hidden=true;$('logout').hidden=true;lock(false);say('از پنل خارج شدی.');};
 document.addEventListener('click',event=>{const b=event.target.closest('[data-mode]');if(!b||busy)return;mode=b.dataset.mode;render();});
 document.addEventListener('input',event=>{const el=event.target;if(el.dataset.round){const n=Number(el.dataset.round),rounds=data.modes.easy.rounds;data.modes.easy.rounds=el.checked?[...new Set([...rounds,n])].sort((a,b)=>a-b):rounds.filter(v=>v!==n);dirty=true;lock(false);return;}if(!el.dataset.path)return;const keys=el.dataset.path.split('.'),key=keys.pop();let target=data;for(const part of keys)target=target[part];target[key]=el.type==='checkbox'?el.checked:el.value===''?null:Number(el.value);dirty=true;lock(false);});
-$('save').onclick=async()=>{if(busy||!dirty)return;if(!confirm('تنظیمات ذخیره شوند؟ تغییر جون پایه روی همهٔ حساب‌ها اعمال می‌شود.'))return;lock(true);try{data=await api({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});dirty=false;render();say('ذخیره شد؛ جون پایه به‌روز شد و زمان بازی‌های در حال اجرا حفظ شد.');}catch(e){say(e.name==='AbortError'?'پاسخ به‌موقع نرسید؛ دوباره بارگذاری کن تا وضعیت ذخیره مشخص شود.':e.message,true);}finally{lock(false);}};
+$('save').onclick=async()=>{if(busy||!dirty)return;if(!confirm('تنظیمات ذخیره شوند؟'))return;lock(true);try{data=await api({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});dirty=false;render();say('تنظیمات ذخیره شد.');}catch(e){say(e.name==='AbortError'?'پاسخ به‌موقع نرسید؛ دوباره بارگذاری کن تا وضعیت ذخیره مشخص شود.':e.message,true);}finally{lock(false);}};
 $('reload').onclick=async()=>{if(busy||dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شوند؟'))return;lock(true);try{data=await api();dirty=false;render();say('تنظیمات دوباره بارگذاری شد.');}catch(e){say(e.message,true);}finally{lock(false);}};
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 </script></main></body></html>

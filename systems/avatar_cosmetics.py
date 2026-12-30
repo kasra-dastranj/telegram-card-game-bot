@@ -23,6 +23,8 @@ _cache, _lock = OrderedDict(), Lock()
 
 
 def ensure_in(conn):
+    from systems.arena_collection import ensure_in as ensure_arenas
+    ensure_arenas(conn)
     from systems.cosmetic_access import ensure_in as ensure_access
     ensure_access(conn)
     faces.ensure_in(conn)
@@ -342,6 +344,10 @@ def generic_portrait(size):
 
 
 def item_art(db, item, mask=False, size=512):
+    if 'arena' in item:
+        from bot.battle_visual_delivery import choose_background
+        image = Image.open(BytesIO(choose_background(item['arena']))).convert('RGBA')
+        return ImageOps.fit(image, (size,size), method=Image.Resampling.LANCZOS, centering=(.5,.25))
     if mask:
         if item['mask_filename']:
             return file_image(db, item['mask_filename'], size).getchannel('A')
@@ -415,6 +421,12 @@ def appearance_in(db, conn, user, slot='profile'):
     result = dict(slot=slot,inherit_profile=False,face=_face(db,conn,user,slot))
     for kind in DEFAULTS:
         key = style[kind+'_id'] if style else defaults[kind]
+        if kind == 'background' and key.startswith('arena:'):
+            from systems.arena_collection import background_in
+            background = background_in(conn, user, key)
+            if background:
+                result[kind] = background
+                continue
         item = item_in(conn,key)
         allowed = conn.execute('SELECT 1 FROM player_avatar_items WHERE user_id=? AND item_id=?',(user,key)).fetchone()
         if not item or not item['enabled'] or not ready(db,item) or not (allowed or item['free']):
@@ -491,6 +503,8 @@ def face_payload(face):
 
 
 def item_payload(db,item,owned=False):
+    if 'arena' in item:
+        return {**{k:v for k,v in item.items() if k != 'arena'},'image_url':asset_url(item),'mask':None}
     from systems.cosmetic_access import policy_in
     with closing(sqlite3.connect(db.db_path)) as access_conn:access_mode=policy_in(access_conn,item['item_id'])['mode']
     return {**item,'image_url':asset_url(item),'mask':{'image_url':asset_url(item,True)} if item['kind']=='frame' else None,
@@ -541,6 +555,11 @@ def save_style(db,user,data):
         conn.execute('BEGIN IMMEDIATE')
         grant_free_in(conn,user)
         for kind in DEFAULTS:
+            if kind == 'background' and data['background_id'].startswith('arena:'):
+                from systems.arena_collection import background_in
+                if (slot == 'profile' or data['inherit_profile']) and background_in(conn,user,data['background_id']):
+                    continue
+                raise ValueError('این زمین برای پروفایلت باز نشده.')
             item=item_in(conn,data.get(kind+'_id'))
             if not item or item['kind']!=kind or not item['enabled'] or not ready(db,item) or not conn.execute(
                     'SELECT 1 FROM player_avatar_items WHERE user_id=? AND item_id=?',(user,item['item_id'])).fetchone():

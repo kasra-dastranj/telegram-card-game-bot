@@ -76,7 +76,9 @@ const state: {
   achievementReceipt?:string;
   avatars?: AvatarCatalog;
   avatarDraft?: AvatarAppearance;
-  avatarTab: 'face' | 'frame' | 'background';
+  avatarTab: 'face' | 'frame' | 'background' | 'arenas';
+  arenaGallery?: import('./api').ArenaBackground[];
+  arenaDetail?: import('./api').ArenaBackground;
   avatarShop: boolean;
   fusion: { target: "epic" | "legend"; cardIds: string[]; retainedId?: string; preview?: FusionPreview };
 } = {
@@ -686,6 +688,56 @@ function avatarShopLinks(): string {
   return `<div class="avatar-shop-links"><button class="secondary-button" data-action="avatar-shop">آواتار و پس‌زمینه</button></div>`;
 }
 
+function arenaGalleryTemplate(): string {
+  const arena = state.arenaDetail;
+  if (arena) {
+    const modes:Record<string,string> = {quick:'کوییک',deck:'دک',three_round:'سه‌راندی',mini_three_round:'سه‌راندی'};
+    const rules = Object.entries(arena.rules).map(([mode,lines]) =>
+      `<h3>${escapeHtml(modes[mode] || mode)}</h3><ul>${lines.map(line=>`<li>${escapeHtml(line)}</li>`).join('')}</ul>`).join('');
+    return `<article class="arena-detail glass-panel">
+      <button data-action="arena-list">← زمین‌های من</button>
+      <h2>${escapeHtml(arena.title)}</h2>
+      ${arena.fullImage ? `<img src="${escapeHtml(arena.fullImage)}" alt="${escapeHtml(arena.title)}">` : '<p>تصویر زمین در دسترس نیست.</p>'}
+      <p>${arena.games.toLocaleString('fa-IR')} بازی · ${arena.wins.toLocaleString('fa-IR')} برد</p>
+      <p class="arena-description">${escapeHtml(arena.description)}</p>
+      ${rules}
+      <button class="avatar-save" data-action="arena-use">انتخاب برای پروفایل</button>
+    </article>`;
+  }
+  if (!state.arenaGallery) return '<p>در حال دریافت زمین‌ها…</p>';
+  if (!state.arenaGallery.length) return '<p>با تکمیل اولین نبرد روی هر زمین، اون زمین اینجا باز می‌شه.</p>';
+  return state.arenaGallery.map((item, index) => `<button class="avatar-option arena-option" data-action="arena-detail" data-index="${index}">
+    ${item.image_url ? `<img src="${escapeHtml(item.image_url)}" alt="">` : ''}
+    <strong>${escapeHtml(item.title)}</strong>
+    <span>${item.games.toLocaleString('fa-IR')} بازی · ${item.wins.toLocaleString('fa-IR')} برد</span>
+  </button>`).join('');
+}
+
+async function loadArenaGallery(): Promise<void> {
+  state.arenaDetail=undefined;
+  state.arenaGallery=undefined;
+  state.avatarTab='arenas';
+  render();
+  try {
+    const result = await api.arenaGallery(()=>{if(state.screen==='avatars' && state.avatarTab==='arenas')render();});
+    state.arenaGallery=result.arenas;
+  } catch {
+    state.avatarTab='background';
+    showToast('دریافت زمین‌ها انجام نشد');
+  }
+  render();
+}
+
+async function showArenaDetail(index: number): Promise<void> {
+  const arena=state.arenaGallery?.[index];
+  if(!arena)return;
+  arena.fullImage=await api.arenaImage(arena.full_url);
+  if(state.screen!=='avatars' || state.avatarTab!=='arenas')return;
+  state.arenaDetail=arena;
+  render();
+  ui.querySelector('.arena-detail')?.scrollIntoView({block:'start'});
+}
+
 function avatarsTemplate(): string {
   const catalog = state.avatars, draft = state.avatarDraft;
   if (!catalog || !draft) return `<section class="screen hub-screen"><div class="hub-scroll"><h1>ظاهر آواتار</h1><p>${state.loading ? 'در حال دریافت…' : 'دریافت اطلاعات آواتار انجام نشد.'}</p><button data-action="retry-avatars" ${state.loading ? 'disabled' : ''}>تلاش دوباره</button></div></section>`;
@@ -697,7 +749,7 @@ function avatarsTemplate(): string {
     const selected = preview[item.kind].item_id === item.item_id;
     return `<article class="avatar-option ${selected ? 'is-active' : ''}">${item.ready ? avatarLayers(combination) : '<p>تصویر در حال آماده‌سازی</p>'}<h3>${escapeHtml(item.title)}</h3><p>${item.owned ? item.free ? 'رایگان' : 'در اختیار داری' : item.access_mode==='reward' ? 'ویژهٔ مأموریت و اچیومنت' : `${item.price.toLocaleString('fa-IR')} سکه`}</p><button data-action="avatar-try" data-id="${escapeHtml(item.item_id)}" ${!item.ready || inherited ? 'disabled' : ''}>${item.owned ? 'انتخاب' : 'امتحان روی آواتار من'}</button>${!item.owned && item.for_sale && item.ready ? `<button data-action="v2-quote" data-value="avatar:${escapeHtml(item.item_id)}" ${state.loading || !state.profile?.progression_v2_enabled ? 'disabled' : ''}>خرید</button>` : ''}</article>`;
   };
-  const options = state.avatarTab === 'face'
+  const options = state.avatarTab === 'arenas' ? arenaGalleryTemplate() : state.avatarTab === 'face'
     ? catalog.faces.map((face, index) => {
       const activeFace = preview.face;
       const selected = Boolean(activeFace.uses_default) === Boolean(face.uses_default)
@@ -710,12 +762,14 @@ function avatarsTemplate(): string {
     }).join('') + (catalog.face_offers || []).map(face=>faceOfferTemplate(face,preview)).join('')
     : catalog.items.filter(item => item.kind === state.avatarTab).map(option).join('');
   const quote = state.shopQuote ? `<div class="upgrade-confirm" role="alertdialog" aria-label="تأیید خرید آیتم آواتار"><strong>${escapeHtml(catalog.items.find(item => 'avatar:'+item.item_id === state.shopQuoteItem)?.title || catalog.face_offers?.find(face => 'avatar:'+face.item_id===state.shopQuoteItem)?.name || 'آیتم انتخابی')}: ${state.shopQuote.price.toLocaleString('fa-IR')} سکه</strong><p>خرید دائمی است؛ ظاهر انتخاب‌شده با دکمهٔ ذخیره فعال می‌شود.</p><button data-action="v2-buy" ${state.loading ? 'disabled' : ''}>تأیید خرید</button><button data-action="v2-cancel">انصراف</button></div>` : '';
-  return `<section class="screen hub-screen avatar-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><h1>${state.avatarShop ? 'فروشگاه آواتار' : 'ظاهر آواتار'}</h1></header><div class="avatar-toolbar"><label>نمایش در <select id="avatar-slot">${(['profile','easy','deck'] as const).map(slot => `<option value="${slot}" ${slot === draft.slot ? 'selected' : ''}>${{profile:'پروفایل',easy:'برد ایزی',deck:'برد دک'}[slot]}</option>`).join('')}</select></label><span>${(state.profile?.coins || 0).toLocaleString('fa-IR')} سکه</span></div>${draft.slot !== 'profile' ? `<label class="avatar-inherit"><input id="avatar-inherit" type="checkbox" ${draft.inherit_profile ? 'checked' : ''}>استفاده از آواتار پروفایل</label>` : ''}<div class="avatar-preview">${avatarLayers(preview)}</div><p class="avatar-note">${preview.face.kind === 'legacy' ? 'این تصویر قدیمی قاب دارد؛ پس از جایگزینی با سر شفاف، قاب و پس‌زمینهٔ انتخابی روی آن نمایش داده می‌شوند.' : 'چهره‌های رایگان برای همه‌اند؛ چهرهٔ شخصیت با داشتن Legend یا Rare آزاد می‌شود.'}</p>${quote}<div class="avatar-tabs">${(['face','frame','background'] as const).map(tab => `<button class="secondary-button ${state.avatarTab === tab ? 'is-active' : ''}" data-action="avatar-tab" data-value="${tab}">${{face:'چهره',frame:'قاب',background:'پس‌زمینه'}[tab]}</button>`).join('')}</div><div class="avatar-options">${options}</div><button class="avatar-save" data-action="avatar-save" ${state.loading || (!inherited && !available) ? 'disabled' : ''}>${!inherited && !available ? 'برای ذخیره، آیتم آزمایشی را بخر یا عوض کن' : 'ذخیرهٔ آواتار'}</button><p class="avatar-note">شعار برد ایزی و دک از همان تنظیمات قبلی خودت خوانده می‌شود.</p></div>${bottomNav(state.avatarShop ? 'shop' : undefined)}</section>`;
+  return `<section class="screen hub-screen avatar-screen">${resourceHud()}<div class="hub-scroll"><header class="hub-title"><h1>${state.avatarShop ? 'فروشگاه آواتار' : 'ظاهر آواتار'}</h1></header><div class="avatar-toolbar"><label>نمایش در <select id="avatar-slot">${(['profile','easy','deck'] as const).map(slot => `<option value="${slot}" ${slot === draft.slot ? 'selected' : ''}>${{profile:'پروفایل',easy:'برد ایزی',deck:'برد دک'}[slot]}</option>`).join('')}</select></label><span>${(state.profile?.coins || 0).toLocaleString('fa-IR')} سکه</span></div>${draft.slot !== 'profile' ? `<label class="avatar-inherit"><input id="avatar-inherit" type="checkbox" ${draft.inherit_profile ? 'checked' : ''}>استفاده از آواتار پروفایل</label>` : ''}<div class="avatar-preview">${avatarLayers(preview)}</div><p class="avatar-note">${preview.face.kind === 'legacy' ? 'این تصویر قدیمی قاب دارد؛ پس از جایگزینی با سر شفاف، قاب و پس‌زمینهٔ انتخابی روی آن نمایش داده می‌شوند.' : 'چهره‌های رایگان برای همه‌اند؛ چهرهٔ شخصیت با داشتن Legend یا Rare آزاد می‌شود.'}</p>${quote}<div class="avatar-tabs">${(['face','frame','background','arenas'] as const).map(tab => `<button class="secondary-button ${state.avatarTab === tab ? 'is-active' : ''}" data-action="avatar-tab" data-value="${tab}">${{face:'چهره',frame:'قاب',background:'پس‌زمینه',arenas:'زمین‌های من'}[tab]}</button>`).join('')}</div><div class="avatar-options">${options}</div><button class="avatar-save" data-action="avatar-save" ${state.loading || (!inherited && !available) ? 'disabled' : ''}>${!inherited && !available ? 'برای ذخیره، آیتم آزمایشی را بخر یا عوض کن' : 'ذخیرهٔ آواتار'}</button><p class="avatar-note">شعار برد ایزی و دک از همان تنظیمات قبلی خودت خوانده می‌شود.</p></div>${bottomNav(state.avatarShop ? 'shop' : undefined)}</section>`;
 }
 
-async function openAvatars(shop = false, tab: 'face'|'frame'|'background' = 'face'): Promise<void> {
+async function openAvatars(shop = false, tab: typeof state.avatarTab = 'face'): Promise<void> {
   if (state.loading) return;
   state.screen = 'avatars'; state.avatarShop = shop; state.avatarTab = tab;
+  state.arenaDetail=undefined;
+  state.arenaGallery=undefined;
   state.shopQuote = undefined; state.shopQuoteItem = undefined;
   state.loading = true; render();
   try {
@@ -2082,7 +2136,20 @@ ui.addEventListener("click", (event) => {
   if (action === 'open-avatars') void openAvatars();
   if (action === 'retry-avatars') void openAvatars(state.avatarShop, state.avatarTab);
   if (action === 'avatar-shop') void openAvatars(true,button.dataset.kind === 'background' ? 'background' : 'frame');
-  if (action === 'avatar-tab') { state.avatarTab = button.dataset.value as typeof state.avatarTab; render(); }
+  if (action === 'avatar-tab') {
+    if(button.dataset.value==='arenas')void loadArenaGallery();
+    else {state.avatarTab=button.dataset.value as typeof state.avatarTab; render();}
+  }
+  if (action === 'arena-detail') void showArenaDetail(Number(button.dataset.index));
+  if (action === 'arena-list') {state.arenaDetail=undefined;render();}
+  if (action === 'arena-use' && state.arenaDetail && state.avatars) {
+    const profile=state.avatarDraft?.slot==='profile'?state.avatarDraft:state.avatars.selections.profile;
+    state.avatarDraft={...profile,background:state.arenaDetail};
+    state.avatarTab='background';
+    state.arenaDetail=undefined;
+    render();
+    ui.querySelector('.avatar-preview')?.scrollIntoView({block:'center'});
+  }
   if (action === 'avatar-face' && state.avatarDraft && state.avatars) {
     const face = state.avatars.faces[Number(button.dataset.index)];
     if (face) state.avatarDraft.face = face; render();

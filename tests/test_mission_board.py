@@ -38,6 +38,38 @@ def complete(board):
     board.run(action)
 
 
+def test_base_mission_edit_keeps_progress_and_claim_identity(scene):
+    from systems.progression_missions import save_mission_in
+    from systems.reward_ledger import record_in
+    db, client = scene
+    mission = {'mission_id':'starter', 'title':'کلیم', 'description':'کلیم روزانه',
+               'start':None, 'end':None, 'status':'active', 'type':'daily_claims',
+               'target':1, 'filters':{}, 'eligibility':{}, 'xp_reward':5,
+               'coin_reward':10, 'repeat_policy':'once'}
+    with sqlite3.connect(db.db_path) as conn:
+        save_mission_in(conn, mission, 'admin')
+        record_in(conn, 'claim:1', 101, 'claim', 'daily_claim', {}, {}, 1)
+    rewards = PlayerRewardsSystem(db)
+    assert rewards.claim_mission(101, 'starter')['ok']
+    url = '/api/mission-admin'
+    item = client.get(url, headers=HEADERS).json['economy_missions'][0]
+    item['definition'].update(title='کلیم تازه', coin_reward=100)
+    body = {'economy_mission':item}
+    assert client.put(url, json=body).status_code == 403
+    response = client.put(url, headers=HEADERS, json=body)
+    assert response.status_code == 200
+    assert client.put(url, headers=HEADERS, json=body).status_code == 400
+    updated = response.json['economy_missions'][0]
+    updated['definition']['repeat_policy'] = 'daily'
+    assert client.put(url, headers=HEADERS, json={'economy_mission':updated}).status_code == 400
+    current, = rewards.missions(101)
+    assert current['name'] == 'کلیم تازه' and current['current_progress'] == 1
+    assert current['reward_claimed'] and not current['can_claim']
+    assert rewards.claim_mission(101, 'starter')['coins'] == 10
+    with sqlite3.connect(db.db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reward_ledger WHERE event_type='mission_claim'").fetchone()[0] == 1
+
+
 def test_admin_auth_draft_publish_player_list_manual_claim_and_pause(scene):
     db,client=scene;board=MissionBoard(db)
     for method in ('get','put','post'):assert getattr(client,method)('/api/mission-admin').status_code==403

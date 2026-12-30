@@ -183,6 +183,12 @@ def test_solo_reroll_in_later_round_preserves_history_and_recomputes_boost(clien
     history = json.loads(modes.db.get_solo_fight(fight_id)['rounds_history'])
     assert history[-1]['arena']['arena_id'] == 'qa-speed'
     assert history[0]['arena']['arena_id'] == before['arena']
+    if 'final_result' not in finished:
+        finished = solo_round(client, fight_id, 'iq')
+    won = int(finished['final_result']['winner'] == 'player')
+    with sqlite3.connect(modes.db.db_path) as conn:
+        visits = conn.execute('SELECT arena_id,won FROM player_arena_visits WHERE user_id=101').fetchall()
+        assert set(visits) == {(before['arena'], won), ('qa-speed', won)}
 
 
 @pytest.mark.parametrize('stat', ['power', 'speed', 'iq', 'popularity'])

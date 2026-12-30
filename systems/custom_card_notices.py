@@ -10,8 +10,13 @@ PREFIX = 'custom-card-notice:'
 RARE_PREFIX = 'rare-card-notice:'
 REFERRAL_PREFIX = 'referral-reward-notice:'
 MODE_LEARNING_PREFIX = 'mode-learning-reward:'
+ATTACK_PREFIX = 'attack-reward-notice:'
+LEADERBOARD_PREFIX = 'leaderboard-reward-notice:'
 from systems.account_safety import NOTICE as SAFETY_PREFIX
 LEASE_SECONDS = 180
+NOTICE_PREFIXES = (PREFIX, RARE_PREFIX, COIN_PREFIX, REFERRAL_PREFIX, SAFETY_PREFIX,
+                   MODE_LEARNING_PREFIX, ATTACK_PREFIX, LEADERBOARD_PREFIX)
+NOTICE_FILTER = '(' + ' OR '.join('key LIKE ?' for _ in NOTICE_PREFIXES) + ')'
 
 
 def queue_in(conn, user_id, card_id, *, compact=False):
@@ -34,11 +39,12 @@ def claim(db):
     """A committed short lease prevents concurrent bot processes claiming twice."""
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
-        row = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
+        row = conn.execute(f"""SELECT key,value_json FROM foundation_settings
+            WHERE {NOTICE_FILTER} AND json_extract(value_json,'$.state') IN ('pending','retry','sending')
               AND json_extract(value_json,'$.next_attempt')<=?
               AND json_extract(value_json,'$.lease_until')<=?
-            ORDER BY CASE WHEN key LIKE 'account-safety-notice:%' THEN 0 ELSE 1 END,rowid LIMIT 1""", (PREFIX+'%', RARE_PREFIX+'%', COIN_PREFIX+'%', REFERRAL_PREFIX+'%', SAFETY_PREFIX+'%', MODE_LEARNING_PREFIX+'%', time.time(), time.time())).fetchone()
+            ORDER BY CASE WHEN key LIKE 'account-safety-notice:%' THEN 0 ELSE 1 END,rowid LIMIT 1""",
+            (*(prefix+'%' for prefix in NOTICE_PREFIXES), time.time(), time.time())).fetchone()
         if not row:
             return None
         value = json.loads(row[1])
@@ -70,9 +76,9 @@ def wake_user(db, user_id):
     """A private /start can retry a blocked/failed receipt, never a sent receipt."""
     with closing(sqlite3.connect(db.db_path, timeout=15)) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
-        rows = conn.execute("""SELECT key,value_json FROM foundation_settings
-            WHERE (key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?) AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
-            (PREFIX+str(user_id)+':%', RARE_PREFIX+str(user_id)+':%', COIN_PREFIX+str(user_id)+':%', REFERRAL_PREFIX+str(user_id)+':%', SAFETY_PREFIX+str(user_id)+':%', MODE_LEARNING_PREFIX+str(user_id)+':%')).fetchall()
+        rows = conn.execute(f"""SELECT key,value_json FROM foundation_settings
+            WHERE {NOTICE_FILTER} AND json_extract(value_json,'$.state') IN ('blocked','failed')""",
+            tuple(prefix+str(user_id)+':%' for prefix in NOTICE_PREFIXES)).fetchall()
         for key, raw in rows:
             value = json.loads(raw)
             value.update(state='retry', attempts=0, next_attempt=0, lease_until=0, lease=None)
@@ -107,6 +113,30 @@ def rare_owned_card(db, notice):
             WHERE i.card_id=? AND i.serial=? AND i.user_id=?''',
             (notice['card_id'], notice['serial'], notice['user_id'])).fetchone()
     return db.get_card_by_id_for_rarity(notice['card_id'], 'rare') if owned else None
+
+
+def queue_attack_in(conn, user, event, receipt):
+    if not (receipt['coins'] or receipt['xp'] or receipt['cards']):
+        return
+    key = f"{ATTACK_PREFIX}{user}:{event['id']}"
+    notice = {
+        'user_id': user, 'kind': 'attack_reward', 'generation': uuid.uuid4().hex,
+        'title': event['attack']['title'], 'killed': event['killed'],
+        'coins': receipt['coins'], 'xp': receipt['xp'], 'cards': receipt['cards'],
+        'state': 'pending', 'photo_next': 0, 'text_next': 0,
+        'attempts': 0, 'next_attempt': 0, 'lease_until': 0, 'lease': None,
+    }
+    conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)', (key, json.dumps(notice)))
+
+
+def queue_leaderboard_in(conn, user, period, key, rank, coins, xp, label):
+    notice = {
+        'user_id': user, 'kind': 'leaderboard_reward', 'generation': uuid.uuid4().hex,
+        'period': period, 'label': label, 'rank': rank, 'coins': coins, 'xp': xp,
+        'state': 'pending', 'attempts': 0, 'next_attempt': 0, 'lease_until': 0, 'lease': None,
+    }
+    conn.execute('INSERT OR IGNORE INTO foundation_settings VALUES(?,?)',
+                 (f'{LEADERBOARD_PREFIX}{user}:{period}:{key}', json.dumps(notice)))
 
 
 def queue_referral_in(conn,user,invitee):

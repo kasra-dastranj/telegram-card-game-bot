@@ -236,7 +236,10 @@ def test_attack_win_and_kill_rare_rewards_queue_for_every_actual_recipient(scene
     assert query(db,'SELECT total_issued FROM rare_cards_info')==[(8,)]
     engine.tick();assert len(notices(db))==8
     context=SimpleNamespace(bot_data={},bot=SimpleNamespace(send_photo=AsyncMock(),send_message=AsyncMock()))
-    asyncio.run(send_notices(SimpleNamespace(db=db),context))
-    asyncio.run(send_notices(SimpleNamespace(db=db),context))
-    assert context.bot.send_message.await_count==8
+    for _ in range(4):
+        asyncio.run(send_notices(SimpleNamespace(db=db),context))
+    messages = context.bot.send_message.await_args_list
+    summaries = [call for call in messages if 'جایزهٔ آخر حمله' in call.kwargs['text']]
+    assert len(summaries)==4 and all('70' in call.kwargs['text'] and '30 XP' in call.kwargs['text'] for call in summaries)
+    assert len(messages)==8+len(summaries)
     assert {c.kwargs['chat_id'] for c in context.bot.send_message.await_args_list}=={1,2,3,4}

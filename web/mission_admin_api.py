@@ -5,6 +5,12 @@ from systems.mission_board import MissionBoard,NAMES
 
 
 VALIDATION_ERRORS={
+    'invalid_mission_reward':'تعداد هدف باید حداقل یک و XP و سکه باید عدد صحیح صفر یا بیشتر باشند.',
+    'invalid_mission_identity':'نام و توضیح مأموریت را کامل کن.',
+    'invalid_mission_time':'زمان پایان باید بعد از شروع باشد.',
+    'invalid_mission_type':'فعالیت یا وضعیت مأموریت معتبر نیست.',
+    'invalid_mission_filters':'شرط‌های مأموریت را بررسی کن.',
+    'invalid_mission_eligibility':'شرط دسترسی به مأموریت معتبر نیست.',
     'invalid_objective_definition':'ساختار هدف‌ها معتبر نیست؛ پنل را دوباره بارگذاری کن.',
     'invalid_objective_kind':'نوع مأموریت یا شیوهٔ ترکیب هدف‌ها معتبر نیست.',
     'invalid_objective_identity':'نام مأموریت یا اچیومنت باید بین ۱ تا ۲۰۰ کاراکتر باشد.',
@@ -45,6 +51,10 @@ def register_mission_admin(api):
             if request.path=='/api/level-program':
                 from systems.level_program import read_in,save_in
                 data=board.run(read_in) if request.method=='GET' else board.run(lambda conn:save_in(conn,body,actor))
+            elif request.path=='/api/mission-admin' and request.method=='PUT' and isinstance(body,dict) and set(body)=={'economy_mission'}:
+                from systems.progression_missions import edit_mission_in
+                board.run(lambda conn: edit_mission_in(conn,body['economy_mission'],actor))
+                data=board.catalog()
             else:data=board.catalog() if request.method=='GET' else board.save(body,actor) if request.method=='PUT' else board.publish(body['id'],body['revision'],actor)
             def assets(conn):
                 from systems.game_mode_system import ABILITY_DEFINITIONS
@@ -54,7 +64,11 @@ def register_mission_admin(api):
                         'cosmetics':[{'id':r[0],'name':r[1]} for r in conn.execute('SELECT item_id,title FROM avatar_cosmetics ORDER BY title') if rewardable_in(conn,r[0])],
                         'faces':[{'id':r[0],'name':r[1]} for r in conn.execute("SELECT face_id,title FROM avatar_free_faces WHERE enabled=1 AND face_id!='generic' ORDER BY title") if rewardable_in(conn,'face:'+r[0])],
                         'abilities':[{'id':k,'name':v.get('name',k)} for k,v in ABILITY_DEFINITIONS.items()],'rewards':NAMES}
-            response=jsonify(**{'program' if request.path=='/api/level-program' else 'catalog':data},assets=board.run(assets));response.headers['Cache-Control']='private, no-store';return response
+            result={'program' if request.path=='/api/level-program' else 'catalog':data,'assets':board.run(assets)}
+            if request.path=='/api/mission-admin':
+                from systems.progression_missions import admin_missions_in
+                result['economy_missions']=board.run(admin_missions_in)
+            response=jsonify(result);response.headers['Cache-Control']='private, no-store';return response
         except PermissionError:return jsonify(error='توکن مدیریت معتبر لازم است.'),403
         except (ValueError,TypeError,KeyError) as error:
             code=str(error)

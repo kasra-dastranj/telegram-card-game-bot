@@ -63,6 +63,20 @@ def loss_text(loss):
     return ' · '.join(parts) or 'بدون جریمه'
 
 
+def deadline_label(event):
+    local = date(event['deadline']).astimezone(ZoneInfo(event['settings']['timezone']))
+    return '⏳ فرصت دفاع تا ' + isolate(local.strftime('%H:%M'))
+
+
+def check_offer(event, index):
+    if not event or event['status'] != 'open' or date(event['deadline']) <= now_utc():
+        raise ValueError('attack_closed')
+    if not 0 <= index < len(event['slots']):
+        raise ValueError('attack_not_found')
+    if event['slots'][index]['status'] != 'open':
+        raise ValueError('attack_slot_taken')
+
+
 def rules(event):
     attack=event['attack'];loss=attack['loss']
     text=('⚔️ '+isolate(attack['title'])+'\n\n'
@@ -75,7 +89,7 @@ def rules(event):
     if attack['death_after']:
         text+='\n☠️ شکست‌های دشمن: '+ratio(event['progress']['wins'],attack['death_after'])
         text+=' · جایزهٔ آخر: '+reward_text(attack['death_reward'])
-    text+='\n\n⏳ هر انتخاب '+isolate(event['settings']['choice_seconds'])+' ثانیه؛ بی‌پاسخ‌موندن باخته.'
+    text+='\n\n'+deadline_label(event)+'\n⏳ هر انتخاب '+isolate(event['settings']['choice_seconds'])+' ثانیه؛ بی‌پاسخ‌موندن باخته.'
     return text
 
 
@@ -90,13 +104,28 @@ async def member(context,event,user):
 async def offer(bot,update,context,event_id,index):
     event=engine(bot).get(event_id)
     query=update.callback_query;user=update.effective_user.id
-    if not event or event['status']!='open' or not 0<=index<len(event['slots']):raise ValueError('attack_closed')
+    check_offer(event, index)
     if not await member(context,event,user):
         if query:await query.answer('برای شرکت باید عضو همین گروه باشی؛ بررسی عضویت انجام نشد.',show_alert=True)
         else:await update.effective_message.reply_text('عضویتت در گروه قابل تأیید نیست؛ از دکمهٔ همان گروه وارد شو.')
         return
+    # Membership lookup can take long enough for the slot to close.
+    system = engine(bot)
+    event = system.get(event_id)
+    check_offer(event, index)
     markup=Markup([[Button('⚔️ قبول، می‌جنگم',callback_data=f'ga_join:{event_id}:{index}')]])
-    await context.bot.send_message(chat_id=user,text=rules(event),reply_markup=markup,parse_mode=None)
+    sent = await context.bot.send_message(chat_id=user,text=rules(event),reply_markup=markup,parse_mode=None)
+    if isinstance(getattr(sent, 'message_id', None), int):
+        key = f'offer:{event_id}:{user}:{sent.message_id}'
+        def remember(conn):
+            current = read(conn, 'event:'+event_id)
+            if current and current['status'] == 'open' and date(current['deadline']) > now_utc():
+                write(conn, key, index)
+                return True
+            return False
+        if not system.run(remember):
+            await close_message(context, user, sent.message_id)
+            raise ValueError('attack_closed')
     if query:await query.answer('دعوت مبارزه رو توی پیوی فرستادم.')
 
 
@@ -210,6 +239,7 @@ async def handle(bot,update,context):
     if len(recent)>=10 and not playing:
         await query.answer('یه لحظه صبر کن، بعد دوباره بزن.');return
     if not playing:buckets[user]=recent+[time.monotonic()]
+    action = query.data.partition(':')[0]
     try:
         parts=query.data.split(':');action,event_id=parts[:2]
         event=engine(bot).get(event_id)
@@ -221,7 +251,10 @@ async def handle(bot,update,context):
                 if isinstance(exc,ValueError):raise
                 username=(await context.bot.get_me()).username
                 return await query.answer('اول پیوی ربات رو باز کن، بعد همین دکمه رو دوباره بزن.',url=f'https://t.me/{username}?start=attack_{event_id}_{int(parts[2])}')
-        if action=='ga_status':return await query.answer('این نبرد قبلاً انتخاب شده یا تموم شده.',show_alert=True)
+        if action=='ga_status':
+            if event['status'] != 'open' or date(event['deadline']) <= now_utc():
+                raise ValueError('attack_closed')
+            return await query.answer('این نبرد قبلاً انتخاب شده یا تموم شده.',show_alert=True)
         if action=='ga_report':
             if query.message.chat_id!=event['chat_id'] or not await member(context,event,user):raise ValueError('attack_not_found')
             from bot.detail_delivery import send_once
@@ -234,9 +267,10 @@ async def handle(bot,update,context):
             await query.answer();return await query.edit_message_text(details_text(event,user),parse_mode=None)
         index=int(parts[2])
         if action=='ga_join':
+            check_offer(event, index)
             if not await member(context,event,user):return await query.answer('عضویتت در گروه تأیید نشد.',show_alert=True)
             if not await bot.is_user_in_channel(user,context):return await bot.send_channel_join_message(update)
-            event=engine(bot).join(event_id,index,user,event['chat_id'])
+            event=engine(bot).join(event_id,index,user,event['chat_id'],offer_id=getattr(query.message,'message_id',None))
         elif action=='ga_card':
             event=engine(bot).choose_card(event_id,index,user,int(parts[3]))
             await send_snapshot(bot,context,user,event['slots'][index]['card'])
@@ -261,6 +295,14 @@ async def handle(bot,update,context):
     except (ValueError,IndexError) as exc:
         from systems.match_activity import ActiveMatchError,BUSY_MESSAGE
         message = BUSY_MESSAGE if isinstance(exc, ActiveMatchError) else ERRORS.get(str(exc))
+        expired = str(exc) == 'attack_closed' and action in ('ga_offer', 'ga_status', 'ga_join', 'ga_page', 'ga_card', 'ga_ability', 'ga_stat')
+        claimed = str(exc) == 'attack_slot_taken' and action == 'ga_join'
+        if expired or claimed:
+            try:
+                text = '🏁 این حمله تموم شده.' if expired else 'این دشمن قبلاً انتخاب شده.'
+                await query.edit_message_text(text, reply_markup=None, parse_mode=None)
+            except Exception:
+                logger.debug('Could not update old attack button')
         if not message and query.data.startswith('ga_join:'):
             logger.exception('Unexpected group attack admission error')
             message = 'ورود به حمله انجام نشد؛ دوباره امتحان کن.'
@@ -307,7 +349,7 @@ def group_panel(event, omit_dialogue=False):
     choice=event.get('voice_choices',{}).get(phase)
     if event['status']=='open':
         text=('' if omit_dialogue else choice['text']) if choice else event.setdefault('intro',random.choice(attack['dialogues']['intro']))
-        text+='\n⏳ فرصت دفاع تا '+isolate(date(event['deadline']).astimezone(ZoneInfo(event['settings']['timezone'])).strftime('%H:%M'))
+        text+='\n'+deadline_label(event)
         text+='\n🎁 سهم هر شرکت‌کننده در برد: '+reward_text(attack['win'])
         loss=attack['loss']
         if loss['coins'] or loss['hearts']:text+='\nباخت: '+isolate(loss['coins'])+' سکه و '+isolate(loss['hearts'])+' قلب؛ فقط شرکت‌کننده‌ها.'
@@ -328,6 +370,25 @@ def group_panel(event, omit_dialogue=False):
     return text.lstrip('\n'),Markup(rows)
 
 
+async def close_message(context, chat_id, message_id):
+    try:
+        await asyncio.wait_for(context.bot.edit_message_text(
+            chat_id=chat_id, message_id=message_id, text='🏁 این حمله تموم شده.',
+            reply_markup=None, parse_mode=None), timeout=6)
+    except Exception:
+        logger.debug('Could not edit old attack message')
+
+
+async def close_offers(system, context, event_id):
+    with closing(sqlite3.connect(system.db.db_path)) as conn:
+        pending = records(conn, 'offer:'+event_id+':')
+    for key, _ in pending[:4]:
+        _, _, user, message = key.split(':')
+        await close_message(context, int(user), int(message))
+        system.run(lambda conn: remove(conn, key))
+    return len(pending) > 4
+
+
 async def maintenance(bot,context):
     if context.bot_data.get('_attacks_busy'):return
     context.bot_data['_attacks_busy']=True
@@ -342,6 +403,10 @@ async def maintenance(bot,context):
             if not event:continue
             delivery=event['delivery']
             try:
+                if event['status'] != 'open' and delivery.get('message_id') and not delivery.get('closed'):
+                    await close_message(context, event['chat_id'], delivery['message_id'])
+                    delivery['closed'] = True
+                more = event['status'] != 'open' and await close_offers(system, context, event['id'])
                 stage='intro_sticker' if event['status']=='open' else 'final_sticker'
                 if not delivery.get(stage):
                     await asyncio.wait_for(send_snapshot(bot,context,event['chat_id'],event['attack']['enemies'][0]),timeout=6);delivery[stage]=True
@@ -366,15 +431,12 @@ async def maintenance(bot,context):
                 else:
                     result=await asyncio.wait_for(context.bot.send_message(chat_id=event['chat_id'],text=text,reply_markup=markup,parse_mode=None),timeout=6)
                     delivery['message_id' if event['status']=='open' else 'final_id']=result.message_id
-                if event['status']!='open' and delivery.get('message_id'):
-                    try:await asyncio.wait_for(context.bot.edit_message_reply_markup(chat_id=event['chat_id'],message_id=delivery['message_id'],reply_markup=None),timeout=6)
-                    except Exception:pass
                 def ack(conn):
                     current=read(conn,'event:'+event['id'])
                     current['delivery']=delivery
                     if event.get('intro'):current['intro']=event['intro']
                     write(conn,'event:'+event['id'],current)
-                    if current['revision']==event['revision']:remove(conn,key)
+                    if not more and current['revision']==event['revision']:remove(conn,key)
                 system.run(ack)
             except Exception:
                 logger.warning('Attack notification deferred; encounter and receipts remain saved')

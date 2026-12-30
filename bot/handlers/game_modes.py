@@ -545,6 +545,18 @@ class GameModeHandlersMixin:
         await self._launch_mode_match(context, request)
         return True
 
+    def _expired_invitation(self, request_id):
+        from bot.navigation import again_button
+        from systems.rematches import original_match
+        original = original_match(self.modes, request_id)
+        if original:
+            button = again_button(*original)
+            text = '⏳ مهلت این دعوت تموم شد. برای دعوت تازه «دوباره بازی کنیم» رو بزن.'
+        else:
+            button = InlineKeyboardButton('⚔️ بازکردن مبارزه', callback_data='bn_fight')
+            text = '⏳ وقت این درخواست تموم شد؛ دوباره /fight بزن.'
+        return text, InlineKeyboardMarkup([[button]])
+
     async def game_accept_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         query = update.callback_query
         request_id = query.data.removeprefix("gm_accept_")
@@ -555,15 +567,32 @@ class GameModeHandlersMixin:
         if not ok:
             if isinstance(reason, DeckAdmissionError):
                 return await self._explain_deck_issue(context, reason, query.from_user.id, query=query)
-            message = get_self_invite_message() if reason == "self_accept" else reason if reason.startswith(("برای ورود", "این دعوت فقط")) else (
-                "⏳ وقت این درخواست تموم شد؛ دوباره /fight بزن."
-                if reason == "expired"
-                else "❌ این درخواست دیگر قابل پذیرش نیست."
-            )
-            await query.answer(message, show_alert=True)
             if reason == "expired":
-                await query.edit_message_text("⏳ وقت این درخواست تموم شد؛ یک منوی تازه باز کن.",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('⚔️ بازکردن مبارزه', callback_data='bn_fight')]]))
+                text, markup = self._expired_invitation(request_id)
+                await query.answer(text, show_alert=True)
+                try:
+                    await query.edit_message_text(text, reply_markup=markup)
+                except BadRequest as exc:
+                    if 'message is not modified' not in str(exc).casefold():
+                        raise
+                return
+            from systems.match_activity import BUSY_MESSAGE
+            from systems.player_hearts import EMPTY_MESSAGE
+            if reason == 'self_accept':
+                message = get_self_invite_message()
+            elif reason in ('active', 'accepted', 'already_claimed'):
+                message = 'این دعوت قبلاً پذیرفته شده.'
+                if request and query.from_user.id == request['opponent_id']:
+                    message = 'قبول کردی! برای ادامهٔ بازی برو به پیوی ربات.'
+            elif reason in ('completed', 'cancelled', 'not_found'):
+                message = {'completed': 'این بازی تموم شده.', 'cancelled': 'این دعوت لغو شده.',
+                           'not_found': 'دعوت پیدا نشد. یه دعوت تازه بساز.'}[reason]
+            elif request and request.get('blocked_user_id') == request['creator_id']:
+                message = {BUSY_MESSAGE: 'حریفت هنوز درگیر یه بازیه.',
+                           EMPTY_MESSAGE: 'حریفت جون نداره.'}.get(reason, 'حریفت فعلاً نمی‌تونه وارد بازی بشه.')
+            else:
+                message = reason
+            await query.answer(message[:200], show_alert=True)
             return
         await query.answer()
         if request["mode"] == "quick":
@@ -572,7 +601,10 @@ class GameModeHandlersMixin:
                 f"✅ نبرد بین {bidi_isolate(creator.first_name)} و {bidi_isolate(query.from_user.first_name)} انجام میشه، "
                 f"بیاید اینجا @{context.bot.username} و آماده مبارزه شید!"
             )
-            await query.edit_message_text(text)
+            try:
+                await query.edit_message_text(text)
+            except Exception:
+                logger.warning('Could not edit accepted Quick invitation %s', request_id)
         await self._launch_mode_match(context, request)
 
     async def game_cancel_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -600,14 +632,17 @@ class GameModeHandlersMixin:
     async def game_request_expire_job(self, context: ContextTypes.DEFAULT_TYPE):
         request_id = context.job.data["request_id"]
         request = self.modes.get_request(request_id)
-        if not request or not self.modes.expire_request(request_id):
+        if not request or request['status'] != 'waiting':
             return
-        await self._edit_request_panel(
-            context,
-            request,
-            "⏳ وقت این درخواست تموم شد؛ دوباره /fight بزن.",
-            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton('⚔️ بازکردن مبارزه', callback_data='bn_fight')]]),
-        )
+        if not self.modes.expire_request(request_id):
+            from systems.game_mode_system import request_seconds_left
+            remaining = request_seconds_left(request)
+            if remaining > 0:
+                self._schedule_mode_job(context, self.game_request_expire_job, remaining,
+                                        {'request_id': request_id}, f'gm-expire-{request_id}')
+            return
+        text, markup = self._expired_invitation(request_id)
+        await self._edit_request_panel(context, request, text, reply_markup=markup)
 
     async def _edit_request_panel(self, context, request, text: str, reply_markup=None):
         inline_message_id = request.get("origin_inline_message_id")

@@ -28,9 +28,12 @@ def test_maintenance_jobs_do_not_run_daily_or_weekly_tasks_on_startup():
     ]
 
     daily_calls = job_queue.run_daily.call_args_list
-    assert len(daily_calls) == 3
+    assert len(daily_calls) == 4
 
-    reset_call, decay_call, weekly_call = daily_calls
+    midnight, reset_call, decay_call, weekly_call = daily_calls
+    assert midnight.args == (bot.progression_settlement_task,)
+    assert midnight.kwargs['time'].hour == midnight.kwargs['time'].minute == 0
+    assert midnight.kwargs['time'].tzinfo is MAINTENANCE_TIMEZONE
     assert reset_call.args == (bot.reset_lives_task,)
     assert reset_call.kwargs["time"].hour == 0
     assert reset_call.kwargs["time"].minute == 5

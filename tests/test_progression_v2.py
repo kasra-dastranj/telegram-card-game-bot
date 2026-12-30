@@ -458,7 +458,7 @@ def test_config_validation_and_tehran_periods():
 
 def test_monthly_weekly_shared_rank_and_retry(game):
     from systems.progression_leaderboard import ProgressionLeaderboard
-    now=datetime(2026,11,2,12,tzinfo=timezone.utc)
+    now=datetime(2026,10,31,12,tzinfo=timezone.utc)
     with sqlite3.connect(game.db_path) as conn:
         for user in range(1,7):
             conn.execute("INSERT INTO fight_history(user_id,result,score_gained,fought_at,fight_type) VALUES(?,'win',?,?,'quick')",(user,10 if user<3 else 8-user,'2026-10-29T12:00:00+00:00'))
@@ -466,8 +466,9 @@ def test_monthly_weekly_shared_rank_and_retry(game):
     awards=service.settle('weekly',now)
     assert awards[:3]==[(1,1,100),(1,2,100),(3,3,30)]
     assert service.settle('weekly',now)==[]
-    assert service.settle('monthly',now)[:3]==[(1,1,300),(1,2,300),(3,3,100)]
-    assert service.settle('monthly',now)==[]
+    monthly=datetime(2026,11,22,12,tzinfo=timezone.utc)
+    assert service.settle('monthly',monthly)[:3]==[(1,1,300),(1,2,300),(3,3,100)]
+    assert service.settle('monthly',monthly)==[]
 
 
 def test_mission_qualification_official_ownership_admin_edit(game):

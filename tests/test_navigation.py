@@ -25,13 +25,14 @@ def group(update, uid=1):
     update.callback_query.message = update.message
 
 
-def completed_quick(bot):
-    req = bot.modes.create_group_challenge(1, 'quick', 'normal', -100123)
+def completed_quick(bot, variant='normal'):
+    req = bot.modes.create_group_challenge(1, 'quick', variant, -100123)
     key = req['request_id']
     assert bot.modes.accept_request(key, 2)[0]
     bot.modes.start_quick_match(key)
-    bot.modes.select_quick_card(key, 1, 'hero')
-    state, _ = bot.modes.select_quick_card(key, 2, 'other')
+    if variant == 'normal':
+        bot.modes.select_quick_card(key, 1, 'hero')
+        bot.modes.select_quick_card(key, 2, 'other')
     bot.modes.select_quick_ability(key, 1, 'skip')
     state, _ = bot.modes.select_quick_ability(key, 2, 'skip')
     for uid in (1, 2):
@@ -127,6 +128,63 @@ def test_rematch_concurrency_creates_one_new_targeted_invitation_and_never_reawa
     assert not bot.modes.accept_request(request['request_id'], 3)[0]
     with sqlite3.connect(bot.db.db_path) as conn:
         assert conn.execute('SELECT * FROM match_reward_events').fetchall() == before
+
+
+def test_random_rematch_group_acceptance_recovers_after_temporary_block(scene):
+    from datetime import datetime, timezone
+    bot, update, context, _ = scene
+    group(update)
+    key = completed_quick(bot, 'random')
+    query = update.callback_query
+    query.data = f'bn_again_quick_{key}'
+    context.bot.username = 'TelBattleTest_bot'
+    bot._schedule_mode_job = Mock()
+    asyncio.run(navigation.again(bot, update, context))
+    invite = context.bot.send_message.await_args.kwargs
+    assert 'Quick / random' in invite['text'] and 'مهلت پذیرش' in invite['text']
+    query.data = invite['reply_markup'].inline_keyboard[0][0].callback_data
+    request_id = query.data.removeprefix('gm_accept_')
+    assert bot._schedule_mode_job.call_args.args[1] == bot.game_request_expire_job
+    assert 0 < bot._schedule_mode_job.call_args.args[2] <= 60
+    query.from_user = SimpleNamespace(id=2, first_name='Varan')
+    context.job = SimpleNamespace(data={'request_id': request_id})
+    asyncio.run(bot.game_request_expire_job(context))
+    assert bot.modes.get_request(request_id)['status'] == 'waiting'
+    with sqlite3.connect(bot.db.db_path) as conn:
+        conn.execute('UPDATE players SET hearts=0, last_heart_reset=? WHERE user_id=1', (datetime.now(timezone.utc).isoformat(),))
+    asyncio.run(bot.game_accept_handler(update, context))
+    assert 'حریفت جون نداره' in query.answer.await_args.args[0]
+    with sqlite3.connect(bot.db.db_path) as conn:
+        conn.execute('UPDATE players SET hearts=5 WHERE user_id=1')
+    query.edit_message_text.side_effect = TimeoutError
+    asyncio.run(bot.game_accept_handler(update, context))
+    assert bot.modes.get_state(request_id)['phase'] == 'ability_selection'
+    asyncio.run(bot.game_accept_handler(update, context))
+    assert 'قبول کردی' in query.answer.await_args.args[0]
+    assert bot.modes.get_request(request_id)['opponent_id'] == 2
+
+
+def test_expired_random_rematch_can_be_renewed_from_the_same_group(scene):
+    bot, update, context, _ = scene
+    group(update)
+    key = completed_quick(bot, 'random')
+    invite, _ = rematch(bot.modes, 'quick', key, 1, -100123)
+    request_id = invite['request_id']
+    with sqlite3.connect(bot.db.db_path) as conn:
+        conn.execute("UPDATE game_requests SET expires_at='2000-01-01T00:00:00' WHERE request_id=?", (request_id,))
+    query = update.callback_query
+    query.data = 'gm_accept_'+request_id
+    query.from_user = SimpleNamespace(id=2, first_name='Varan')
+    asyncio.run(bot.game_accept_handler(update, context))
+    assert bot.modes.get_request(request_id)['status'] == 'expired'
+    query.data = query.edit_message_text.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data
+    assert query.data == f'bn_again_quick_{key}'
+    asyncio.run(navigation.again(bot, update, context))
+    fresh = context.bot.send_message.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data
+    assert fresh != 'gm_accept_'+request_id
+    new_id = fresh.removeprefix('gm_accept_')
+    assert not bot.modes.accept_request(new_id,3)[0]
+    assert bot.modes.accept_request(new_id,1)[0]
 
 
 def test_resume_only_own_quick_choices_and_original_deadline(scene):

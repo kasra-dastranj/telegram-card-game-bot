@@ -100,6 +100,7 @@ class MatchRewardsSystem:
                 PRIMARY KEY(request_id,user_id)
             )
         """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_match_rewards_user_mode ON match_reward_events(user_id,mode)")
         columns = {row[1] for row in conn.execute("PRAGMA table_info(match_reward_events)")}
         if "hearts_lost" not in columns:
             conn.execute("ALTER TABLE match_reward_events ADD COLUMN hearts_lost INTEGER NOT NULL DEFAULT 0")

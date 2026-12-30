@@ -137,17 +137,30 @@ def rule_lines(arena, mode):
     return lines
 
 
+def arena_layout(arena, mode):
+    """Keep whole rules together. Any rule that won't fit goes below the photo."""
+    lines, extra = [], []
+    for rule in rule_lines(arena, mode):
+        pieces = wrapped(rule, 616, 32)
+        if extra or len(lines) + len(pieces) > 6 or any(font(32).getlength(display(p)) > 616 for p in pieces):
+            extra.append(rule)
+        else:
+            lines.extend(pieces)
+    return lines, extra
+
+
 def render_arena(arena, mode, raw):
-    lines = wrapped('\n'.join(rule_lines(arena, mode)), 950, 34)
-    height = max(800, 470 + len(lines) * 52)
-    image = canvas(raw, (1200, height))
-    panel(image, (65, 75, 1135, height - 60))
-    label(image, mode.replace('_', ' ').upper() + ' / TELBATTLE', (110, 100, 980, 42), 26, '#a4b8d3')
-    label(image, arena.get('name_fa') or arena.get('name') or 'زمین بازی', (100, 163, 1000, 88), 56)
-    ImageDraw.Draw(image).line((230, 273, 970, 273), fill='#c8a86a', width=3)
-    for index, line in enumerate(lines):
-        label(image, line, (125, 303 + index * 52, 950, 48), 34)
-    label(image, 'زمین مشخص شد؛ آماده‌ای؟', (150, height - 122, 900, 40), 26, '#b9c8db')
+    image = ImageOps.fit(safe_bitmap(raw), (720, 1280), method=Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(image)
+    lines, _ = arena_layout(arena, mode)
+    title = arena.get('name_fa') or arena.get('name') or 'زمین بازی'
+    for text, y, size, color in [(title, 875, 46, '#ffe4a6')] + [
+            (line, 938 + index * 49, 32, '#ffffff') for index, line in enumerate(lines)]:
+        shaped = display(text)
+        while size > 22 and font(size).getlength(shaped) > 616:
+            size -= 2
+        draw.text((360, y), shaped, anchor='mm', font=font(size), fill=color,
+                  stroke_width=2, stroke_fill='#101521')
     return encode(image)
 
 

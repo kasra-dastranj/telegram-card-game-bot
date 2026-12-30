@@ -100,6 +100,8 @@ class LegacyFightRewardsSystem:
                         "opponent_id": rival_id,
                     }
                 paid = MatchRewardsSystem.award(conn, f"fight:{fight_id}", "pvp", awards)
+                from systems.arena_collection import record_fight_in
+                record_fight_in(conn, fight_id, result_type)
                 result = {"awards": {}, "result_type": result_type}
                 for user_id in users:
                     row = conn.execute(

@@ -50,13 +50,64 @@ def copy_in(conn,parent,child,mode):
     conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',('mode-runtime:'+child,json.dumps(frozen_in(conn,parent,mode))))
 
 
+def leaderboard_bands(rule, ends):
+    """Keep the original amounts, including distinct prizes for each medal."""
+    bands = []
+    for rank in range(1, 101):
+        coins = rule['coins'][rank-1] if rank <= len(rule['coins']) else 0
+        xp = rule['xp'][rank-1] if rank <= len(rule['xp']) else 0
+        if not bands or bands[-1]['end'] in ends or (coins, xp) != (bands[-1]['coins'], bands[-1]['xp']):
+            bands.append({'end': rank, 'coins': coins, 'xp': xp})
+        else:
+            bands[-1]['end'] = rank
+    return bands
+
+
+def leaderboard_editor_in(conn, config):
+    stored = conn.execute("SELECT value_json FROM foundation_settings WHERE key='leaderboard-bands:v1'").fetchone()
+    if stored:
+        bands = json.loads(stored[0])
+        if leaderboard_rules(bands) == config['leaderboard']:
+            return bands
+    return {period:leaderboard_bands(rule, (1,2,3,10,20,50)) for period,rule in config['leaderboard'].items()}
+
+
+def leaderboard_rules(bands):
+    if not isinstance(bands, dict) or set(bands) != {'weekly', 'monthly'}:
+        raise ValueError('بازه‌های جایزهٔ هفتگی و ماهانه را بررسی کن.')
+    result = {}
+    for period, rows in bands.items():
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+            raise ValueError('حداقل یک بازه برای هر دوره لازم است.')
+        rule = {'coins': [], 'xp': []}
+        last = 0
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {'end', 'coins', 'xp'}:
+                raise ValueError('بازهٔ جایزه نامعتبر است.')
+            end = row['end']
+            if type(end) is not int or not last < end <= 100:
+                raise ValueError('رتبهٔ پایانی هر بازه باید از بازهٔ قبل بیشتر و حداکثر ۱۰۰ باشد.')
+            for unit in ('coins', 'xp'):
+                amount = row[unit]
+                if type(amount) is not int or not 0 <= amount <= 1000000:
+                    raise ValueError('سکه و XP هر رتبه باید عدد صحیح بین صفر و یک میلیون باشند.')
+                rule[unit].extend([amount] * (end-last))
+            last = end
+        result[period] = rule
+    return result
+
+
 def read(db,key=None,mode=None):
     with closing(sqlite3.connect(db.db_path)) as conn:
         if mode:return frozen_in(conn,key,mode) if key else current_in(conn)['modes'][mode]
         result=current_in(conn);version,config=config_in(conn)
         from systems.deck_scoring import current_in as scoring_in
         from systems.request_controls import current_in as controls_in,CATEGORIES
+        last = {key.split(':')[1]:json.loads(raw) for key, raw in conn.execute(
+            "SELECT key,value_json FROM foundation_settings WHERE key IN ('leaderboard-last:weekly','leaderboard-last:monthly')")}
         return {**result,'deck_scoring':scoring_in(conn),'economy_version':version,'rewards_active':enabled_in(conn),
+                'leaderboard':leaderboard_editor_in(conn, config),
+                'leaderboard_last':last,
                 'request_controls':controls_in(conn),'request_categories':{k:v[0] for k,v in CATEGORIES.items()},
                 'base_hearts':config['hearts']['base'], 'heart_cap':config['hearts']['cap'],
                 'rewards':{'quick':config['match']['quick'],'deck':config['match']['deck'],'easy':config['easy']}}
@@ -101,6 +152,13 @@ def save(db,actor,body):
         scoring=validate_scoring(body.get('deck_scoring',scoring_in(conn)))
         if type(body.get('revision')) is not int or type(body.get('economy_version')) is not int or old['revision']!=body['revision'] or version!=body['economy_version']:raise ValueError('تنظیمات تغییر کرده؛ دوباره بارگذاری کن.')
         candidate=copy.deepcopy(config);candidate['match'].update({k:rewards[k] for k in ('quick','deck')});candidate['easy']=rewards['easy']
+        if 'leaderboard' in body:
+            bands = body['leaderboard']
+            rules = leaderboard_rules(bands)
+            if bands != leaderboard_editor_in(conn, config):
+                candidate['leaderboard'] = rules
+                conn.execute("INSERT OR REPLACE INTO foundation_settings VALUES ('leaderboard-bands:v1',?)",
+                             (json.dumps(bands),))
         base=body.get('base_hearts',config['hearts']['base'])
         if type(base) is not int or not 1<=base<=1000:raise ValueError('جان پایه باید عددی بین ۱ تا ۱۰۰۰ باشد.')
         candidate['hearts']['base']=base
@@ -116,6 +174,10 @@ def save(db,actor,body):
         for rule in candidate['easy']['rounds'].values():
             if any(v>10000 for v in rule['xp']) or rule['score']>10000:raise ValueError('پاداش ایزی بیش از حد مجاز است.')
         if candidate!=config:save_config_in(conn,candidate,actor)
+        if candidate['leaderboard'] != config['leaderboard']:
+            conn.execute('INSERT INTO economy_admin_audit(action,details_json,actor,created_at) VALUES(?,?,?,?)',
+                         ('leaderboard_rewards',json.dumps({'before':config['leaderboard'],'after':candidate['leaderboard']}),
+                          actor,datetime.now(timezone.utc).isoformat()))
         new={'revision':old['revision']+1,'modes':modes}
         conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(CONTROLS_KEY,json.dumps(controls)))
         conn.execute('INSERT INTO foundation_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json',(SCORE_KEY,json.dumps(scoring)))

@@ -1818,6 +1818,8 @@ def _play_solo_round(conn, user_id, fight_id, player_stat):
         else:
             winner = "tie"
         rewards = _finalize_solo_fight(user_id, fight_id, winner, aso, player_card, ai_card, conn)
+        from systems.arena_collection import record_solo_in
+        record_solo_in(conn, user_id, fight_id, rounds_history, winner == "player")
         response["final_result"] = {
             "winner": winner,
             "aso_dialog": aso.get_result_dialog(winner == "ai"),

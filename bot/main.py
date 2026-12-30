@@ -576,6 +576,10 @@ class TelegramCardBot(
             from bot.group_attacks import handle
             return await handle(self,update,context)
         app.add_handler(CallbackQueryHandler(attack_callback,pattern='^ga_'))
+        from bot.battle_visual_delivery import arena_info
+        if isinstance(getattr(app, 'bot_data', None), dict):
+            app.bot_data['_arena_db_path'] = self.db.db_path
+        app.add_handler(CallbackQueryHandler(arena_info, pattern=r'^arena_info:[a-f0-9]{32}$'))
         app.add_handler(CallbackQueryHandler(self.daily_claim_handler, pattern="^daily_claim$"))
         app.add_handler(CallbackQueryHandler(self.my_cards_handler, pattern="^my_cards$"))
         app.add_handler(CallbackQueryHandler(self.my_cards_navigation_handler, pattern="^my_cards_nav_"))
@@ -869,16 +873,10 @@ class TelegramCardBot(
         await maintenance(self,context)
 
     async def progression_settlement_task(self, context: ContextTypes.DEFAULT_TYPE):
-        from systems.progression_config import enabled, config_in
+        from systems.progression_config import enabled
         if not enabled(self.db):
             return
-        import sqlite3
         from systems.progression_leaderboard import ProgressionLeaderboard
-        with sqlite3.connect(self.db.db_path) as conn:
-            _, rules = config_in(conn)
-        local = datetime.now(ZoneInfo(rules['timezone']))
-        if (local.hour, local.minute) < (rules['settlement_hour'], rules['settlement_minute']):
-            return
         # Both periods are protected by durable ledgers. Repetition catches missed jobs after restart.
         service = ProgressionLeaderboard(self.db)
         for period in ('weekly', 'monthly'):
@@ -919,6 +917,9 @@ def schedule_maintenance_jobs(job_queue, bot):
     )
     if hasattr(bot, 'progression_settlement_task'):
         job_queue.run_repeating(bot.progression_settlement_task, interval=300, first=30, name='progression-settlement')
+        job_queue.run_daily(bot.progression_settlement_task,
+                            time=dt_time(hour=0, minute=0, tzinfo=MAINTENANCE_TIMEZONE),
+                            name="global-leaderboard-midnight")
     if hasattr(bot, 'trait_vocabulary_task'):
         job_queue.run_repeating(bot.trait_vocabulary_task, interval=10, first=1,
                                 name='trait-vocabulary', job_kwargs={'max_instances': 1, 'coalesce': True})

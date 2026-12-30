@@ -72,6 +72,10 @@ def test_solo_win_escrow_refund_and_rewards(scene):
     assert result['receipts']['1']['attack_coins']==20
     with pytest.raises(ValueError):engine.choose_stat(event['id'],0,1,'power')
     assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1020
+    from systems.custom_card_notices import claim
+    _, notice = claim(db)
+    assert (notice['user_id'], notice['coins'], notice['xp'], notice['killed']) == (1,20,10,False)
+    assert claim(db) is None
 
 
 def test_solo_loss_only_opted_player_loses(scene):
@@ -80,6 +84,8 @@ def test_solo_loss_only_opted_player_loses(scene):
     assert result['status']=='loss'
     assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==990
     assert scalar(db,'SELECT coins FROM players WHERE user_id=2')==1000
+    from systems.custom_card_notices import claim
+    assert claim(db) is None
 
 
 def test_squad_unfinished_three_wins_pays_nothing(scene):
@@ -169,7 +175,9 @@ def test_three_group_wins_retire_only_that_groups_enemy(scene,monkeypatch):
     monkeypatch.setattr('systems.group_attacks.random.choices',lambda candidates,**kwargs:[candidates[0]])
     db,engine=scene;event=setup(scene,mutate=attacks)
     for count in range(5):
-        result=play(engine,event,0,1)
+        result=play(engine,event,0,1+count//2)
+        assert result['killed'] == (count == 4)
+        assert result['receipts'][str(1+count//2)]['coins'] == (70 if count == 4 else 20)
         if count<4:
             with sqlite3.connect(db.db_path) as conn:
                 for key,_ in records(conn,'notice:'):remove(conn,key)
@@ -177,10 +185,51 @@ def test_three_group_wins_retire_only_that_groups_enemy(scene,monkeypatch):
             engine.tick();
             with sqlite3.connect(db.db_path) as conn:event=engine.get(read(conn,'open:-100'))
     assert result['killed'] and result['progress']['wins']==3
-    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1150
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1040
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=2')==1040
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=3')==1070
     with sqlite3.connect(db.db_path) as conn:
         assert read(conn,'progress:-100:test')['dead']
         assert not read(conn,'progress:-200:test',{}).get('dead')
+
+
+def test_attack_reward_private_photo_uses_granted_form_and_retries_without_repaying(scene, tmp_path):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from PIL import Image
+    from bot.custom_card_notifications import deliver
+    from systems.custom_card_notices import ATTACK_PREFIX
+
+    db, engine = scene
+    for form, color in [('normal','red'), ('epic','blue')]:
+        path = tmp_path / (form+'.png')
+        Image.new('RGB',(90,120),color).save(path)
+        variant = db.get_card_variant('equal',form)
+        db.save_card_variant('equal',form,dict(variant, image_path=str(path)))
+    def rewards(config, attack):
+        attack['death_after'] = 1
+        attack['death_reward']['cards'] = [{'card_id':'equal','rarity':'epic','quantity':1}]
+    event = setup(scene, mutate=rewards)
+    play(engine, event, 0, 1)
+    sent = []
+    async def photo(**options):
+        with Image.open(options['photo']) as image:
+            sent.append(image.getpixel((40,60)))
+    bot = NS(db=db)
+    context = NS(bot_data={}, bot=NS(send_message=AsyncMock(), send_photo=AsyncMock(side_effect=asyncio.TimeoutError)))
+    asyncio.run(deliver(bot,context))
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute("UPDATE foundation_settings SET value_json=json_set(value_json,'$.next_attempt',0) WHERE key LIKE ?", (ATTACK_PREFIX+'%',))
+    context.bot.send_photo.side_effect = photo
+    asyncio.run(deliver(bot,context))
+    asyncio.run(deliver(bot,context))
+    assert len(sent)==1 and sent[0][2]>240
+    message = context.bot.send_photo.await_args.kwargs
+    assert message['chat_id']==1 and all(v in message['caption'] for v in ('70','30 XP','equal','Epic','جایزهٔ آخر'))
+    context.bot.send_message.assert_not_awaited()
+    assert CardInventorySystem(db).counts(1,'equal')=={'normal':1,'epic':1}
+    assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1070
 
 
 def test_catalog_conflict_and_invalid_reward_rejected(scene):
@@ -354,7 +403,8 @@ def test_bot_offer_then_confirm_and_exact_private_quick_flow(scene):
     asyncio.run(handle(bot,update,context))
     assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1000
     assert 'رزرو' in telegram.send_message.await_args.kwargs['text']
-    query.message.chat_id=1;query.data='ga_join:'+event['id']+':0'
+    assert 'فرصت دفاع تا' in telegram.send_message.await_args.kwargs['text']
+    query.message.chat_id=1;query.message.message_id=10;query.data='ga_join:'+event['id']+':0'
     asyncio.run(handle(bot,update,context))
     assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==990
     selected=system.get(event['id'])['slots'][0]['cards'].index('strong')
@@ -371,7 +421,59 @@ def test_bot_offer_then_confirm_and_exact_private_quick_flow(scene):
     assert 'انتخاب تو' in query.edit_message_text.await_args.args[0]
     assert scalar(db,'SELECT coins FROM players WHERE user_id=1')==1020
     asyncio.run(maintenance(bot,context));count=telegram.send_message.await_count
+    telegram.edit_message_text.assert_not_awaited()
     asyncio.run(maintenance(bot,context));assert telegram.send_message.await_count==count
+
+
+@pytest.mark.parametrize('action,chat', [('ga_offer', -100), ('ga_join', 1)])
+def test_expired_attack_before_scheduler_tick_closes_old_button(scene, action, chat):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from bot.group_attacks import handle, start
+    db, system = scene
+    event = setup(scene)
+    event['deadline'] = (now_utc()-timedelta(seconds=1)).isoformat()
+    with sqlite3.connect(db.db_path) as conn:
+        write(conn, 'event:'+event['id'], event)
+    bot = NS(db=db, modes=system.modes)
+    context = NS(bot_data={}, bot=NS(send_message=AsyncMock(), get_chat_member=AsyncMock()),
+                 args=['attack_'+event['id']+'_0'])
+    query = NS(data=action+':'+event['id']+':0', from_user=NS(id=1), message=NS(chat_id=chat),
+               answer=AsyncMock(), edit_message_text=AsyncMock())
+    update = NS(callback_query=query, effective_user=query.from_user, effective_message=NS(reply_text=AsyncMock()))
+    asyncio.run(handle(bot, update, context))
+    assert 'تموم شده' in query.edit_message_text.await_args.args[0]
+    assert query.edit_message_text.await_args.kwargs['reply_markup'] is None
+    update.callback_query = None
+    asyncio.run(start(bot, update, context))
+    assert 'تموم شده' in update.effective_message.reply_text.await_args.args[0]
+    context.bot.send_message.assert_not_awaited()
+    assert not system.get(event['id'])['participants']
+
+
+def test_finished_attack_updates_group_and_unaccepted_private_offer(scene):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from bot.group_attacks import handle, maintenance
+    db, system = scene
+    event = setup(scene)
+    bot = NS(db=db, modes=system.modes)
+    telegram = NS(get_chat_member=AsyncMock(return_value=NS(status='member')),
+                  send_message=AsyncMock(side_effect=[NS(message_id=7),NS(message_id=8),NS(message_id=9)]),
+                  send_sticker=AsyncMock(), edit_message_text=AsyncMock())
+    context = NS(bot_data={}, user_data={}, bot=telegram)
+    asyncio.run(maintenance(bot, context))
+    query = NS(data='ga_offer:'+event['id']+':0', from_user=NS(id=1), message=NS(chat_id=-100), answer=AsyncMock())
+    asyncio.run(handle(bot, NS(callback_query=query, effective_user=query.from_user), context))
+    system.cancel(event['id'])
+    asyncio.run(maintenance(bot, context))
+    asyncio.run(maintenance(bot, context))
+    edits = [call.kwargs for call in telegram.edit_message_text.await_args_list]
+    assert [(edit['chat_id'], edit['message_id']) for edit in edits] == [(-100,7),(1,8)]
+    assert all('تموم شده' in edit['text'] and edit['reply_markup'] is None for edit in edits)
+    assert telegram.send_message.await_args.kwargs['reply_markup'].inline_keyboard[0][0].callback_data.startswith('ga_report:')
 
 
 @pytest.mark.parametrize('card,status', [('strong','win'),('weak','loss'),('equal','tie'),(None,'void')])

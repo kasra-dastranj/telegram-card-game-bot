@@ -1,14 +1,41 @@
 """New invitations from completed matches; no replay of old choices/rewards."""
 import json
 from contextlib import closing
-from datetime import datetime, timezone
 
 from systems.match_activity import require_free_in
 from systems.shared_foundation import context_in
 
 
+def original_match(modes, request_id):
+    """Find the completed game behind a rematch, including invitations sent before an upgrade."""
+    with closing(modes._connect()) as conn:
+        row = conn.execute("""SELECT key FROM foundation_settings
+            WHERE key GLOB 'nav-rematch:*' AND value_json=?""", (json.dumps(request_id),)).fetchone()
+    return row[0].split(':', 2)[1:] if row else None
+
+
+def check_opponent(conn, modes, target, kind, variant):
+    from systems.match_activity import ActiveMatchError
+    from systems.player_hearts import EMPTY_MESSAGE
+    try:
+        require_free_in(conn, target)
+    except ActiveMatchError:
+        raise ValueError('حریفت هنوز درگیر یه بازیه. بعد از پایان بازی دوباره دعوتش کن.')
+    except ValueError:
+        raise ValueError('حریفت فعلاً نمی‌تونه وارد بازی بشه.')
+    allowed, reason = modes.mode_access.check_in(conn, target, kind)
+    if not allowed:
+        if reason == EMPTY_MESSAGE:
+            raise ValueError('حریفت جون نداره. بعد از شارژ دوباره دعوتش کن.')
+        raise ValueError('حریفت فعلاً نمی‌تونه وارد بازی بشه.')
+    if kind == 'deck':
+        from systems.deck_system import admission_error_in
+        if admission_error_in(conn, target, variant):
+            raise ValueError('حریفت باید اول کارت‌ها یا دکش رو کامل کنه.')
+
+
 def create(modes, kind, key, user_id, clicked_chat_id):
-    from systems.game_mode_system import EASY_LOBBY_TTL_SECONDS, QUICK_GROUP_TTL_SECONDS
+    from systems.game_mode_system import EASY_LOBBY_TTL_SECONDS, QUICK_GROUP_TTL_SECONDS, request_seconds_left
     if kind not in ('quick', 'deck', 'easy'):
         raise ValueError('این بازی قابل تکرار نیست.')
     with closing(modes._connect()) as conn, conn:
@@ -49,7 +76,6 @@ def create(modes, kind, key, user_id, clicked_chat_id):
         prior = conn.execute('SELECT value_json FROM foundation_settings WHERE key=?', (replay_key,)).fetchone()
         if prior:
             existing = conn.execute('SELECT * FROM game_requests WHERE request_id=?', (json.loads(prior[0]),)).fetchone()
-            now = datetime.now(timezone.utc).isoformat()
             delegated_done = False
             if existing and existing['mode'] == 'deck':
                 saved = conn.execute('SELECT state_json FROM game_match_states WHERE request_id=?', (existing['request_id'],)).fetchone()
@@ -57,7 +83,7 @@ def create(modes, kind, key, user_id, clicked_chat_id):
                 if fight_id:
                     from bot.deck_reports import load_in
                     delegated_done = bool((load_in(conn, fight_id) or {}).get('completed'))
-            if existing and not delegated_done and (existing['status'] in ('active', 'accepted') or existing['status'] == 'waiting' and existing['expires_at'] > now):
+            if existing and not delegated_done and (existing['status'] in ('active', 'accepted') or existing['status'] == 'waiting' and request_seconds_left(existing) > 0):
                 return dict(existing), False
         require_free_in(conn, user_id)
         allowed, reason = modes.mode_access.check_in(conn, user_id, kind)
@@ -73,8 +99,10 @@ def create(modes, kind, key, user_id, clicked_chat_id):
             if len(eligible_cards(modes.db, modes.db.get_player_cards(user_id), 'deck')) < 4:
                 raise ValueError('Deck Random حداقل چهار کارت مجاز می‌خواهد؛ اول از پیوی کارت بگیر.')
         target = next((uid for uid in players if uid != user_id), None)
-        if kind != 'easy' and target is None:
-            raise ValueError('حریف این بازی مشخص نیست؛ چالش تازه بساز.')
+        if kind != 'easy':
+            if target is None:
+                raise ValueError('حریف این بازی مشخص نیست؛ چالش تازه بساز.')
+            check_opponent(conn, modes, target, kind, variant)
         if not chat_id or chat_id >= 0:
             chat_id = target
         request = modes._insert_request(conn, user_id, kind, variant,

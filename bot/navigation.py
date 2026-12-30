@@ -326,7 +326,12 @@ async def again(bot, update, context):
         markup = bot._easy_lobby_markup(request_id)
     else:
         creator = bot.db.get_or_create_player(request['creator_id'])
-        text = f"🔁 دعوت بازی دوباره؛ {creator.first_name}\n{kind.title()} / {request['variant']}\nحریف قبلی باید دوباره قبول کند؛ انتخاب‌ها از نو انجام می‌شوند."
+        from core.display_text import isolate
+        from systems.mode_settings import duration
+        field = 'invite_group_seconds' if request['origin_chat_id'] < 0 else 'invite_private_seconds'
+        seconds = bot.modes.mode_rules(request_id, kind)[field]
+        text = (f"🔁 دعوت بازی دوباره؛ {isolate(creator.first_name)}\n{kind.title()} / {request['variant']}\n"
+                f"فقط حریف قبلی می‌تونه قبول کنه.\n⏳ مهلت پذیرش: {duration(seconds)}")
         markup = Markup([[Button('✊ قبول مبارزه', callback_data=f'gm_accept_{request_id}')]])
     try:
         panel = await context.bot.send_message(chat_id=request['origin_chat_id'], text=text, reply_markup=markup)
@@ -334,8 +339,8 @@ async def again(bot, update, context):
     except Exception:
         await query.message.reply_text('دعوت ثبت شد ولی ارسال پیام انجام نشد؛ دوباره همین دکمه را بزن. اگر حریف ربات را بسته، باید پیوی ربات را باز کند.')
         return
-    from datetime import datetime, timezone
-    remaining = max(0, (datetime.fromisoformat(request['expires_at']) - datetime.now(timezone.utc)).total_seconds())
+    from systems.game_mode_system import request_seconds_left
+    remaining = request_seconds_left(request)
     bot._schedule_mode_job(context, bot.easy_lobby_timeout_job if kind == 'easy' else bot.game_request_expire_job,
         remaining, {'request_id': request_id},
         f'gm-easy-lobby-{request_id}' if kind == 'easy' else f'gm-expire-{request_id}')

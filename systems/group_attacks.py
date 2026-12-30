@@ -147,6 +147,9 @@ class GroupAttacks:
                 event['receipts'][user]=event['moderation_receipts'][user]
                 continue
             event['receipts'][user]=settle_user_in(conn,event,int(user),outcome,killed)
+            if outcome == 'win':
+                from systems.custom_card_notices import queue_attack_in
+                queue_attack_in(conn, int(user), event, event['receipts'][user])
             from systems.objectives import emit_in
             emit_in(conn,event['id'],int(user),'attack',{'result':outcome,'chat_id':event['chat_id'],'location':'group','attack_id':event['attack']['id'],'eligible':outcome!='void'},now)
             lock=read(conn,'player:'+user)
@@ -282,7 +285,7 @@ class GroupAttacks:
             if groups:write(conn,'scheduler_cursor',groups[-1][0])
         self.run(action)
 
-    def join(self,event_id,index,user,chat):
+    def join(self,event_id,index,user,chat,*,offer_id=None):
         # Initialize the arena provider before taking SQLite's write lock.
         arena=self._arena()
         def action(conn):
@@ -306,6 +309,8 @@ class GroupAttacks:
             deadline=min(date(event['deadline']),now_utc()+timedelta(seconds=event['settings']['choice_seconds'])).isoformat()
             slot={'status':'playing','phase':'card','user':user,'cards':cards,'deadline':deadline,'arena':arena}
             event['slots'][index]=slot;event['participants'][str(user)]=index
+            if offer_id is not None:
+                remove(conn, f'offer:{event_id}:{user}:{offer_id}')
             write(conn,'player:'+str(user),{'event':event_id,'deadline':deadline})
             self._save(conn,event)
             return event
@@ -387,6 +392,8 @@ class GroupAttacks:
             score=sum(yours[s] for s in chosen);opponent_score=sum(theirs[s] for s in chosen)
             slot.update(status='win' if score>opponent_score else 'loss' if score<opponent_score else 'tie',
                         report={'stats':chosen,'player_values':yours,'npc_values':theirs,'score':score,'npc_score':opponent_score})
+            from systems.arena_collection import record_in as record_arena
+            record_arena(conn, user, 'attack:'+event_id, slot['arena'], slot['status']=='win')
             remove(conn,'player:'+str(user))
             self._save(conn,event);self._advance(conn,event,now_utc())
             return event
