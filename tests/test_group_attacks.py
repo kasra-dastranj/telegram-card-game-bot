@@ -217,7 +217,7 @@ def test_attack_reward_private_photo_uses_granted_form_and_retries_without_repay
         with Image.open(options['photo']) as image:
             sent.append(image.getpixel((40,60)))
     bot = NS(db=db)
-    context = NS(bot_data={}, bot=NS(send_message=AsyncMock(), send_photo=AsyncMock(side_effect=TimeoutError)))
+    context = NS(bot_data={}, bot=NS(send_message=AsyncMock(), send_photo=AsyncMock(side_effect=asyncio.TimeoutError)))
     asyncio.run(deliver(bot,context))
     with sqlite3.connect(db.db_path) as conn:
         conn.execute("UPDATE foundation_settings SET value_json=json_set(value_json,'$.next_attempt',0) WHERE key LIKE ?", (ATTACK_PREFIX+'%',))
