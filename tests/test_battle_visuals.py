@@ -243,6 +243,38 @@ def test_arena_intro_reuses_upload_and_keeps_overflow_rules(ui, monkeypatch):
     context.bot_data.pop('_arena_info')
     asyncio.run(arena_info(SimpleNamespace(callback_query=query),context))
     assert 'داستان زمین' in context.bot.send_message.await_args.kwargs['text']
+    assert 'قوانین کوییک' in context.bot.send_message.await_args.kwargs['text']
+    assert '+9' in context.bot.send_message.await_args.kwargs['text']
+
+
+@pytest.mark.parametrize('mode', ['quick', 'deck'])
+def test_arena_details_include_all_targets_and_exceptions_after_restart(ui, mode):
+    from bot.battle_visual_delivery import arena_info
+    from systems.arena_effects import snapshot
+    handler, context, _ = ui
+    context.bot_data['_arena_db_path'] = handler.db.db_path
+    targets = ['alpha', 'beta', 'gamma']
+    effects = snapshot(handler.db, [
+        {'condition': {'selector': 'cards', 'card_ids': targets}, 'target_stat': 'power', 'delta': 2},
+        {'condition': {'selector': 'all', 'exclude_card_ids': targets}, 'target_stat': 'iq', 'delta': -1},
+    ])
+    arena = {'arena_id': 'stage', 'name_fa': 'جنگل', 'description_fa': 'داستان زمین',
+             'effects': effects, 'trait_ranks': [['Funny']], 'compare_stat': 'speed',
+             'disabled_stats': ['popularity']}
+    assert 'مورد دیگر' in effects[0]['label']
+    context.bot.send_photo = AsyncMock(return_value=SimpleNamespace(photo=[SimpleNamespace(file_id='id')]))
+    assert asyncio.run(send_arena(context, 1, 'match', arena, mode))
+    button = context.bot.send_photo.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
+    query = SimpleNamespace(data=button.callback_data, from_user=SimpleNamespace(id=1),
+                            message=SimpleNamespace(chat_id=1), answer=AsyncMock())
+    context.bot_data.clear()
+    context.bot_data['_arena_db_path'] = handler.db.db_path
+    asyncio.run(arena_info(SimpleNamespace(callback_query=query), context))
+    text = context.bot.send_message.await_args.kwargs['text']
+    assert 'داستان زمین' in text and 'مورد دیگر' not in text
+    assert text.count('Alpha / Beta / Gamma') == 2
+    assert 'قدرت +2' in text and 'هوش -1' in text
+    assert ('Funny' in text and 'معیار دوم' in text) if mode == 'deck' else 'محبوبیت' in text
 
 
 def test_reroll_gets_new_picture_and_result_uses_the_final_ground(ui, monkeypatch):

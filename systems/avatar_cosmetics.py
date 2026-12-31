@@ -347,7 +347,7 @@ def item_art(db, item, mask=False, size=512):
     if 'arena' in item:
         from bot.battle_visual_delivery import choose_background
         image = Image.open(BytesIO(choose_background(item['arena']))).convert('RGBA')
-        return ImageOps.fit(image, (size,size), method=Image.Resampling.LANCZOS, centering=(.5,.25))
+        return ImageOps.fit(image, (size,size), method=Image.Resampling.LANCZOS, centering=(.5,0))
     if mask:
         if item['mask_filename']:
             return file_image(db, item['mask_filename'], size).getchannel('A')
@@ -490,7 +490,8 @@ def render(db,user,slot='profile'):
 
 
 def asset_url(item,mask=False):
-    return '/api/v1/avatar/item/'+quote(item['item_id'],safe='')+('/mask' if mask else '/image')+'?v='+str(item['revision'])
+    url = '/api/v1/avatar/item/'+quote(item['item_id'],safe='')+('/mask' if mask else '/image')+'?v='+str(item['revision'])
+    return url + '&crop=top' if item['item_id'].startswith('arena:') else url
 
 
 def face_payload(face):
