@@ -1682,7 +1682,7 @@ class GameModeSystem:
         digest = hashlib.sha256(f"{card.card_id}:{attribute}".encode("utf-8")).digest()
         return 25 + (int.from_bytes(digest[:2], "big") % 76)
 
-    def get_easy_options(self, request_id: str, user_id: int) -> List[Any]:
+    def get_easy_options(self, request_id: str, user_id: int, *, expected_round=None) -> List[Any]:
         conn = self._connect()
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -1694,6 +1694,10 @@ class GameModeSystem:
             return []
         state = _loads(row[0], {})
         if state.get("phase") != "selection" or user_id not in state.get("players", []):
+            conn.rollback()
+            conn.close()
+            return []
+        if expected_round is not None and state.get('current_round') != expected_round:
             conn.rollback()
             conn.close()
             return []
@@ -1720,9 +1724,10 @@ class GameModeSystem:
         conn.close()
         return cards
 
-    def select_easy_card(self, request_id: str, user_id: int, card_id: str) -> Tuple[bool, str, Dict[str, Any]]:
-        # Build/persist the personal option list before taking the state lock.
-        options = {card.card_id for card in self.get_easy_options(request_id, user_id)}
+    def select_easy_card(self, request_id: str, user_id: int, card_id: str, *, expected_round=None) -> Tuple[bool, str, Dict[str, Any]]:
+        # Direct callers and older buttons may not have opened the visual picker.
+        if expected_round is None:
+            self.get_easy_options(request_id, user_id)
         conn = self._connect()
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
@@ -1738,6 +1743,10 @@ class GameModeSystem:
             conn.rollback()
             conn.close()
             return False, "invalid_phase", state
+        if expected_round is not None and state.get('current_round') != expected_round:
+            conn.rollback()
+            conn.close()
+            return False, 'stale_round', state
         if state.get('deadline') and state['deadline'] <= _iso(_now()):
             conn.rollback()
             conn.close()
@@ -1746,7 +1755,8 @@ class GameModeSystem:
             conn.rollback()
             conn.close()
             return False, "choice_locked", state
-        if card_id not in options:
+        # Check the actual list presented to this player under the same lock as the choice.
+        if card_id not in state["options"].get(key, ()):
             conn.rollback()
             conn.close()
             return False, "card_not_allowed", state

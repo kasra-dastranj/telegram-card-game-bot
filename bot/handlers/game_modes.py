@@ -1420,8 +1420,9 @@ class GameModeHandlersMixin:
             request,
             self._easy_match_panel_text(state, previous_round),
         )
+        reference = f"{request_id}:{state['current_round']}"
         markup = InlineKeyboardMarkup(
-            [[InlineKeyboardButton("🎴 انتخاب کارت", switch_inline_query_current_chat=f"easy {request_id}")]]
+            [[InlineKeyboardButton("🎴 انتخاب کارت", switch_inline_query_current_chat=f"easy {reference}")]]
         )
         send_kwargs = {
             "chat_id": request["origin_chat_id"],
@@ -1448,14 +1449,27 @@ class GameModeHandlersMixin:
             f"gm-easy-round-{request_id}-{state['current_round']}",
         )
 
+    @staticmethod
+    def _easy_reference(reference):
+        request_id, separator, number = reference.partition(':')
+        if not separator:
+            return request_id, {}
+        if not number.isascii() or not number.isdecimal() or len(number) > 2:
+            raise ValueError('invalid_easy_round')
+        return request_id, {'expected_round': int(number)}
+
     async def easy_inline_query_handler(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         inline_query = update.inline_query
         parts = (inline_query.query or "").strip().split()
         if len(parts) != 2 or parts[0] != "easy":
             return
-        request_id = parts[1]
+        try:
+            request_id, round_filter = self._easy_reference(parts[1])
+        except ValueError:
+            await inline_query.answer([], cache_time=0, is_personal=True)
+            return
         user_id = inline_query.from_user.id
-        options = self.modes.get_easy_options(request_id, user_id)
+        options = self.modes.get_easy_options(request_id, user_id, **round_filter)
         try:
             offset = max(0, int(getattr(inline_query, 'offset', '') or 0))
         except (ValueError, TypeError):
@@ -1464,7 +1478,7 @@ class GameModeHandlersMixin:
         page_options = options[offset:offset + page_size]
         results = []
         for card in page_options:
-            result_id = f"ez|{request_id}|{user_id}|{card.card_id}"
+            result_id = f"ez|{parts[1]}|{user_id}|{card.card_id}"
             confirm_markup = InlineKeyboardMarkup(
                 [[InlineKeyboardButton("✅ ثبت انتخاب", callback_data=result_id)]]
             )
@@ -1515,13 +1529,14 @@ class GameModeHandlersMixin:
         if not chosen.result_id.startswith("ez|"):
             return
         try:
-            _, request_id, target_user, card_id = chosen.result_id.split("|", 3)
+            _, reference, target_user, card_id = chosen.result_id.split("|", 3)
+            request_id, round_filter = self._easy_reference(reference)
             target_user = int(target_user)
         except (ValueError, TypeError):
             return
         if chosen.from_user.id != target_user:
             return
-        ok, reason, state = self.modes.select_easy_card(request_id, target_user, card_id)
+        ok, reason, state = self.modes.select_easy_card(request_id, target_user, card_id, **round_filter)
         if not ok:
             if reason == "choice_locked" and self._easy_selection_complete(state):
                 await self._resolve_and_announce_easy(context, request_id)
@@ -1544,7 +1559,8 @@ class GameModeHandlersMixin:
         """Fallback confirmation when Telegram chosen-inline feedback is unavailable."""
         query = update.callback_query
         try:
-            _, request_id, target_user, card_id = query.data.split("|", 3)
+            _, reference, target_user, card_id = query.data.split("|", 3)
+            request_id, round_filter = self._easy_reference(reference)
             target_user = int(target_user)
         except (ValueError, TypeError):
             await query.answer("انتخاب نامعتبر است.", show_alert=True)
@@ -1554,7 +1570,7 @@ class GameModeHandlersMixin:
             return
 
         ok, reason, state = self.modes.select_easy_card(
-            request_id, target_user, card_id
+            request_id, target_user, card_id, **round_filter
         )
         if not ok:
             if reason == "choice_locked" and self._easy_selection_complete(state):
@@ -1565,11 +1581,12 @@ class GameModeHandlersMixin:
                     pass
                 await self._resolve_and_announce_easy(context, request_id)
                 return
-            message = (
-                "انتخابت قبلاً ثبت شده؛ منتظر نتیجه بمون."
-                if reason == "choice_locked"
-                else "وقت این انتخاب گذشته؛ از پیام راند فعلی ادامه بده."
-            )
+            message = {
+                'choice_locked': 'انتخابت قبلاً ثبت شده؛ منتظر نتیجه بمون.',
+                'stale_round': 'این کارت برای راند قبلیه. از پیام راند فعلی انتخاب کن.',
+                'card_not_allowed': 'این کارت برای این راند در دسترس نیست. از گزینه‌های همین راند انتخاب کن.',
+                'expired': 'وقت این انتخاب گذشته؛ از پیام راند فعلی ادامه بده.',
+            }.get(reason, 'این راند فعلاً برای انتخاب باز نیست.')
             await query.answer(message, show_alert=True)
             try:
                 await query.edit_message_reply_markup(reply_markup=None)

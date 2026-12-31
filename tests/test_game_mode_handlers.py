@@ -809,7 +809,7 @@ def test_easy_round_reuses_main_panel_and_replaces_reply_prompt():
     assert "🎯 راند 2\nبامزه‌ترین شخصیت کیست؟" in prompt["text"]
     assert '۳۰ ثانیه' in prompt['text']
     assert prompt["reply_markup"].inline_keyboard[0][0].switch_inline_query_current_chat == (
-        "easy request-1"
+        "easy request-1:2"
     )
     assert context.bot_data[handler._easy_prompt_key("request-1")] == {
         "chat_id": -100123,

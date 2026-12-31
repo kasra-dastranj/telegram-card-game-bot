@@ -66,6 +66,46 @@ def test_custom_real_visual_picker_uses_private_sticker_cache_and_keeps_selectio
         bot._send_quick_card_preview.assert_not_awaited()
 
 
+@pytest.mark.parametrize('chosen_feedback', [True, False])
+def test_easy_custom_selection_is_bound_to_displayed_round(custom, chosen_feedback):
+    card, _ = make_card(custom)
+    bot, context = handler_context(custom)
+    post(custom, 'settings', {'custom_cards_enabled': True})
+    enable_v2(custom, easy=True)
+    key = bot.modes.create_easy_lobby(1, -123, 3, allow_custom_cards=True)['request_id']
+    assert bot.modes.join_easy_lobby(key, 2)[0]
+    assert bot.modes.start_easy_match(key)[0]
+    user = SimpleNamespace(id=1)
+
+    def choose(number):
+        query = SimpleNamespace(query=f'easy {key}:{number}', from_user=user, offset='', answer=AsyncMock())
+        asyncio.run(bot.easy_inline_query_handler(SimpleNamespace(inline_query=query), context))
+        result = next(r for r in query.answer.await_args.args[0] if r.id.endswith(card.card_id))
+        assert isinstance(result, InlineQueryResultCachedSticker)
+        assert len(result.id.encode()) <= 64
+        if chosen_feedback:
+            chosen = SimpleNamespace(result_id=result.id, from_user=user, inline_message_id='selected')
+            asyncio.run(bot.easy_chosen_inline_handler(SimpleNamespace(chosen_inline_result=chosen), context))
+        else:
+            confirm(result.reply_markup.inline_keyboard[0][0].callback_data)
+        assert bot.modes.get_state(key)['choices']['1'] == card.card_id
+        return result.id
+
+    def confirm(data):
+        query = SimpleNamespace(data=data, from_user=user, answer=AsyncMock(), edit_message_reply_markup=AsyncMock())
+        asyncio.run(bot.easy_inline_confirm_handler(SimpleNamespace(callback_query=query), context))
+        return query.answer.await_args.args[0]
+
+    first = choose(1)
+    assert bot.modes.select_easy_card(key, 2, 'official')[0]
+    bot.modes.resolve_easy_round(key)
+    assert 'راند قبلی' in confirm(first)
+    assert bot.modes.get_state(key)['options'] == {}
+    assert 'در دسترس نیست' in confirm(f'ez|{key}:2|1|unknown')
+    assert bot.modes.get_state(key)['choices'] == {}
+    assert choose(2) != first
+
+
 def test_custom_cached_media_rechecks_artwork_removal_and_grants(custom):
     card,_=make_card(custom);bot,context=handler_context(custom)
     getter=lambda user:asyncio.run(bot._get_inline_card_sticker_file_id(context,user,card))
