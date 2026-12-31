@@ -40,9 +40,11 @@ def test_browser_utc_dates_save_publish_and_reload_on_python39(scene,monkeypatch
     revision=response.get_json()['catalog']['revision']
     published=client.post(endpoint,headers=HEADERS,json={'id':key,'revision':revision})
     assert published.status_code==200,published.get_json()
-    item=client.get(endpoint,headers=HEADERS).get_json()['catalog']['missions'][0]
+    missions=client.get(endpoint,headers=HEADERS).get_json()['catalog']['missions']
+    item=next(mission for mission in missions if mission['id']==key)
+    draft=next(mission for mission in data['missions'] if mission['id']==key)
     assert item['status']=='active' and item['version']==1
-    assert item['definition']['start']==data['missions'][0]['definition']['start']
+    assert item['definition']['start']==draft['definition']['start']
     assert item['definition']['rewards']==[{'kind':'xp','amount':0},{'kind':'coins','amount':0}]
 
 
