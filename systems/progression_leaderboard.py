@@ -91,6 +91,9 @@ class ProgressionLeaderboard:
             winners = []
             for item in rows:
                 rank=item['rank'];user=item['user_id']
+                if period == 'weekly':
+                    from systems.achievement_challenges import record
+                    record(conn, 'weekly:'+key, user, {'weekly_place': rank}, end)
                 coins = rule['coins'][rank-1] if rank <= len(rule['coins']) else 0
                 xp = rule['xp'][rank-1] if rank <= len(rule['xp']) else 0
                 if rank <= 10:

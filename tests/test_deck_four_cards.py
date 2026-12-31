@@ -67,8 +67,12 @@ def pick(match,user,cid,number):
     asyncio.run(run())
 
 
-def test_complete_match_keeps_four_card_bonus_unused_roster_and_two_private_photos(match,monkeypatch):
+@pytest.mark.parametrize('chat_id,recipients', [(-100, [-100]), (1, [1, 2])])
+def test_complete_match_keeps_four_card_bonus_unused_roster_and_two_private_photos(match,monkeypatch,chat_id,recipients):
+    from systems import card_avatars, deck_victory
     bot,context,key,shown=match
+    bot.db.update_fight(key, chat_id=chat_id)
+    deck_victory.save(bot.db, 2, 'برد تیم قرمز')
     calculate=Mock(wraps=bot.modes.calculate_deck_synergy);bot.modes.calculate_deck_synergy=calculate
     render=Mock(wraps=battle_visuals.render_result);monkeypatch.setattr(battle_visuals,'render_result',render)
     panel(match,1)
@@ -101,6 +105,11 @@ def test_complete_match_keeps_four_card_bonus_unused_roster_and_two_private_phot
     assert report['totals']['1']['bonus']==9 and report['totals']['2']['bonus']==5
     assert report['totals']['2']['total']==20
     assert len(report['rosters']['1'])==len(report['rosters']['2'])==4
+    slogans = [call.kwargs['chat_id'] for call in context.bot.send_message.await_args_list
+               if 'برد تیم قرمز' in call.kwargs['text']]
+    assert slogans == recipients
+    assert [call.args[2:] for call in card_avatars.send_sticker.await_args_list] == [
+        (recipient, 2, 'deck') for recipient in recipients]
     assert [call.kwargs['chat_id'] for call in context.bot.send_photo.await_args_list]==[1,2]
     assert Image.open(context.bot.send_photo.await_args.kwargs['photo']).size==(1200,1560)
     model=render.call_args.args[0]

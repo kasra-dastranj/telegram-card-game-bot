@@ -17,6 +17,8 @@ EVENT_NAMES['referral']='دعوت معتبر دوستان پس از تکمیل �
 
 
 def goal_text(conn,goal):
+    if goal['event'] in engine.challenges.RULES:
+        return engine.challenges.describe(goal)
     parts=[EVENT_NAMES.get(goal['event'],goal['event'])]
     for key,values in goal['filters'].items():
         names=[]

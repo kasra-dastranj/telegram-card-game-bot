@@ -18,6 +18,12 @@ function decorateAchievements(){
  document.title='اچیومنت‌ها و مدال‌ها';document.querySelector('h1').textContent='🏅 اچیومنت‌ها و مدال‌ها';
  document.querySelector('[data-action="tab"][data-value="daily"]').hidden=true;document.querySelector('[data-action="tab"][data-value="missions"]').textContent='اچیومنت‌ها';
  if(!$('levelsTab')){const b=document.createElement('button');b.id='levelsTab';b.dataset.action='tab';b.dataset.value='levels';b.textContent='جوایز و XP لول‌آپ';$('editor').before(b);}
+ if(assets.pending?.length){
+  const alert=document.createElement('p');
+  alert.className='error';
+  alert.textContent='پیش‌نویس‌های '+assets.pending.join('، ')+' منتظر ثبت کارت یا فرم مربوط هستند. بعد از تکمیل کارت‌ها پنل را دوباره بارگذاری کن.';
+  $('editor').prepend(alert);
+ }
  const m=data.missions.find(m=>m.id===selected);if(!m)return;
  for(const el of $('editor').querySelectorAll('button,label,h2,p'))for(const node of el.childNodes)if(node.nodeType===Node.TEXT_NODE)node.textContent=node.textContent.replaceAll('مأموریت','اچیومنت');
  for(const el of $('editor').querySelectorAll('[data-time$=".end"],[data-path$=".repeat.kind"]'))el.closest('label').hidden=true;
@@ -61,7 +67,12 @@ function opponentOptions(ids,search){
  return '<option value="">'+(available.length?'انتخاب کن…':'شخصیتی پیدا نشد')+'</option>'+
  available.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
 }
-function goal(g,path,disabled){if(g.event==='referral')return referralGoal(g,path,disabled);return `<fieldset><legend>هدف</legend><div class="grid">${select(path+'.event','فعالیت',events,disabled)}${field(path+'.target','تعداد','number',disabled)}${select(path+'.count','روش شمارش',{total:'تعداد کل',streak:'پشت‌سرهم',opponents:'حریف متفاوت',characters:'شخصیت حریف متفاوت'},disabled)}${field(path+'.allow_custom','کارت شخصی‌سازی‌شده هم حساب شود','checkbox',disabled)}</div><p class="note">برای شکست دادن ساول، مایک و هایزنبرگ: فیلتر شخصیت حریف را اضافه کن، هر سه را وارد کن، «شخصیت حریف متفاوت» و تعداد ۳ را انتخاب کن. تمرین حساب نمی‌شود.</p>${Object.entries(g.filters).map(([k,v])=>`${k==='opponent_card_id'?opponentPicker(path,v,disabled):`<label>${filterNames[k]} — ${esc(examples[k]||'شناسهٔ شخصیت؛ از فهرست زیر انتخاب کن')}<input data-filter="${path}.filters.${k}" value="${esc(v.join(', '))}" list="${k.includes('card_id')?'characters':'none'}" ${disabled?'disabled':''}></label>`}<button data-action="remove-filter" data-path="${path}.filters" data-value="${k}" ${disabled?'disabled':''}>برداشتن شرط</button>`).join('')}<label>شرط تازه<select data-filter-select="${path}" ${disabled?'disabled':''}><option value="">انتخاب کن…</option>${options(Object.fromEntries(Object.entries(filterNames).filter(([k])=>!(k in g.filters))),'')}</select></label><p class="note">چند مقدار را با ویرگول جدا کن؛ داخل هر شرط یکی کافی است، بین شرط‌ها همه لازم‌اند. برای «بدون ابیلیتی» مقدار false را وارد کن.</p></fieldset>`;}
+function challengeGoal(g,path,disabled){
+ const rule=assets.challenges[g.event];
+ const parameter=rule.parameter?field(path+'.parameter',rule.parameter,'number',disabled):'';
+ return `<fieldset><legend>شرط ویژه</legend><div class="grid">${select(path+'.event','فعالیت',events,disabled)}${field(path+'.target','تعداد لازم','number',disabled)}${parameter}</div></fieldset>`;
+}
+function goal(g,path,disabled){if(ACH&&assets.challenges[g.event])return challengeGoal(g,path,disabled);if(g.event==='referral')return referralGoal(g,path,disabled);return `<fieldset><legend>هدف</legend><div class="grid">${select(path+'.event','فعالیت',events,disabled)}${field(path+'.target','تعداد','number',disabled)}${select(path+'.count','روش شمارش',{total:'تعداد کل',streak:'پشت‌سرهم',opponents:'حریف متفاوت',characters:'شخصیت حریف متفاوت'},disabled)}${field(path+'.allow_custom','کارت شخصی‌سازی‌شده هم حساب شود','checkbox',disabled)}</div><p class="note">برای شکست دادن ساول، مایک و هایزنبرگ: فیلتر شخصیت حریف را اضافه کن، هر سه را وارد کن، «شخصیت حریف متفاوت» و تعداد ۳ را انتخاب کن. تمرین حساب نمی‌شود.</p>${Object.entries(g.filters).map(([k,v])=>`${k==='opponent_card_id'?opponentPicker(path,v,disabled):`<label>${filterNames[k]} — ${esc(examples[k]||'شناسهٔ شخصیت؛ از فهرست زیر انتخاب کن')}<input data-filter="${path}.filters.${k}" value="${esc(v.join(', '))}" list="${k.includes('card_id')?'characters':'none'}" ${disabled?'disabled':''}></label>`}<button data-action="remove-filter" data-path="${path}.filters" data-value="${k}" ${disabled?'disabled':''}>برداشتن شرط</button>`).join('')}<label>شرط تازه<select data-filter-select="${path}" ${disabled?'disabled':''}><option value="">انتخاب کن…</option>${options(Object.fromEntries(Object.entries(filterNames).filter(([k])=>!(k in g.filters))),'')}</select></label><p class="note">چند مقدار را با ویرگول جدا کن؛ داخل هر شرط یکی کافی است، بین شرط‌ها همه لازم‌اند. برای «بدون ابیلیتی» مقدار false را وارد کن.</p></fieldset>`;}
 const economyTypes={
  quick_games:'بازی کوییک',deck_games:'بازی دک',competitive_wins:'برد',character_games:'بازی با شخصیت',
  trait_games:'بازی با تریت',daily_claims:'کلیم روزانه',silver_claims:'سیلور کلیم',
@@ -93,7 +104,7 @@ function economyEditor(index){
 }
 function render(){if(!data)return;if(tab==='levels'){renderLevels();return;}let html='';
  if(tab==='missions'){
-  html='<section><button data-action="new">مأموریت جدید</button><label>مأموریت<select id="missionSelect"><option value="">انتخاب کن…</option>'+data.missions.map(m=>`<option value="${m.id}" ${m.id===selected?'selected':''}>${esc(m.definition.title)} — ${esc(m.status)}</option>`).join('')+'</select></label></section>';
+  html='<section><button data-action="new">مأموریت جدید</button><label>مأموریت<select id="missionSelect"><option value="">انتخاب کن…</option>'+data.missions.map((m,i)=>`<option value="${m.id}" ${m.id===selected?'selected':''}>${ACH?(i+1).toLocaleString("fa-IR")+" · "+esc(data.badges?.[m.id]?.emoji||"🏅")+" ":""}${esc(m.definition.title)} — ${{draft:"پیش‌نویس",active:"فعال",paused:"متوقف",archived:"بایگانی"}[m.status]}</option>`).join('')+'</select></label></section>';
   if(data.economy?.length){
    const entries=data.economy.map(({definition:m},i)=>`<option value="economy:${i}" ${selected==='economy:'+i?'selected':''}>${esc(m.title)} — ${m.status==='active'?'فعال':'متوقف'}</option>`).join('');
    html=html.replace('</select>',`<optgroup label="مأموریت‌های پایه">${entries}</optgroup></select>`);
@@ -109,7 +120,7 @@ function render(){if(!data)return;if(tab==='levels'){renderLevels();return;}let 
  html+='<datalist id="characters">'+[...new Map(assets.characters.map(c=>[c.id,c])).values()].map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+'</datalist>';
  $('editor').innerHTML=html;if(ACH)decorateAchievements();for(const note of $('editor').querySelectorAll('.note'))if(note.textContent.includes('ISO'))note.textContent=TIME_NOTE;for(const el of $('editor').querySelectorAll(':disabled'))el.dataset.readonly='true';lock(busy);
 }
-async function api(method='GET',body){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);try{const response=await fetch(tab==='levels'?'api/level-program':ACH?'api/achievement-admin':'api/mission-admin',{method,signal:controller.signal,cache:'no-store',headers:{'X-Admin-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const value=await response.json();if(!response.ok)throw Error(value.error||'انجام نشد');data=value.program||value.catalog;if(value.economy_missions)data.economy=value.economy_missions;assets=value.assets;dirty=false;return value;}finally{clearTimeout(timeout);}}
+async function api(method='GET',body){const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);try{const response=await fetch(tab==='levels'?'api/level-program':ACH?'api/achievement-admin':'api/mission-admin',{method,signal:controller.signal,cache:'no-store',headers:{'X-Admin-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const value=await response.json();if(!response.ok)throw Error(value.error||'انجام نشد');data=value.program||value.catalog;if(value.economy_missions)data.economy=value.economy_missions;assets=value.assets;if(ACH&&assets.challenges)for(const [id,rule] of Object.entries(assets.challenges))events[id]=rule.name;dirty=false;return value;}finally{clearTimeout(timeout);}}
 async function load(){lock(true);try{await api();$('workspace').hidden=false;$('logout').hidden=false;$('token').value='';render();say('بارگذاری شد.');}catch(e){if(!data)token='';say(e.message,true);}finally{lock(false);}}
 $('connect').onclick=()=>{token=$('token').value.trim();if(token)load();};$('logout').onclick=()=>{if(dirty&&!confirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟'))return;token='';data=null;dirty=false;$('workspace').hidden=true;$('logout').hidden=true;lock(false);};
 $('reload').onclick=()=>{if(!dirty||confirm('تغییرات ذخیره‌نشده کنار گذاشته شود؟'))load();};
@@ -146,7 +157,10 @@ document.addEventListener('change',event=>{const el=event.target;if(el.dataset.o
  if(!ids.includes(el.value))set(path,[...ids,el.value]);
  render();
  return;
-}if(el.dataset.path?.endsWith('.event')){if(el.value==='referral'){const p=el.dataset.path.slice(0,-6);set(p+'.filters',{});set(p+'.count','total');set(p+'.allow_friendly',false);set(p+'.allow_custom',false);}render();}if(el.id==='levelSelect'){levelIndex=Number(el.value);render();}if(el.id==='missionSelect'){
+}if(el.dataset.path?.endsWith('.event')){const p=el.dataset.path.slice(0,-6),rule=assets.challenges?.[el.value];
+ if(rule?.parameter)set(p+'.parameter',rule.default);
+ else delete get(p).parameter;
+ if(el.value==='referral'||rule){set(p+'.filters',{});set(p+'.count','total');set(p+'.allow_friendly',false);set(p+'.allow_custom',false);}render();}if(el.id==='levelSelect'){levelIndex=Number(el.value);render();}if(el.id==='missionSelect'){
  if(dirty&&(selected.startsWith('economy:')||el.value.startsWith('economy:'))){
   el.value=selected;
   return say('اول تغییرات را ذخیره کن یا بارگذاری دوباره را بزن.',true);

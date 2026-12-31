@@ -86,6 +86,8 @@ class CardInventorySystem:
                 (user_id, card_id, datetime.now(timezone.utc).isoformat(),
                  rarity if rarity != card[0] else None),
             )
+        from systems.achievement_challenges import inventory_snapshot
+        inventory_snapshot(conn, user_id)
         return CardInventorySystem.counts_in(conn, user_id, card_id)[rarity]
 
     @staticmethod
@@ -101,6 +103,8 @@ class CardInventorySystem:
         ).fetchone()
         if not row or int(row[0]) < quantity:
             return False
+        from systems.achievement_challenges import inventory_snapshot
+        inventory_snapshot(conn, user_id)
         if int(row[0]) == quantity:
             conn.execute(
                 "DELETE FROM player_card_stacks WHERE user_id=? AND card_id=? AND rarity=?",
