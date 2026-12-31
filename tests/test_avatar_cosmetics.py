@@ -233,6 +233,49 @@ def test_admin_validation(scene,bad):
         else:item(db,revision=0)
 
 
+def test_arena_profile_crop_starts_at_top(scene, monkeypatch):
+    image = Image.new('RGB', (720, 1280), 'black')
+    image.paste('red', (0, 0, 720, 100))
+    image.paste('blue', (0, 720, 720, 1280))
+    source = BytesIO()
+    image.save(source, 'PNG')
+    monkeypatch.setattr('bot.battle_visual_delivery.choose_background', lambda arena: source.getvalue())
+    cropped = art.item_art(scene, {'arena': {'arena_id': 'city'}}, size=720)
+    assert cropped.getpixel((360, 0)) == (255, 0, 0, 255)
+    assert cropped.getpixel((360, 719)) == (0, 0, 0, 255)
+
+
+def test_arena_gallery_updates_on_completed_visit_and_keeps_latest_version(scene, monkeypatch):
+    from systems.arena_collection import record_report_in
+    from systems.arena_registry import ArenaRegistry
+    from tests.test_arena_registry import _quick_payload
+    import web.miniapp_api as mini
+    monkeypatch.setattr(mini, 'db', scene)
+    monkeypatch.setattr(mini.app, 'debug', True)
+    client = mini.app.test_client()
+    registry = ArenaRegistry(scene)
+    registry.create_draft('storm_city', _quick_payload(), 'test')
+    registry.publish('storm_city', 'test', 1)
+    old = registry.snapshot_for_match('storm_city', 'quick')
+    draft = registry.create_next_draft('storm_city', 'test')
+    payload = _quick_payload('نسخهٔ جدید')
+    payload['profiles']['quick']['rules']['effects'][0]['delta'] = 3
+    registry.update_draft('storm_city', payload, 'test', draft['draft_revision'])
+    registry.publish('storm_city', 'test', 2)
+    new = registry.snapshot_for_match('storm_city', 'quick')
+    with sqlite3.connect(scene.db_path) as conn:
+        record_report_in(conn, 1, 'first', {'mode': 'quick', 'arena_data': old, 'winner_id': 1})
+    before, = client.get('/api/v1/avatar/arenas').json['arenas']
+    assert before['revision'] == 1 and '+2' in before['rules']['quick'][0]
+    with sqlite3.connect(scene.db_path) as conn:
+        record_report_in(conn, 1, 'second', {'mode': 'quick', 'arena_data': new, 'winner_id': 2})
+        record_report_in(conn, 1, 'late', {'mode': 'quick', 'arena_data': old, 'winner_id': 1})
+    after, = client.get('/api/v1/avatar/arenas').json['arenas']
+    assert after['revision'] == 2 and '+3' in after['rules']['quick'][0]
+    assert after['games'] == 3 and after['wins'] == 2
+    assert after['image_url'] != before['image_url'] and after['full_url'] != before['full_url']
+
+
 def test_completed_arena_is_owned_once_and_can_be_selected_for_profile(scene,monkeypatch):
     from systems.arena_collection import record_report_in
     from systems.arena_registry import ArenaRegistry

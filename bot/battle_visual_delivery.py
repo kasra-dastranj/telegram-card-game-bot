@@ -115,32 +115,46 @@ def arena_intro(arena, mode, raw):
 
 def cached_intro(path, key):
     with closing(sqlite3.connect(path, timeout=1)) as conn:
-        row = conn.execute('SELECT file_id,captions,title,description FROM arena_intro_cache WHERE fingerprint=?',
+        row = conn.execute('SELECT file_id,captions,title,description,details FROM arena_intro_cache WHERE fingerprint=?',
                            (key,)).fetchone()
     if row:
-        return {'file_id':row[0], 'captions':json.loads(row[1]), 'name_fa':row[2], 'description_fa':row[3]}
+        return {'file_id':row[0], 'captions':json.loads(row[1]), 'name_fa':row[2],
+                'description_fa':row[3], 'details':row[4]}
 
 
-def save_intro(path, key, entry, arena):
+def save_intro(path, key, entry, arena, details):
     with closing(sqlite3.connect(path, timeout=1)) as conn, conn:
-        conn.execute('INSERT OR REPLACE INTO arena_intro_cache VALUES(?,?,?,?,?)',
+        conn.execute('INSERT OR REPLACE INTO arena_intro_cache VALUES(?,?,?,?,?,?)',
                      (key, entry['file_id'], json.dumps(entry['captions'],ensure_ascii=False),
-                      arena.get('name_fa') or arena.get('name') or 'زمین بازی', arena.get('description_fa') or ''))
+                      arena.get('name_fa') or arena.get('name') or 'زمین بازی', arena.get('description_fa') or '', details))
         conn.execute('DELETE FROM arena_intro_cache WHERE rowid IN (SELECT rowid FROM arena_intro_cache ORDER BY rowid DESC LIMIT -1 OFFSET 512)')
+
+
+def arena_details(arena, mode):
+    title = arena.get('name_fa') or arena.get('name') or 'زمین بازی'
+    description = arena.get('description_fa') or 'برای این زمین هنوز توضیحی ثبت نشده.'
+    text = f'🏟 {title}\n\n{description}'
+    if mode in ('quick', 'deck'):
+        name = 'کوییک' if mode == 'quick' else 'دک'
+        rules = '\n'.join(visual.rule_lines(arena, mode, full=True))
+        text += f'\n\nقوانین {name}\n{rules}'
+    return text
 
 
 async def arena_info(update, context):
     query = update.callback_query
     key = query.data.partition(':')[2]
-    arena = data(context).get('_arena_info', {}).get(key)
-    if not arena and data(context).get('_arena_db_path'):
-        arena = await asyncio.to_thread(cached_intro, data(context)['_arena_db_path'], key)
-    if not arena or query.message.chat_id != query.from_user.id:
+    details = data(context).get('_arena_info', {}).get(key)
+    if not details and data(context).get('_arena_db_path'):
+        cached = await asyncio.to_thread(cached_intro, data(context)['_arena_db_path'], key)
+        if cached:
+            details = cached['details'] or arena_details(cached, None)
+    if not details or query.message.chat_id != query.from_user.id:
         return await query.answer('اطلاعات این زمین رو از بخش «زمین‌های من» ببین.', show_alert=True)
     await query.answer()
-    title = arena.get('name_fa') or arena.get('name') or 'زمین بازی'
-    description = arena.get('description_fa') or 'برای این زمین هنوز توضیحی ثبت نشده.'
-    await context.bot.send_message(chat_id=query.from_user.id, text=f'🏟 {title}\n\n{description}', parse_mode=None)
+    from bot.card_reward_presentation import text_chunks
+    for part in text_chunks(details, limit=4096):
+        await context.bot.send_message(chat_id=query.from_user.id, text=part, parse_mode=None)
 
 
 async def send_arena(context, user_id, key, arena, mode):
@@ -157,7 +171,8 @@ async def send_arena(context, user_id, key, arena, mode):
         cache_key = fingerprint.hexdigest()[:32]
         path = data(context).get('_arena_db_path')
         info = limited_cache(context, '_arena_info', 256)
-        info[cache_key] = arena
+        details = arena_details(arena, mode)
+        info[cache_key] = details
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(
             '🏟 دربارهٔ این زمین', callback_data='arena_info:'+cache_key)]])
         # A concurrent pair of players shares the first upload and Telegram file ID.
@@ -190,11 +205,13 @@ async def send_arena(context, user_id, key, arena, mode):
                 photos = getattr(message, 'photo', None)
                 if isinstance(photos, (tuple, list)) and photos:
                     entry['file_id'] = photos[-1].file_id
-                    if path:
-                        try:
-                            await asyncio.to_thread(save_intro, path, cache_key, entry, arena)
-                        except sqlite3.Error:
-                            logger.warning('Could not persist arena photo ID')
+                    entry.pop('details', None)
+            if path and entry.get('file_id') and not entry.get('details'):
+                try:
+                    await asyncio.to_thread(save_intro, path, cache_key, entry, arena, details)
+                    entry['details'] = details
+                except sqlite3.Error:
+                    logger.warning('Could not persist arena details')
         for caption in captions[1:]:
             await context.bot.send_message(chat_id=user_id, text=caption, parse_mode=None)
         sent[identity] = True

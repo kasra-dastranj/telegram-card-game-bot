@@ -5,7 +5,9 @@ import json
 def ensure_in(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS arena_intro_cache (
         fingerprint TEXT PRIMARY KEY, file_id TEXT NOT NULL, captions TEXT NOT NULL,
-        title TEXT NOT NULL, description TEXT NOT NULL)''')
+        title TEXT NOT NULL, description TEXT NOT NULL, details TEXT)''')
+    if 'details' not in {row[1] for row in conn.execute('PRAGMA table_info(arena_intro_cache)')}:
+        conn.execute('ALTER TABLE arena_intro_cache ADD COLUMN details TEXT')
     conn.execute('''CREATE TABLE IF NOT EXISTS player_arena_visits (
         user_id INTEGER NOT NULL, arena_id TEXT NOT NULL, match_key TEXT NOT NULL,
         won INTEGER NOT NULL, snapshot TEXT NOT NULL,
@@ -111,10 +113,10 @@ def gallery_in(db, conn, user):
             profile = json.loads(raw)
             if 'effects' in profile:
                 profile['effects'] = snapshot(db, profile['effects'])
-            rules[mode] = rule_lines(profile, mode)
+            rules[mode] = rule_lines(profile, mode, full=True)
         mode = arena.get('mode', 'quick')
         if mode not in rules:
-            rules[mode] = rule_lines(arena, mode)
+            rules[mode] = rule_lines(arena, mode, full=True)
         result.append({**item, 'games':games, 'wins':wins, 'rules':rules,
                        'description':arena.get('description_fa') or ''})
     return result

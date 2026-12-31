@@ -85,6 +85,26 @@ def normalise(effects):
     return sorted(result,key=lambda row:row['priority'])
 
 
+def effect_label(condition, names, *, full):
+    def targets(values):
+        return ' / '.join(values) if full else short_names(values)
+
+    selector = selector_of(condition)
+    if selector == 'collection':
+        label = 'مجموعهٔ ' + targets(condition['collections'])
+    elif selector == 'cards':
+        label = 'کارت‌های ' + targets([names.get(cid, cid) for cid in condition['card_ids']])
+    elif selector == 'all':
+        label = 'همهٔ کارت‌ها'
+    else:
+        label = 'کارت‌های ' + TYPES[condition['card_type']]
+    if condition.get('rarities'):
+        label += '؛ فرم ' + ' / '.join(r.title() for r in condition['rarities'])
+    if condition.get('exclude_card_ids'):
+        label += '؛ به‌جز ' + targets([names.get(cid, cid) for cid in condition['exclude_card_ids']])
+    return label if full else clipped(label, 200)
+
+
 def snapshot(db, effects):
     """Freeze membership and display names at match start, not at each stat pick."""
     from systems.card_collections import collection_names
@@ -106,13 +126,10 @@ def snapshot(db, effects):
         if selector=='collection':
             wanted={v.casefold() for v in c['collections']}
             row['matched_card_ids']=sorted(cid for cid,values in memberships.items() if wanted.intersection(values))
-            label='مجموعهٔ '+short_names(c['collections'])
-        elif selector=='cards':label='کارت‌های '+short_names([names.get(cid,cid) for cid in c['card_ids']])
-        elif selector=='all':label='همهٔ کارت‌ها'
-        else:label='کارت‌های '+TYPES[c['card_type']]
-        if c.get('rarities'):label+='؛ فرم '+' / '.join(r.title() for r in c['rarities'])
-        if c.get('exclude_card_ids'):label+='؛ به‌جز '+short_names([names.get(cid,cid) for cid in c['exclude_card_ids']])
-        row['label']=clipped(label,200)
+        row['label'] = effect_label(c, names, full=False)
+        full_label = effect_label(c, names, full=True)
+        if full_label != row['label']:
+            row['full_label'] = full_label
         result.append(row)
     return result
 
@@ -148,6 +165,7 @@ def apply(card, arena, values):
     return applied
 
 
-def rule_line(effect):
-    label=effect.get('label') or 'کارت‌های '+TYPES.get(effect.get('card_type'),'نامشخص')
+def rule_line(effect, *, full=False):
+    label = effect.get('full_label') if full else None
+    label = label or effect.get('label') or 'کارت‌های '+TYPES.get(effect.get('card_type'),'نامشخص')
     return f"{label}: {STAT_NAMES.get(effect.get('stat'),effect.get('stat'))} {int(effect.get('delta',0)):+d}"
